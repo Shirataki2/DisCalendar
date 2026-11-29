@@ -1,12 +1,23 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { eventOn } from "./calendar";
-import { DATABASE_URL } from "./env";
+import { DATABASE_URL, STORAGE_STATE } from "./env";
 import { E2E_GUILDS } from "./fixtures";
 import { backToCalendar } from "./guild-settings";
 import { deleteEventsNamed, deleteGuildEvents } from "./seed";
 
 // 予定がまだないサーバーで、最初の予定作りを手助けする案内 (#377)。
 // 予定の有無はサーバー単位なので、対象のサーバーの予定を空にしてから確かめる
+
+// 共通の storageState は案内を全ギルドで閉じた扱いにしている (global-setup.ts) ので、ここではログインだけ引き継ぐ
+test.use({
+  // Playwright はフィクスチャの第 1 引数が分割代入であることを要求する
+  // biome-ignore lint/correctness/noEmptyPattern: 上のとおり
+  storageState: async ({}, use) => {
+    const state = JSON.parse(readFileSync(STORAGE_STATE, "utf8"));
+    await use({ cookies: state.cookies, origins: [] });
+  },
+});
 
 const GUIDE_TITLE = "このサーバーにはまだ予定がありません";
 const title = `E2E 最初の予定 ${Date.now().toString(36)}`;
