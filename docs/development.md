@@ -26,7 +26,10 @@ E2E は api (Rust) + Postgres + Next.js を自動で立ち上げ、ログイン 
   無ければ作る。**開始時に中身を消す**ので、DB 名に `e2e` を含まないと実行を拒否する
 - api は `cargo run -p discalendar-api` (初回はビルドに時間がかかる)。ビルド済みのバイナリを使うなら `E2E_API_COMMAND=./target/debug/discalendar-api`。
   web はローカルでは `next dev`、CI (`CI=true`) では `next build` + `next start`
-- 失敗時のスクリーンショットは `web/test-results/`、CI では `playwright-report` アーティファクト (`pnpm exec playwright show-report` で見られる)
+- テストは DB と admin ギルドを共有しているので 1 ワーカーで順に動く。CI ではファイル単位で 4 つに分け (`--shard`)、
+  分割ごとに別のランナーで Postgres・api・web を立てて並べて流す。手元で一部だけ流すなら `pnpm e2e --shard=1/4` も使える
+  (ファイルの組み合わせが変わるので、別のファイルが残した状態に頼るテストを書かない)
+- 失敗時のスクリーンショットは `web/test-results/`、CI では分割ごとの `playwright-report-<番号>` アーティファクト (`pnpm exec playwright show-report` で見られる)
 
 設定は [web/playwright.config.ts](../web/playwright.config.ts) と [web/vitest.config.mts](../web/vitest.config.mts)。
 

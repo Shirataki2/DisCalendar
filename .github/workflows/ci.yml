@@ -169,12 +169,20 @@ jobs:
 
   # E2E (web/e2e、Playwright)。api の実バイナリ + Postgres + Next.js を立てて、
   # ログイン → サーバー選択 → 予定の作成・編集・削除・ドラッグ → サーバー設定 を通す (Discord API はモック)。
-  # web と api の両方に依存するので、どちらかが変わったら走らせる
+  # web と api の両方に依存するので、どちらかが変わったら走らせる。
+  # テストは DB と admin ギルドを共有していて 1 環境の中では並列にできない (playwright.config.ts の workers: 1) ので、
+  # ファイル単位で分割 (--shard) し、Postgres・api・web を分割ごとに別のランナーで立てて並べる。
+  # 必須チェックは ci ジョブが matrix 全体の結果 (needs.e2e.result) で見るので、分割数を変えても設定は要らない
   e2e:
-    name: e2e
+    name: e2e (${{ matrix.shard }}/${{ strategy.job-total }})
     needs: changes
     if: needs.changes.outputs.web == 'true' || needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
+    strategy:
+      # 1 つ落ちても残りは最後まで流し、失敗するテストを一度に見られるようにする
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     services:
       postgres:
         image: postgres:18
@@ -202,6 +210,9 @@ jobs:
           rustup toolchain install
           rustup show active-toolchain
       - uses: Swatinem/rust-cache@v2
+        with:
+          # 分割ごとに同じキャッシュを保存し合わないように、1 つ目だけが保存する
+          save-if: ${{ matrix.shard == 1 }}
       - name: api をビルド
         run: cargo build -p discalendar-api --features webhook-e2e
       - uses: pnpm/action-setup@v6
@@ -226,13 +237,13 @@ jobs:
             nextjs-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}-
       - name: playwright
         # CI では next build + next start で動かす (playwright.config.ts)
-        run: pnpm e2e
+        run: pnpm e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         working-directory: web
       - name: レポートを保存 (失敗時)
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             web/playwright-report
             web/test-results
