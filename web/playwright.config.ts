@@ -58,7 +58,8 @@ export default defineConfig({
   // 撮影用のテストは重い (画像を書き出すだけでアプリの検証はしない) ので、pnpm e2e / CI では動かさない
   testIgnore: SCREENSHOT ? [] : ["**/screenshots/**"],
   globalSetup: "./e2e/global-setup.ts",
-  // DB を共有するので並列にしない (テストごとに予定名を変えているが、ドラッグなどで他の予定が邪魔にならないように)
+  // DB を共有するので並列にしない (テストごとに予定名を変えているが、ドラッグなどで他の予定が邪魔にならないように)。
+  // CI は --shard でファイル単位に分け、分割ごとに別の環境で並べて流す (.github/workflows/ci.yml の e2e)
   fullyParallel: false,
   workers: 1,
   forbidOnly: CI,
