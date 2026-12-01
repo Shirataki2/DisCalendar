@@ -12,3 +12,19 @@ ignoredBuiltDependencies:
 # 更新の追従を優先したいパッケージはここで除外する (minimumReleaseAge を使わない通常の install では無効)。
 minimumReleaseAgeExclude:
   - shadcn
+
+# 脆弱性の修正版に寄せるための上書き (#419)。親パッケージの範囲内で修正版を選べないものだけをここに置く。
+# 親が修正版を取り込んだら外す。
+overrides:
+  # @sentry/nextjs 10 系の @sentry/bundler-plugins が glob ^13 を固定しているため、
+  # 修正版の glob 14.0.6 以上 (minimatch 11 を使う) に寄せる (GHSA-qxr8-q827-836c / GHSA-g3hv-75wg-m249)。
+  # ビルド時のソースマップ収集で `glob(patterns, { absolute, nodir, ...})` を呼ぶだけで、14 の破壊的変更に当たらない
+  "@sentry/bundler-plugins>glob": ^14.0.7
+
+auditConfig:
+  ignoreGhsas:
+    # zod の GHSA-mrhx-c7xc-m3w5 (4.6.6 未満)。直接依存は 4.6.7 に上げ済み。
+    # 残る @discord/embedded-app-sdk > zod@3 は、SDK が zod 3 を output/lib/zod に同梱して自分のコピーを読み込むため、
+    # インストールされた zod を上書きしても実行時のコードは変わらない (zod 3 系に修正版も無い)。
+    # SDK が検証する入力は ALLOWED_ORIGINS (Discord) からの postMessage に限られる。SDK が zod 4 に移ったら外す
+    - GHSA-mrhx-c7xc-m3w5
