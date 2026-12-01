@@ -34,6 +34,13 @@ ARG SENTRY_PROJECT
 WORKDIR /app
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
     NEXT_TELEMETRY_DISABLED=1
+# node:slim は Node の取得後に ca-certificates を purge しているため、OS の CA 証明書が無い。
+# Node 自身は CA を同梱しているので pnpm は動くが、ソースマップをアップロードする sentry-cli (ネイティブバイナリ) は
+# OS の証明書で TLS を検証するので、無いと sentry.io への接続が失敗する (ビルドは通るのでアップロードだけ黙って抜ける)。
+# 実行時のイメージ (runner) では使わないので build ステージにだけ入れる
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
