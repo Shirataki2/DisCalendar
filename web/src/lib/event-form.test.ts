@@ -240,6 +240,35 @@ describe("通知の重複 (#256)", () => {
   });
 });
 
+describe("新規作成の初期値 (#256)", () => {
+  const duplicated = [
+    { num: 1, unit: "hours" as const },
+    { num: 60, unit: "minutes" as const },
+    { num: 1, unit: "days" as const },
+  ];
+
+  it("保存済みの既定値 (サーバー / 個人設定) の重複はまとめて読み込み、そのまま保存できる", () => {
+    for (const values of [
+      // サーバーの既定の事前通知
+      newEventFormValues(day(23), null, false, duplicated),
+      // 個人設定の既定の事前通知
+      newEventFormValues(day(23), null, false, undefined, {
+        defaultColor: "#2196F3",
+        defaultDurationMinutes: 60,
+        defaultNotifications: duplicated,
+      }),
+    ]) {
+      expect(values.notifications).toEqual([
+        { num: 1, unit: "hours" },
+        { num: 1, unit: "days" },
+      ]);
+      expect(
+        eventFormSchema.safeParse({ ...values, name: "予定" }).success,
+      ).toBe(true);
+    }
+  });
+});
+
 describe("nextNotification (#256)", () => {
   it("「通知を追加」はまだ無いタイミングを選ぶ", () => {
     expect(nextNotification([])).toEqual({ num: 1, unit: "hours" });

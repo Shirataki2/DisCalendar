@@ -419,9 +419,11 @@ export function newEventFormValues(
     description: "",
     location: "",
     color: defaults.defaultColor,
-    notifications: (defaults.defaultNotifications ?? defaultNotifications).map(
-      ({ num, unit }) => ({ num, unit }),
-    ),
+    // サーバーの既定値・個人設定に重複が保存されていても、開いた時点で重複エラーにならないよう
+    // 1 件にまとめて読み込む (届く通知は変わらない、#256)
+    notifications: uniqueNotifications(
+      defaults.defaultNotifications ?? defaultNotifications,
+    ).map(({ num, unit }) => ({ num, unit })),
     isAllDay: allDay,
     discordEvent: false,
   };
