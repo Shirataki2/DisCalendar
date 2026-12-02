@@ -13,7 +13,6 @@
 #   GITHUB_STEP_SUMMARY      GitHub Actions の Step Summary ファイル (任意)
 #   PR_JSON_FILE             テスト用: gh api pulls/{pr} の代替 JSON ファイル
 #   ISSUE_COMMENTS_JSON_FILE テスト用: gh api issues/{pr}/comments の代替 JSON ファイル
-#   REVIEW_COMMENTS_JSON_FILE テスト用: gh api pulls/{pr}/comments の代替 JSON ファイル
 #   COMPARE_JSON_FILE        テスト用: gh api compare/... の代替 JSON ファイル
 #   COMPARE_UNAVAILABLE      テスト用: 1 を指定すると compare API 失敗を模擬
 set -euo pipefail
@@ -56,14 +55,6 @@ fetch_issue_comments_json() {
   fi
 }
 
-fetch_review_comments_json() {
-  if [ -n "${REVIEW_COMMENTS_JSON_FILE:-}" ]; then
-    cat "$REVIEW_COMMENTS_JSON_FILE"
-  else
-    gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/comments"
-  fi
-}
-
 fetch_compare_json() {
   local base_sha="$1"
   local head_sha="$2"
@@ -90,7 +81,6 @@ if [ "$pr_state" != "open" ] || [ "$pr_draft" = "true" ]; then
   write_output "last_reviewed_sha" ""
   write_output "last_reviewed_short_sha" ""
   write_output "compare_status" "none"
-  write_output "review_started_at" ""
 
   echo "::notice::PR #${PR_NUMBER} は open かつ非 draft ではないため Claude のレビューをスキップしました (state=${pr_state}, draft=${pr_draft})"
   append_summary <<EOF
@@ -104,12 +94,10 @@ EOF
 fi
 
 issue_comments_json="$(fetch_issue_comments_json)"
-review_comments_json="$(fetch_review_comments_json)"
 
-# 過去に Claude がレビュー完了したコミット SHA の一覧 ({sha, created_at, source}) を作る。
-# - Issue コメント: 末尾の <!-- claude-code-review:head=<40桁SHA> --> マーカー
-# - Review コメント: スレッド先頭 (in_reply_to_id == null) の original_commit_id
-reviewed_from_issues="$(jq -s '
+# レビュー全体の完了記録 (<!-- claude-code-review:head=<40桁SHA> -->) のみを既レビュー基準にする。
+# インラインコメント単体の存在では完了扱いにしない (途中キャンセルや失敗時の取りこぼしを防ぐため)。
+reviewed_entries="$(jq -s '
   (add // [])
   | map(select(.user.login == "claude[bot]"))
   | map(
@@ -118,35 +106,14 @@ reviewed_from_issues="$(jq -s '
       | if length > 0 then
           {
             sha: (last.captures[0].string),
-            created_at: ($c.created_at // ""),
-            source: "issue_comment"
+            created_at: ($c.created_at // "")
           }
         else
           empty
         end
     )
+  | sort_by(.created_at)
 ' <<< "$issue_comments_json")"
-
-reviewed_from_inline="$(jq -s '
-  (add // [])
-  | map(
-      select(
-        .user.login == "claude[bot]"
-        and .in_reply_to_id == null
-        and ((.original_commit_id // "") | test("^[0-9a-f]{40}$"))
-      )
-      | {
-          sha: .original_commit_id,
-          created_at: (.created_at // ""),
-          source: "inline_comment"
-        }
-    )
-' <<< "$review_comments_json")"
-
-reviewed_entries="$(jq -n \
-  --argjson a "$reviewed_from_issues" \
-  --argjson b "$reviewed_from_inline" \
-  '($a + $b) | sort_by(.created_at)')"
 
 already_reviewed="$(jq -r --arg head "$HEAD_SHA" \
   'any(.[]; .sha == $head)' <<< "$reviewed_entries")"
@@ -160,7 +127,6 @@ if [ "$already_reviewed" = "true" ]; then
   write_output "last_reviewed_sha" "$HEAD_SHA"
   write_output "last_reviewed_short_sha" "$head_short_sha"
   write_output "compare_status" "none"
-  write_output "review_started_at" ""
 
   echo "::notice::コミット ${head_short_sha} はすでに Claude のレビュー済みのためスキップしました"
   append_summary <<EOF
@@ -168,7 +134,7 @@ if [ "$already_reviewed" = "true" ]; then
 
 - **PR**: #${PR_NUMBER}
 - **対象コミット**: \`${head_short_sha}\` (\`${HEAD_SHA}\`)
-- **理由**: このコミットに対する Claude のレビュー結果がすでに投稿されているため、重複コメントを避ける目的でスキップしました。
+- **理由**: このコミットに対する Claude のレビュー完了記録がすでに存在するため、重複コメントを避ける目的でスキップしました。
 EOF
   exit 0
 fi
@@ -188,8 +154,6 @@ else
   compare_status="none"
 fi
 
-review_started_at="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
-
 write_output "should_review" "true"
 write_output "skip_reason" ""
 write_output "review_mode" "$review_mode"
@@ -198,4 +162,3 @@ write_output "head_short_sha" "$head_short_sha"
 write_output "last_reviewed_sha" "$last_reviewed_sha"
 write_output "last_reviewed_short_sha" "$last_reviewed_short_sha"
 write_output "compare_status" "$compare_status"
-write_output "review_started_at" "$review_started_at"

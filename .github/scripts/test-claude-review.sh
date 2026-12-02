@@ -66,13 +66,12 @@ REPO="owner/repo" PR_NUMBER=10 HEAD_SHA="$sha1" \
   GITHUB_OUTPUT="$out" GITHUB_STEP_SUMMARY="$sum" \
   PR_JSON_FILE="$tmp/pr-open.json" \
   ISSUE_COMMENTS_JSON_FILE="$tmp/empty.json" \
-  REVIEW_COMMENTS_JSON_FILE="$tmp/empty.json" \
   bash "$state_script"
 assert_eq "$(get_output "$out" should_review)" "true" "case1 should_review"
 assert_eq "$(get_output "$out" review_mode)" "full" "case1 review_mode"
 assert_eq "$(get_output "$out" last_reviewed_sha)" "" "case1 last_reviewed_sha"
 
-# 2. 初回レビュー済み (マーカー付き) + 追加 push (sha2)
+# 2. 初回レビュー済み (完了マーカー付き) + 追加 push (sha2)
 cat > "$tmp/issues-sha1.json" <<EOF
 [
   {
@@ -91,7 +90,6 @@ REPO="owner/repo" PR_NUMBER=10 HEAD_SHA="$sha2" \
   GITHUB_OUTPUT="$out" GITHUB_STEP_SUMMARY="$sum" \
   PR_JSON_FILE="$tmp/pr-open.json" \
   ISSUE_COMMENTS_JSON_FILE="$tmp/issues-sha1.json" \
-  REVIEW_COMMENTS_JSON_FILE="$tmp/empty.json" \
   COMPARE_JSON_FILE="$tmp/compare-ahead.json" \
   bash "$state_script"
 assert_eq "$(get_output "$out" should_review)" "true" "case2 should_review"
@@ -99,7 +97,7 @@ assert_eq "$(get_output "$out" review_mode)" "incremental" "case2 review_mode"
 assert_eq "$(get_output "$out" last_reviewed_sha)" "$sha1" "case2 last_reviewed_sha"
 assert_eq "$(get_output "$out" compare_status)" "ahead" "case2 compare_status"
 
-# 3. 同一コミット再実行 (マーカー付き) -> スキップ
+# 3. 同一コミット再実行 (完了マーカー付き) -> スキップ
 out="$tmp/out3.txt"
 sum="$tmp/sum3.md"
 : > "$out"
@@ -108,28 +106,18 @@ REPO="owner/repo" PR_NUMBER=10 HEAD_SHA="$sha1" \
   GITHUB_OUTPUT="$out" GITHUB_STEP_SUMMARY="$sum" \
   PR_JSON_FILE="$tmp/pr-open.json" \
   ISSUE_COMMENTS_JSON_FILE="$tmp/issues-sha1.json" \
-  REVIEW_COMMENTS_JSON_FILE="$tmp/empty.json" \
   bash "$state_script" > /dev/null
 assert_eq "$(get_output "$out" should_review)" "false" "case3 should_review"
 assert_eq "$(get_output "$out" skip_reason)" "already_reviewed" "case3 skip_reason"
 assert_contains "$(cat "$sum")" "スキップ (既レビュー済みコミット)" "case3 summary"
 
-# 4. インラインコメント (先頭) による既レビュー判定 + 返信は除外
-cat > "$tmp/reviews-sha1.json" <<EOF
+# 4. マーカー無しの @claude 応答のみ、および compare 不可 (force-push)
+cat > "$tmp/issues-unmarked.json" <<'EOF'
 [
   {
     "user": {"login": "claude[bot]"},
-    "in_reply_to_id": null,
-    "original_commit_id": "${sha1}",
     "created_at": "2026-09-17T05:00:00Z",
-    "body": "指摘内容"
-  },
-  {
-    "user": {"login": "claude[bot]"},
-    "in_reply_to_id": 999,
-    "original_commit_id": "${sha2}",
-    "created_at": "2026-09-17T05:10:00Z",
-    "body": "返信なので既レビュー扱いにしない"
+    "body": "@claude への通常応答 (完了マーカーなし)"
   }
 ]
 EOF
@@ -139,23 +127,21 @@ out="$tmp/out4a.txt"
 REPO="owner/repo" PR_NUMBER=10 HEAD_SHA="$sha1" \
   GITHUB_OUTPUT="$out" \
   PR_JSON_FILE="$tmp/pr-open.json" \
-  ISSUE_COMMENTS_JSON_FILE="$tmp/empty.json" \
-  REVIEW_COMMENTS_JSON_FILE="$tmp/reviews-sha1.json" \
-  bash "$state_script" > /dev/null
-assert_eq "$(get_output "$out" should_review)" "false" "case4a inline already reviewed"
+  ISSUE_COMMENTS_JSON_FILE="$tmp/issues-unmarked.json" \
+  bash "$state_script"
+assert_eq "$(get_output "$out" should_review)" "true" "case4a unmarked comment is not reviewed"
+assert_eq "$(get_output "$out" review_mode)" "full" "case4a full review"
 
 out="$tmp/out4b.txt"
 : > "$out"
 REPO="owner/repo" PR_NUMBER=10 HEAD_SHA="$sha2" \
   GITHUB_OUTPUT="$out" \
   PR_JSON_FILE="$tmp/pr-open.json" \
-  ISSUE_COMMENTS_JSON_FILE="$tmp/empty.json" \
-  REVIEW_COMMENTS_JSON_FILE="$tmp/reviews-sha1.json" \
+  ISSUE_COMMENTS_JSON_FILE="$tmp/issues-sha1.json" \
   COMPARE_UNAVAILABLE=1 \
   bash "$state_script"
-assert_eq "$(get_output "$out" should_review)" "true" "case4b reply ignored"
+assert_eq "$(get_output "$out" should_review)" "true" "case4b force-push fallback"
 assert_eq "$(get_output "$out" review_mode)" "incremental" "case4b review_mode"
-assert_eq "$(get_output "$out" last_reviewed_sha)" "$sha1" "case4b last_reviewed_sha"
 assert_eq "$(get_output "$out" compare_status)" "unavailable" "case4b compare_status"
 
 # 5. Draft PR -> スキップ
@@ -167,13 +153,12 @@ REPO="owner/repo" PR_NUMBER=10 HEAD_SHA="$sha1" \
   GITHUB_OUTPUT="$out" GITHUB_STEP_SUMMARY="$sum" \
   PR_JSON_FILE="$tmp/pr-draft.json" \
   ISSUE_COMMENTS_JSON_FILE="$tmp/empty.json" \
-  REVIEW_COMMENTS_JSON_FILE="$tmp/empty.json" \
   bash "$state_script" > /dev/null
 assert_eq "$(get_output "$out" should_review)" "false" "case5 draft skipped"
 assert_eq "$(get_output "$out" skip_reason)" "closed_or_draft" "case5 skip_reason"
 assert_contains "$(cat "$sum")" "スキップ (対象外の PR 状態)" "case5 summary"
 
-# 6. verify: マーカー付きサマリーあり + 差分確認ログあり -> 成功
+# 6. verify: 完了マーカー付きサマリーあり + 差分確認ログあり -> 成功
 cat > "$tmp/exec-ok.json" <<'EOF'
 [
   {"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"gh api -H \"Accept: application/vnd.github.v3.diff\" repos/owner/repo/compare/111...222"}}]}},
@@ -191,31 +176,44 @@ cat > "$tmp/issues-sha2.json" <<EOF
 ]
 EOF
 
+cat > "$tmp/reviews-sha2.json" <<EOF
+[
+  {
+    "user": {"login": "claude[bot]"},
+    "in_reply_to_id": null,
+    "original_commit_id": "${sha2}",
+    "created_at": "2026-09-17T05:59:30Z",
+    "body": "指摘内容"
+  }
+]
+EOF
+
 sum="$tmp/sum6.md"
 : > "$sum"
 REPO="owner/repo" PR_NUMBER=10 HEAD_SHA="$sha2" \
   REVIEW_MODE="incremental" LAST_REVIEWED_SHA="$sha1" COMPARE_STATUS="ahead" \
-  REVIEW_STARTED_AT="2026-09-17T05:59:00Z" \
   EXECUTION_OUTPUT_FILE="$tmp/exec-ok.json" \
   GITHUB_STEP_SUMMARY="$sum" \
   ISSUE_COMMENTS_JSON_FILE="$tmp/issues-sha2.json" \
-  REVIEW_COMMENTS_JSON_FILE="$tmp/empty.json" \
+  REVIEW_COMMENTS_JSON_FILE="$tmp/reviews-sha2.json" \
   bash "$verify_script"
 assert_contains "$(cat "$sum")" "レビュー完了" "case6 summary"
 assert_contains "$(cat "$sum")" "1111111..2222222" "case6 range"
+assert_contains "$(cat "$sum")" "インラインコメント 1 件 / 完了サマリーコメント 1 件" "case6 counts"
 
-# 7. verify: インラインコメント投稿あり -> 成功
+# 7. verify: インラインコメントのみ / 無関係な @claude 応答のみ -> 完了マーカー無しで失敗
 sum="$tmp/sum7.md"
 : > "$sum"
-REPO="owner/repo" PR_NUMBER=10 HEAD_SHA="$sha1" \
-  REVIEW_MODE="full" LAST_REVIEWED_SHA="" COMPARE_STATUS="none" \
-  REVIEW_STARTED_AT="2026-09-17T04:59:00Z" \
+if REPO="owner/repo" PR_NUMBER=10 HEAD_SHA="$sha2" \
+  REVIEW_MODE="incremental" LAST_REVIEWED_SHA="$sha1" COMPARE_STATUS="ahead" \
   EXECUTION_OUTPUT_FILE="$tmp/exec-ok.json" \
   GITHUB_STEP_SUMMARY="$sum" \
-  ISSUE_COMMENTS_JSON_FILE="$tmp/empty.json" \
-  REVIEW_COMMENTS_JSON_FILE="$tmp/reviews-sha1.json" \
-  bash "$verify_script"
-assert_contains "$(cat "$sum")" "インラインコメント 1 件" "case7 inline count"
+  ISSUE_COMMENTS_JSON_FILE="$tmp/issues-unmarked.json" \
+  REVIEW_COMMENTS_JSON_FILE="$tmp/reviews-sha2.json" \
+  bash "$verify_script" > /dev/null 2>&1; then
+  fail "case7 expected non-zero exit when completion marker is missing"
+fi
+assert_contains "$(cat "$sum")" "レビュー未完了" "case7 summary"
 
 # 8. verify: 未レビューコミットに対して投稿ゼロ (スキップ異常) -> 失敗
 cat > "$tmp/exec-skip.json" <<'EOF'
@@ -228,7 +226,6 @@ sum="$tmp/sum8.md"
 : > "$sum"
 if REPO="owner/repo" PR_NUMBER=10 HEAD_SHA="$sha2" \
   REVIEW_MODE="incremental" LAST_REVIEWED_SHA="$sha1" COMPARE_STATUS="ahead" \
-  REVIEW_STARTED_AT="2026-09-17T06:00:00Z" \
   EXECUTION_OUTPUT_FILE="$tmp/exec-skip.json" \
   GITHUB_STEP_SUMMARY="$sum" \
   ISSUE_COMMENTS_JSON_FILE="$tmp/issues-sha1.json" \
@@ -238,5 +235,17 @@ if REPO="owner/repo" PR_NUMBER=10 HEAD_SHA="$sha2" \
 fi
 assert_contains "$(cat "$sum")" "レビュー未完了" "case8 summary"
 assert_contains "$(cat "$sum")" "スキップ文言の検出**: \`true\`" "case8 skip detected"
+
+# 9. verify: execution-output 未生成 (ワークフロー変更 PR の OIDC 検証スキップ等) -> 未実行スキップとして明示し成功
+sum="$tmp/sum9.md"
+: > "$sum"
+REPO="owner/repo" PR_NUMBER=10 HEAD_SHA="$sha1" \
+  REVIEW_MODE="full" LAST_REVIEWED_SHA="" COMPARE_STATUS="none" \
+  EXECUTION_OUTPUT_FILE="$tmp/not-exists.json" \
+  GITHUB_STEP_SUMMARY="$sum" \
+  ISSUE_COMMENTS_JSON_FILE="$tmp/empty.json" \
+  REVIEW_COMMENTS_JSON_FILE="$tmp/empty.json" \
+  bash "$verify_script" > /dev/null
+assert_contains "$(cat "$sum")" "スキップ (Claude 未実行)" "case9 summary"
 
 echo "OK: claude-review scripts tests passed"
