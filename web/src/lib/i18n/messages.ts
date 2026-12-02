@@ -367,6 +367,8 @@ export const english: Readonly<
     "A Discord event must end after it starts",
   "1〜100の範囲で入力してください": "Enter a number from 1 to 100",
   通知は10件まで設定できます: "Set up to 10 reminders",
+  同じタイミングの通知がすでにあります:
+    "A reminder at this time already exists",
   タイトルは32文字以内で入力してください:
     "Use 32 characters or fewer for the title",
   説明は1000文字以内で入力してください:

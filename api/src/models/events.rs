@@ -425,7 +425,7 @@ pub async fn create_with_actor<'e>(
     created_at: NaiveDateTime,
     created_by: Option<&str>,
 ) -> sqlx::Result<EventRow> {
-    let notifications = Notification::encode_all(&input.notifications);
+    let notifications = Notification::encode_unique(&input.notifications);
     let mentions = input
         .notification_mentions
         .as_ref()
@@ -538,7 +538,7 @@ pub async fn update_if_unlinked_with_actor<'e>(
     updated_by: Option<&str>,
     updated_at: NaiveDateTime,
 ) -> sqlx::Result<Option<EventRow>> {
-    let notifications = Notification::encode_all(&input.notifications);
+    let notifications = Notification::encode_unique(&input.notifications);
     let mentions = input
         .notification_mentions
         .as_ref()
@@ -594,7 +594,7 @@ pub async fn update_with_actor<'e>(
     updated_by: Option<&str>,
     updated_at: NaiveDateTime,
 ) -> sqlx::Result<Option<EventRow>> {
-    let notifications = Notification::encode_all(&input.notifications);
+    let notifications = Notification::encode_unique(&input.notifications);
     let mentions = input
         .notification_mentions
         .as_ref()

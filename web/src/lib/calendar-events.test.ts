@@ -4,6 +4,8 @@ import type { ApiEvent } from "@/lib/api/types";
 import {
   describeEventRange,
   describeNotification,
+  notificationMinutes,
+  notificationsInFiringOrder,
   nowInJst,
   parseApiDateTime,
   sourceOf,
@@ -11,6 +13,7 @@ import {
   toApiEventInput,
   toApiRange,
   toCalendarEvent,
+  uniqueNotifications,
 } from "@/lib/calendar-events";
 
 const day = (d: number, h = 0, m = 0) => new Date(2026, 7, d, h, m);
@@ -309,5 +312,50 @@ describe("describeEventRange", () => {
     expect(
       describeEventRange({ ...allDay, end_at: "2026-08-25T00:00:00" }),
     ).toBe("2026/08/23 - 2026/08/25");
+  });
+});
+
+describe("通知の重複まとめと並び順 (#256)", () => {
+  const n = (num: number, unit: ApiEvent["notifications"][number]["unit"]) => ({
+    num,
+    unit,
+  });
+
+  it("分換算は api / Bot の total_minutes と同じ", () => {
+    expect(notificationMinutes(n(30, "minutes"))).toBe(30);
+    expect(notificationMinutes(n(2, "hours"))).toBe(120);
+    expect(notificationMinutes(n(1, "days"))).toBe(1440);
+    expect(notificationMinutes(n(1, "weeks"))).toBe(10080);
+  });
+
+  it("同じタイミングは最初の 1 件だけ残し、並び順は変えない", () => {
+    expect(
+      uniqueNotifications([
+        n(60, "minutes"),
+        n(1, "days"),
+        n(1, "hours"),
+        n(24, "hours"),
+        n(30, "minutes"),
+      ]),
+    ).toEqual([n(60, "minutes"), n(1, "days"), n(30, "minutes")]);
+  });
+
+  it("詳細の一覧は重複をまとめて届く順 (開始から遠い順) に並べる", () => {
+    // Issue の再現: 「1日前・1時間前・2時間前・2時間前・6時間前」
+    expect(
+      notificationsInFiringOrder([
+        n(1, "days"),
+        n(1, "hours"),
+        n(2, "hours"),
+        n(2, "hours"),
+        n(6, "hours"),
+      ]).map((notification) => describeNotification(notification)),
+    ).toEqual(["1日前", "6時間前", "2時間前", "1時間前"]);
+  });
+
+  it("元の配列は書き換えない", () => {
+    const list = [n(1, "hours"), n(1, "days")];
+    notificationsInFiringOrder(list);
+    expect(list).toEqual([n(1, "hours"), n(1, "days")]);
   });
 });

@@ -464,7 +464,7 @@ pub async fn update_with_actor(
             WHERE e.guild_id=$1 AND e.id=slots.id")
             .bind(guild).bind(next.id).bind(&migrated).bind(&starts).bind(&ends).bind(&exceptions)
             .bind(&input.name).bind(&input.description).bind(input.normalized_location())
-            .bind(crate::models::notifications::Notification::encode_all(&input.notifications))
+            .bind(crate::models::notifications::Notification::encode_unique(&input.notifications))
             .bind(input.notification_mentions.as_ref().map(sqlx::types::Json))
             .bind(&input.color).bind(input.is_all_day).bind(actor).bind(now_jst())
             .execute(&mut *conn).await?;

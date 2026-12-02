@@ -411,6 +411,53 @@ async fn events_with_out_of_range_numbers_in_notifications_are_still_readable(po
     );
 }
 
+/// 同じタイミングの通知 (「60 分前」と「1 時間前」など) は保存前に最初の 1 件へまとめる (#256)。
+/// Bot も 1 回しか送らないので、一覧だけが重複して何回届くか誤解させないようにする
+#[sqlx::test(migrations = "./migrations")]
+async fn duplicate_notifications_are_merged_before_saving(pool: PgPool) {
+    let n = |num, unit| Notification { num, unit };
+    let mut with_duplicates = input("重複", "2026-09-05T10:00:00", "2026-09-05T11:00:00");
+    with_duplicates.notifications = vec![
+        n(2, NotificationUnit::Hours),
+        n(60, NotificationUnit::Minutes),
+        n(2, NotificationUnit::Hours),
+        n(1, NotificationUnit::Hours),
+        n(1, NotificationUnit::Days),
+        n(24, NotificationUnit::Hours),
+    ];
+    let created = events::create(
+        &pool,
+        GUILD,
+        &with_duplicates,
+        dt("2026-09-01T00:00:00"),
+        "333",
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        created.notifications,
+        serde_json::json!([
+            { "num": 2, "unit": "hours" },
+            { "num": 60, "unit": "minutes" },
+            { "num": 1, "unit": "days" },
+        ])
+    );
+
+    // 更新 (web のドラッグ移動のように既存の通知をそのまま送り直す経路を含む) でもエラーにせずまとめる
+    let updated = events::update(
+        &pool,
+        GUILD,
+        created.id,
+        &with_duplicates,
+        "333",
+        dt("2026-09-02T00:00:00"),
+    )
+    .await
+    .unwrap()
+    .expect("event exists");
+    assert_eq!(updated.notifications, created.notifications);
+}
+
 /// restricted だけを変える upsert (管理コンソールと同じ呼び方)
 async fn set_restricted(pool: &PgPool, restricted: bool) {
     let mut conn = pool.acquire().await.unwrap();

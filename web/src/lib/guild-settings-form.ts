@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { GuildConfig, GuildConfigInput } from "@/lib/api/types";
-import { NOTIFICATIONS_MAX, notificationSchema } from "@/lib/event-form";
+import { uniqueNotifications } from "@/lib/calendar-events";
+import { notificationsInputSchema } from "@/lib/event-form";
 import { resolveLanguage } from "@/lib/i18n";
 
 // サーバー設定の「全般」(components/guild-settings/general-settings.tsx) のフォームと API との相互変換 (#181)。
@@ -15,9 +16,7 @@ export const guildSettingsSchema = z.object({
   /** 予定の開始時刻に通知する */
   notifyAtStart: z.boolean(),
   /** 新しい予定の既定の事前通知。フィールド名は NotificationsField (共通部品) に合わせる */
-  notifications: z
-    .array(notificationSchema)
-    .max(NOTIFICATIONS_MAX, `通知は${NOTIFICATIONS_MAX}件まで設定できます`),
+  notifications: notificationsInputSchema,
   /** 通知先チャンネルの ID。"" は未設定 */
   notificationChannelId: z.string(),
 });
@@ -32,10 +31,10 @@ export function configToFormValues(
     restricted: config.restricted,
     editorRoleIds: [...config.editor_role_ids],
     notifyAtStart: config.notify_at_start,
-    notifications: config.default_notifications.map(({ num, unit }) => ({
-      num,
-      unit,
-    })),
+    // 重複が保存されていても届く通知は変わらないので、1 件にまとめて読み込む (#256)
+    notifications: uniqueNotifications(config.default_notifications).map(
+      ({ num, unit }) => ({ num, unit }),
+    ),
     notificationChannelId: config.notification_channel_id ?? "",
   };
 }

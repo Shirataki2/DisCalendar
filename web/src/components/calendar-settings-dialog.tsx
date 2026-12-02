@@ -27,6 +27,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useCalendarSettings } from "@/hooks/use-calendar-settings";
+import { uniqueNotifications } from "@/lib/calendar-events";
 import {
   CALENDAR_VIEW_LABELS,
   CALENDAR_VIEWS,
@@ -36,7 +37,7 @@ import {
 import {
   DEFAULT_NOTIFICATIONS,
   eventCreationDefaultsSchema,
-  notificationsSchema,
+  notificationsInputSchema,
 } from "@/lib/event-form";
 
 const INITIAL_VIEW_ITEMS: { value: CalendarInitialView; label: string }[] = [
@@ -159,7 +160,7 @@ const creationFormSchema = eventCreationDefaultsSchema
   .omit({ defaultNotifications: true })
   .extend({
     notificationMode: z.enum(["server", "personal"]),
-    notifications: notificationsSchema,
+    notifications: notificationsInputSchema,
   });
 
 // Popup が開くたびにマウントされる。表示設定の即時保存で、編集中の既定値をリセットしない。
@@ -178,9 +179,10 @@ function CreationDefaultsForm({
       defaultDurationMinutes: settings.defaultDurationMinutes,
       notificationMode:
         settings.defaultNotifications === null ? "server" : "personal",
-      notifications:
-        settings.defaultNotifications ??
-        DEFAULT_NOTIFICATIONS.map((notification) => ({ ...notification })),
+      // 重複が保存されていても届く通知は変わらないので、1 件にまとめて読み込む (#256)
+      notifications: uniqueNotifications(
+        settings.defaultNotifications ?? DEFAULT_NOTIFICATIONS,
+      ).map((notification) => ({ ...notification })),
     },
   });
   const mode = useWatch({ control: form.control, name: "notificationMode" });
