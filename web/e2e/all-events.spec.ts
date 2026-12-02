@@ -140,9 +140,10 @@ test("Bot が参加しなくなったサーバーの記憶は、次に開いた�
 }) => {
   const left = E2E_GUILDS.invitable;
   // 一時的に Bot が参加している状態にする (bot/ が guilds に行を入れ、Discord 側も参加済み)
-  await addGuild(DATABASE_URL, left);
-  await setBotJoined(left.id, true);
+  // 準備が途中で失敗しても finally で戻す (他のテストと DB・Discord モックを共有している)
   try {
+    await addGuild(DATABASE_URL, left);
+    await setBotJoined(left.id, true);
     await page.goto("/dashboard/all");
     const legend = page.getByRole("list", { name: "サーバーの凡例" });
     await expect(page.getByRole("grid")).toBeVisible();
@@ -172,8 +173,17 @@ test("Bot が参加しなくなったサーバーの記憶は、次に開いた�
       .poll(() => storedHiddenGuildIds(page))
       .toEqual([E2E_GUILDS.member.id]);
   } finally {
-    await removeGuild(DATABASE_URL, left.id);
-    await setBotJoined(left.id, false);
+    // 片方の復元が失敗しても、もう片方は試みる。finally で投げるとテスト本体の失敗を
+    // 上書きしてしまうので、失敗はログに残すだけにする
+    const restored = await Promise.allSettled([
+      removeGuild(DATABASE_URL, left.id),
+      setBotJoined(left.id, false),
+    ]);
+    for (const result of restored) {
+      if (result.status === "rejected") {
+        console.error("[e2e] 招待前の状態に戻せませんでした", result.reason);
+      }
+    }
   }
 });
 
