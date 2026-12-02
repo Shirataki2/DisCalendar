@@ -64,8 +64,9 @@ jobs:
       # AI エージェント向けの hook とスクリプト (.claude/hooks/、.agents/scripts/)。壊れると P0 のガードが黙って効かなくなる
       - name: エージェント用スクリプトの検査
         run: |
-          shellcheck .claude/hooks/*.sh .claude/hooks/tests/*.sh .agents/scripts/pre-pr-check.sh .github/scripts/check-limits.sh
+          shellcheck .claude/hooks/*.sh .claude/hooks/tests/*.sh .agents/scripts/pre-pr-check.sh .github/scripts/check-limits.sh .github/scripts/claude-review-*.sh .github/scripts/test-claude-review.sh
           bash .claude/hooks/tests/pre-tool-guard-test.sh
+          bash .github/scripts/test-claude-review.sh
 
   web:
     name: web
