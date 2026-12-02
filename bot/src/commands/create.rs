@@ -181,8 +181,8 @@ async fn save(ctx: Context<'_>, validated: ValidatedEvent) -> Result<(), BotErro
     if !validated.notifications.is_empty() {
         embed = embed.field(
             crate::messages::message(locale, "通知"),
-            validated
-                .notifications
+            // 保存した内容 (重複をまとめたもの) を届く順に出す (#256)
+            Notification::in_firing_order(&validated.notifications)
                 .iter()
                 .map(|n| n.localized(locale))
                 .collect::<Vec<_>>()

@@ -68,4 +68,26 @@ describe("configToFormValues / formValuesToConfigInput", () => {
       }).success,
     ).toBe(false);
   });
+
+  it("既定の事前通知も同じタイミングの重複を止め、保存済みの重複は 1 件にまとめて読み込む (#256)", () => {
+    const base = configToFormValues({
+      ...config,
+      default_notifications: [
+        { num: 1, unit: "hours" },
+        { num: 60, unit: "minutes" },
+        { num: 1, unit: "days" },
+      ],
+    });
+    expect(base.notifications).toEqual([
+      { num: 1, unit: "hours" },
+      { num: 1, unit: "days" },
+    ]);
+    expect(guildSettingsSchema.safeParse(base).success).toBe(true);
+    expect(
+      guildSettingsSchema.safeParse({
+        ...base,
+        notifications: [...base.notifications, { num: 24, unit: "hours" }],
+      }).success,
+    ).toBe(false);
+  });
 });

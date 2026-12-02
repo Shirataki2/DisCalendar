@@ -202,7 +202,7 @@ pub async fn upsert_config(
     let default_notifications = update
         .default_notifications
         .as_deref()
-        .map(Notification::encode_all);
+        .map(Notification::encode_unique);
     sqlx::query!(
         r#"
         INSERT INTO guild_config (guild_id, restricted, notify_at_start, default_notifications, editor_role_ids)

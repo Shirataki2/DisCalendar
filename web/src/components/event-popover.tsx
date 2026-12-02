@@ -25,6 +25,7 @@ import type { ApiEvent } from "@/lib/api/types";
 import {
   describeEventRange,
   describeNotification,
+  notificationsInFiringOrder,
 } from "@/lib/calendar-events";
 import { readableTextColor } from "@/lib/color";
 import { locationUrl } from "@/lib/event-location";
@@ -97,7 +98,7 @@ export function EventPopover({
   const headerColor = shownColor ?? shown.color;
 
   const notifications = shown.notifications.length
-    ? shown.notifications
+    ? notificationsInFiringOrder(shown.notifications)
         .map((notification) => describeNotification(notification, language))
         .join(t("・"))
     : "-";

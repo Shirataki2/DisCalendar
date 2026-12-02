@@ -70,7 +70,10 @@ import type {
   ChangeScope,
   RecurrenceRule,
 } from "@/lib/api/types";
-import { describeNotification } from "@/lib/calendar-events";
+import {
+  describeNotification,
+  notificationsInFiringOrder,
+} from "@/lib/calendar-events";
 import {
   DESCRIPTION_MAX_CHARS,
   type EventFormValues,
@@ -367,7 +370,7 @@ function EventForm({
     return applyCover(eventId, id);
   }
   const notificationSummary = notifications.length
-    ? notifications
+    ? notificationsInFiringOrder(notifications)
         .map((notification) => describeNotification(notification, language))
         .join(language === "en" ? ", " : "、")
     : t("なし");

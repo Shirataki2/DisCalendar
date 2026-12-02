@@ -27,6 +27,7 @@ import {
   NOTIFICATION_NUM_MIN,
   NOTIFICATION_UNITS,
   NOTIFICATIONS_MAX,
+  nextNotification,
 } from "@/lib/event-form";
 import type { Language } from "@/lib/i18n";
 
@@ -148,7 +149,7 @@ export function NotificationsField({
             disabled={
               disabled || notifications.fields.length >= NOTIFICATIONS_MAX
             }
-            onClick={() => notifications.append({ num: 1, unit: "hours" })}
+            onClick={() => notifications.append(nextNotification(values))}
           >
             <PlusIcon />
 

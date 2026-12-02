@@ -15,7 +15,12 @@ import type {
   Notification,
   NotificationUnit,
 } from "@/lib/api/types";
-import { nowInJst, parseApiDateTime } from "@/lib/calendar-events";
+import {
+  notificationMinutes,
+  nowInJst,
+  parseApiDateTime,
+  uniqueNotifications,
+} from "@/lib/calendar-events";
 import { isValidLocation } from "@/lib/event-location";
 
 // 予定の作成・編集フォーム (旧 NewEvent.vue) のスキーマと API との相互変換。
@@ -95,9 +100,75 @@ export const notificationSchema = z.object({
 export const colorSchema = z
   .string()
   .regex(HEX_COLOR_PATTERN, "色は #RRGGBB 形式で指定してください");
+/** 保存済みの通知の形 (個人設定の読み込みなど)。重複は検証しない */
 export const notificationsSchema = z
   .array(notificationSchema)
   .max(NOTIFICATIONS_MAX, `通知は${NOTIFICATIONS_MAX}件まで設定できます`);
+export const NOTIFICATION_DUPLICATE_MESSAGE =
+  "同じタイミングの通知がすでにあります";
+/**
+ * 通知の入力欄 (予定・個人設定・サーバー設定のフォーム) の検証。
+ * 「60分前」と「1時間前」のような同じタイミングの通知は Bot が 1 回しか送らないので、
+ * 何回届くか誤解しないよう、後から足した行で止める (#256)。
+ * 保存済みの重複は、フォームに読み込むときに `uniqueNotifications` でまとめておく
+ */
+export const notificationsInputSchema = notificationsSchema.superRefine(
+  (notifications, ctx) => {
+    const seen = new Set<number>();
+    notifications.forEach((notification, index) => {
+      const minutes = notificationMinutes(notification);
+      if (seen.has(minutes)) {
+        ctx.addIssue({
+          code: "custom",
+          message: NOTIFICATION_DUPLICATE_MESSAGE,
+          path: [index, "num"],
+        });
+      }
+      seen.add(minutes);
+    });
+  },
+);
+/** 「通知を追加」で足す行の候補。先頭から、まだ無いタイミングのものを使う */
+const ADD_CANDIDATES: readonly Notification[] = [
+  { num: 1, unit: "hours" },
+  { num: 30, unit: "minutes" },
+  { num: 1, unit: "days" },
+  { num: 2, unit: "hours" },
+  { num: 10, unit: "minutes" },
+  { num: 3, unit: "hours" },
+  { num: 2, unit: "days" },
+  { num: 1, unit: "weeks" },
+  { num: 6, unit: "hours" },
+  { num: 12, unit: "hours" },
+  { num: 3, unit: "days" },
+];
+
+/**
+ * 足す行の初期値。同じタイミングの通知は重複としてエラーになる (#256) ので、
+ * 既存の行と重ならないものを選ぶ (件数の上限より候補が多いので必ず見つかる)
+ */
+export function nextNotification(
+  current: readonly Partial<Notification>[] | undefined,
+): Notification {
+  const used = new Set(
+    (current ?? []).flatMap((notification) =>
+      notification.num !== undefined && notification.unit !== undefined
+        ? [
+            notificationMinutes({
+              num: notification.num,
+              unit: notification.unit,
+            }),
+          ]
+        : [],
+    ),
+  );
+  const next =
+    ADD_CANDIDATES.find(
+      (candidate) => !used.has(notificationMinutes(candidate)),
+    ) ?? ADD_CANDIDATES[0];
+  return { ...next };
+}
+
 export const EVENT_DURATION_MINUTES = [30, 60, 90, 120, 180] as const;
 export const eventCreationDefaultsSchema = z.object({
   defaultColor: colorSchema,
@@ -159,7 +230,7 @@ export const eventFormSchema = z
     /** "HH:mm"。終日のときは使わない */
     endTime: z.string(),
     color: colorSchema,
-    notifications: notificationsSchema,
+    notifications: notificationsInputSchema,
     notificationMentions: notificationMentionsSchema.optional(),
     description: z
       .string()
@@ -322,7 +393,10 @@ export function eventToFormValues(event: ApiEvent): EventFormValues {
     notificationMentions: event.notification_mentions?.map((mention) => ({
       ...mention,
     })),
-    notifications: event.notifications.map(({ num, unit }) => ({ num, unit })),
+    // 重複した通知が保存されている古い予定も、届く通知は変えずに編集・保存できるよう 1 件にまとめて読み込む (#256)
+    notifications: uniqueNotifications(event.notifications).map(
+      ({ num, unit }) => ({ num, unit }),
+    ),
     discordEvent: event.discord_scheduled_event_id !== null,
   };
 }
@@ -345,9 +419,11 @@ export function newEventFormValues(
     description: "",
     location: "",
     color: defaults.defaultColor,
-    notifications: (defaults.defaultNotifications ?? defaultNotifications).map(
-      ({ num, unit }) => ({ num, unit }),
-    ),
+    // サーバーの既定値・個人設定に重複が保存されていても、開いた時点で重複エラーにならないよう
+    // 1 件にまとめて読み込む (届く通知は変わらない、#256)
+    notifications: uniqueNotifications(
+      defaults.defaultNotifications ?? defaultNotifications,
+    ).map(({ num, unit }) => ({ num, unit })),
     isAllDay: allDay,
     discordEvent: false,
   };

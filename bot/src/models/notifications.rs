@@ -91,6 +91,25 @@ impl Notification {
     pub fn encode_all(list: &[Self]) -> Value {
         serde_json::to_value(list).expect("Notification is always serializable")
     }
+
+    /// 同じタイミング (`total_minutes()` が同じ) の通知を最初の 1 件だけ残す。並び順は変えない。
+    /// 配信 (`tasks::notify::dedup_notifications`) と同じ規則で、保存・表示を実際に届く通知に揃える
+    /// (api の `Notification::unique` と同じ、#256)
+    pub fn unique(list: &[Self]) -> Vec<Self> {
+        let mut seen = std::collections::HashSet::new();
+        list.iter()
+            .copied()
+            .filter(|n| seen.insert(n.total_minutes()))
+            .collect()
+    }
+
+    /// 予定の詳細に出す一覧。重複をまとめ、届く順 (開始から遠い順) に並べる (web の
+    /// `notificationsInFiringOrder` と同じ、#256)
+    pub fn in_firing_order(list: &[Self]) -> Vec<Self> {
+        let mut unique = Self::unique(list);
+        unique.sort_by_key(|n| std::cmp::Reverse(n.total_minutes()));
+        unique
+    }
 }
 
 /// "30分前" のような表示用文字列
@@ -197,6 +216,39 @@ mod tests {
         assert_eq!(
             Notification::new(1, NotificationUnit::Weeks).total_minutes(),
             10080
+        );
+    }
+
+    #[test]
+    fn unique_and_firing_order_merge_equal_timings() {
+        use NotificationUnit::*;
+        let list = [
+            Notification::new(1, Days),
+            Notification::new(1, Hours),
+            Notification::new(2, Hours),
+            Notification::new(2, Hours),
+            Notification::new(6, Hours),
+            Notification::new(60, Minutes),
+            Notification::new(24, Hours),
+        ];
+        assert_eq!(
+            Notification::unique(&list),
+            vec![
+                Notification::new(1, Days),
+                Notification::new(1, Hours),
+                Notification::new(2, Hours),
+                Notification::new(6, Hours),
+            ]
+        );
+        // Issue #256 の表示「1日前・1時間前・2時間前・2時間前・6時間前」は届く順にまとまる
+        assert_eq!(
+            Notification::in_firing_order(&list),
+            vec![
+                Notification::new(1, Days),
+                Notification::new(6, Hours),
+                Notification::new(2, Hours),
+                Notification::new(1, Hours),
+            ]
         );
     }
 }

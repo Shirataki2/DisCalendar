@@ -119,9 +119,15 @@ describe("新規作成の既定値", () => {
   });
 
   it.each(
-    [[], Array.from({ length: 10 }, () => ({ num: 100, unit: "minutes" }))].map(
-      (notifications) => ({ notifications }),
-    ),
+    [
+      [],
+      Array.from({ length: 10 }, () => ({ num: 100, unit: "minutes" })),
+      // 同じタイミングの重複を含む保存済みの設定も捨てずに読む (入力フォームで 1 件にまとめる、#256)
+      [
+        { num: 1, unit: "hours" },
+        { num: 60, unit: "minutes" },
+      ],
+    ].map((notifications) => ({ notifications })),
   )("通知0〜10件を保持する", ({ notifications }) => {
     expect(
       parseCalendarSettings(

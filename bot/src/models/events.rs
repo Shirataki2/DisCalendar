@@ -57,7 +57,8 @@ pub struct NewEvent<'a> {
 
 pub async fn create(pool: &PgPool, event: &NewEvent<'_>) -> sqlx::Result<Event> {
     let mut tx = pool.begin().await?;
-    let notifications = Notification::encode_all(event.notifications);
+    // 「60分前」と「1時間前」のような同じタイミングの通知は 1 件にまとめて保存する (api と同じ、#256)
+    let notifications = Notification::encode_all(&Notification::unique(event.notifications));
     let row =
     sqlx::query_as!(
         Event,

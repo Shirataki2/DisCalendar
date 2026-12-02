@@ -7,6 +7,7 @@ use crate::{
     error::BotError,
     models::{
         events::{self, Event},
+        notifications::Notification,
         now_jst,
     },
     paginator::Paginator,
@@ -97,7 +98,8 @@ pub(crate) fn describe_localized(event: &Event, locale: crate::i18n::Locale) -> 
 
 /// 事前通知の表示 (`30分前, 1日前`。なければ「なし」)
 pub(crate) fn notifications_text(event: &Event, locale: crate::i18n::Locale) -> String {
-    let notifications = event.notifications();
+    // 重複をまとめて届く順に並べる (#256)。配信も同じタイミングは 1 回しか送らない
+    let notifications = Notification::in_firing_order(&event.notifications());
     if notifications.is_empty() {
         crate::messages::message(locale, "なし").to_owned()
     } else {
@@ -206,7 +208,26 @@ mod tests {
         );
         assert_eq!(
             describe(&e),
-            "`開始時刻`: <t:1787446800:F> (<t:1787446800:R>)\n`終了時刻`: <t:1787538600:F> (<t:1787538600:R>)\n`　通知　`: 30分前, 1日前"
+            "`開始時刻`: <t:1787446800:F> (<t:1787446800:R>)\n`終了時刻`: <t:1787538600:F> (<t:1787538600:R>)\n`　通知　`: 1日前, 30分前"
+        );
+    }
+
+    #[test]
+    fn lists_notifications_in_firing_order_without_duplicates() {
+        // 「60分前」と「1時間前」は同じタイミングなので 1 回だけ出す (配信も 1 回、#256)
+        let e = event(
+            json!([
+                { "num": 1, "unit": "hours" },
+                { "num": 2, "unit": "hours" },
+                { "num": 2, "unit": "hours" },
+                { "num": 60, "unit": "minutes" },
+                { "num": 1, "unit": "days" },
+            ]),
+            false,
+        );
+        assert_eq!(
+            notifications_text(&e, crate::i18n::Locale::Ja),
+            "1日前, 2時間前, 1時間前"
         );
     }
 

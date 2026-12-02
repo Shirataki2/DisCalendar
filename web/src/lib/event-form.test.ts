@@ -11,9 +11,11 @@ import {
   formStartAt,
   LOCATION_MAX_CHARS,
   NAME_MAX_CHARS,
+  NOTIFICATION_DUPLICATE_MESSAGE,
   NOTIFICATION_NUM_MAX,
   NOTIFICATIONS_MAX,
   newEventFormValues,
+  nextNotification,
   toDateRange,
   withCheckedDiscordEvent,
 } from "@/lib/event-form";
@@ -119,13 +121,17 @@ describe("eventFormSchema", () => {
   });
 
   it("通知は件数と num の範囲を検証する", () => {
-    const many = Array.from({ length: NOTIFICATIONS_MAX }, () => ({
-      num: 5,
+    // 同じタイミングは重複として別に弾くので、件数の検証は異なる値で行う (#256)
+    const many = Array.from({ length: NOTIFICATIONS_MAX }, (_, index) => ({
+      num: index + 1,
       unit: "minutes" as const,
     }));
     expect(issuesOf({ ...valid, notifications: many })).toEqual({});
     expect(
-      issuesOf({ ...valid, notifications: [...many, many[0]] }),
+      issuesOf({
+        ...valid,
+        notifications: [...many, { num: 1, unit: "weeks" as const }],
+      }),
     ).toHaveProperty("notifications");
     expect(
       issuesOf({ ...valid, notifications: [{ num: 0, unit: "hours" }] }),
@@ -182,6 +188,106 @@ describe("eventFormSchema", () => {
         endTime: "08:00",
       }),
     ).toEqual({});
+  });
+});
+
+describe("通知の重複 (#256)", () => {
+  it("同じタイミングの通知は後から足した行をエラーにする", () => {
+    expect(
+      issuesOf({
+        ...valid,
+        notifications: [
+          { num: 1, unit: "hours" },
+          { num: 30, unit: "minutes" },
+          { num: 60, unit: "minutes" },
+          { num: 1, unit: "hours" },
+        ],
+      }),
+    ).toEqual({
+      "notifications.2.num": NOTIFICATION_DUPLICATE_MESSAGE,
+      "notifications.3.num": NOTIFICATION_DUPLICATE_MESSAGE,
+    });
+  });
+
+  it("単位が違っても分換算が違えば受け付ける", () => {
+    expect(
+      issuesOf({
+        ...valid,
+        notifications: [
+          { num: 1, unit: "days" },
+          { num: 23, unit: "hours" },
+          { num: 1, unit: "weeks" },
+        ],
+      }),
+    ).toEqual({});
+  });
+
+  it("重複が保存されている古い予定は 1 件にまとめて読み込み、そのまま保存できる", () => {
+    const values = eventToFormValues({
+      ...apiEvent,
+      notifications: [
+        { num: 2, unit: "hours" },
+        { num: 1, unit: "days" },
+        { num: 2, unit: "hours" },
+        { num: 120, unit: "minutes" },
+      ],
+    });
+    expect(values.notifications).toEqual([
+      { num: 2, unit: "hours" },
+      { num: 1, unit: "days" },
+    ]);
+    expect(eventFormSchema.safeParse(values).success).toBe(true);
+  });
+});
+
+describe("新規作成の初期値 (#256)", () => {
+  const duplicated = [
+    { num: 1, unit: "hours" as const },
+    { num: 60, unit: "minutes" as const },
+    { num: 1, unit: "days" as const },
+  ];
+
+  it("保存済みの既定値 (サーバー / 個人設定) の重複はまとめて読み込み、そのまま保存できる", () => {
+    for (const values of [
+      // サーバーの既定の事前通知
+      newEventFormValues(day(23), null, false, duplicated),
+      // 個人設定の既定の事前通知
+      newEventFormValues(day(23), null, false, undefined, {
+        defaultColor: "#2196F3",
+        defaultDurationMinutes: 60,
+        defaultNotifications: duplicated,
+      }),
+    ]) {
+      expect(values.notifications).toEqual([
+        { num: 1, unit: "hours" },
+        { num: 1, unit: "days" },
+      ]);
+      expect(
+        eventFormSchema.safeParse({ ...values, name: "予定" }).success,
+      ).toBe(true);
+    }
+  });
+});
+
+describe("nextNotification (#256)", () => {
+  it("「通知を追加」はまだ無いタイミングを選ぶ", () => {
+    expect(nextNotification([])).toEqual({ num: 1, unit: "hours" });
+    // 既定の「1日前・1時間前」があるときに足しても重複エラーにならない
+    expect(
+      nextNotification([
+        { num: 1, unit: "days" },
+        { num: 60, unit: "minutes" },
+      ]),
+    ).toEqual({ num: 30, unit: "minutes" });
+  });
+
+  it("上限まで足しても毎回ちがうタイミングになる", () => {
+    const list: ReturnType<typeof nextNotification>[] = [];
+    for (let i = 0; i < NOTIFICATIONS_MAX; i++)
+      list.push(nextNotification(list));
+    expect(
+      eventFormSchema.safeParse({ ...valid, notifications: list }).success,
+    ).toBe(true);
   });
 });
 

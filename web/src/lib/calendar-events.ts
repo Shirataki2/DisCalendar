@@ -173,6 +173,52 @@ export function toApiEventInput(
   };
 }
 
+const NOTIFICATION_UNIT_MINUTES = {
+  minutes: 1,
+  hours: 60,
+  days: 24 * 60,
+  weeks: 7 * 24 * 60,
+} as const satisfies Record<ApiEvent["notifications"][number]["unit"], number>;
+
+/**
+ * 通知が予定開始の何分前か (api / Bot の `total_minutes()` と同じ)。
+ * 「60分前」と「1時間前」のように単位が違っても、この値が同じなら Bot は 1 回しか送らない (#256)
+ */
+export function notificationMinutes({
+  num,
+  unit,
+}: ApiEvent["notifications"][number]): number {
+  return num * NOTIFICATION_UNIT_MINUTES[unit];
+}
+
+/**
+ * 同じタイミング (分換算が同じ) の通知を最初の 1 件だけ残す。並び順は変えない。
+ * Bot の `dedup_notifications` と同じ規則で、実際に届く通知と一覧を揃えるために使う (#256)
+ */
+export function uniqueNotifications<
+  T extends ApiEvent["notifications"][number],
+>(notifications: readonly T[]): T[] {
+  const seen = new Set<number>();
+  return notifications.filter((notification) => {
+    const minutes = notificationMinutes(notification);
+    if (seen.has(minutes)) return false;
+    seen.add(minutes);
+    return true;
+  });
+}
+
+/**
+ * 予定の詳細に出す通知の一覧。重複をまとめ、届く順 (開始から遠い順) に並べる (#256)。
+ * 保存されている値そのものを見せる場所 (変更履歴) では使わない
+ */
+export function notificationsInFiringOrder<
+  T extends ApiEvent["notifications"][number],
+>(notifications: readonly T[]): T[] {
+  return uniqueNotifications(notifications).sort(
+    (a, b) => notificationMinutes(b) - notificationMinutes(a),
+  );
+}
+
 /** 通知設定の表示用文字列 ("30分前" など) */
 export function describeNotification(
   { num, unit }: ApiEvent["notifications"][number],

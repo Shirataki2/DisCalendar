@@ -77,6 +77,24 @@ impl Notification {
         serde_json::to_value(list).expect("Notification is always serializable")
     }
 
+    /// 同じタイミング (`total_minutes()` が同じ) の通知を最初の 1 件だけ残す。並び順は変えない。
+    ///
+    /// 「60 分前」と「1 時間前」のような重複は Bot (`dedup_notifications`) が 1 回にまとめて送るので、
+    /// 保存しておくと詳細の一覧だけが重複して、何回届くかを誤解させる (#256)。
+    /// web のドラッグ移動のように既存の通知をそのまま送り直す経路があるため、エラーにはせず保存前にまとめる
+    pub fn unique(list: &[Self]) -> Vec<Self> {
+        let mut seen = std::collections::HashSet::new();
+        list.iter()
+            .copied()
+            .filter(|n| seen.insert(n.total_minutes()))
+            .collect()
+    }
+
+    /// 保存用の JSONB。重複をまとめてから ([`Notification::unique`]) [`Notification::encode_all`] する
+    pub fn encode_unique(list: &[Self]) -> Value {
+        Self::encode_all(&Self::unique(list))
+    }
+
     /// 通知の一覧が保存できる形か (件数と `num` の値域)。
     /// サーバー既定の事前通知 (#181) の入力検証に使う。`what` はエラーメッセージに入れる項目名
     pub fn validate_list(list: &[Self], what: &str, max_len: usize) -> Result<(), ApiError> {
@@ -237,6 +255,39 @@ mod tests {
                 { "num": 15, "unit": "minutes" },
             ])
         );
+    }
+
+    #[test]
+    fn unique_keeps_the_first_of_each_firing_time() {
+        let n = |num, unit| Notification { num, unit };
+        let list = [
+            n(60, NotificationUnit::Minutes),
+            n(1, NotificationUnit::Days),
+            n(1, NotificationUnit::Hours),
+            n(0, NotificationUnit::Minutes),
+            n(24, NotificationUnit::Hours),
+            n(0, NotificationUnit::Minutes),
+            n(1, NotificationUnit::Weeks),
+        ];
+        assert_eq!(
+            Notification::unique(&list),
+            vec![
+                n(60, NotificationUnit::Minutes),
+                n(1, NotificationUnit::Days),
+                n(0, NotificationUnit::Minutes),
+                n(1, NotificationUnit::Weeks),
+            ]
+        );
+        // 重複が無ければそのまま
+        assert_eq!(Notification::unique(&list[..2]), list[..2].to_vec());
+        // 発火する分の一覧 (Bot の配信と同じ規則) は、まとめる前後で変わらない
+        let raw = Notification::encode_all(&list);
+        for notify_at_start in [true, false] {
+            assert_eq!(
+                Notification::fire_minutes(&Notification::encode_unique(&list), notify_at_start),
+                Notification::fire_minutes(&raw, notify_at_start),
+            );
+        }
     }
 
     #[test]
