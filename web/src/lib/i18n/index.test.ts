@@ -92,6 +92,7 @@ describe("表示言語", () => {
       "{count} サーバーの予定をまとめて表示",
       "{count} サーバーの予定をまとめて表示しています。予定の作成・編集は各サーバーのカレンダーで行えます",
       "他 {count} サーバーを表示",
+      "{count} サーバーを非表示中",
     ]) {
       for (const count of [0, 1, 2]) {
         expect(translate("en", message, { count })).toContain(

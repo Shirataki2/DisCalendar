@@ -1,8 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { calendarToday, eventOn, isoDate, openEventPopover } from "./calendar";
+import { setBotJoined } from "./discord-mock";
 import { DATABASE_URL } from "./env";
 import { E2E_GUILDS, E2E_USER } from "./fixtures";
-import { deleteEventsNamed, insertEvent } from "./seed";
+import { addGuild, deleteEventsNamed, insertEvent, removeGuild } from "./seed";
 
 // 参加している全サーバーの予定をまとめて見る「すべての予定」(#98)。
 // 管理権限のあるギルド (admin) と、restricted で一般メンバーのギルド (member) の予定が
@@ -87,6 +88,93 @@ test("凡例のチップでサーバーごとに表示を絞り込める", async
   await chip.click();
   await expect(chip).toHaveAttribute("aria-pressed", "true");
   await expect(eventOn(page, memberTitle)).toBeVisible();
+});
+
+// 隠したサーバーの記憶 (#163)。localStorage はテストごとの browser context で分かれるので、
+// 再読込 (同じ context) で残ること・他のテストに持ち越さないことの両方が成り立つ
+const HIDDEN_GUILDS_KEY = "discalendar-all-events-hidden-guilds";
+
+async function storedHiddenGuildIds(page: Page): Promise<unknown> {
+  return await page.evaluate((key) => {
+    const raw = localStorage.getItem(key);
+    return raw === null ? null : JSON.parse(raw);
+  }, HIDDEN_GUILDS_KEY);
+}
+
+test("隠したサーバーは再読込しても隠れたままで、「すべて表示」で戻せる", async ({
+  page,
+}) => {
+  await page.goto("/dashboard/all");
+  await expect(eventOn(page, memberTitle)).toBeVisible();
+  const legend = page.getByRole("list", { name: "サーバーの凡例" });
+  const chip = legend.getByRole("button", { name: E2E_GUILDS.member.name });
+  const showAll = page.getByRole("button", { name: "すべて表示" });
+  // 何も隠していなければ件数もリセットも出ない
+  await expect(page.getByText(/サーバーを非表示中/)).toHaveCount(0);
+  await expect(showAll).toHaveCount(0);
+
+  await chip.click();
+  await expect(chip).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByText("1 サーバーを非表示中")).toBeVisible();
+  expect(await storedHiddenGuildIds(page)).toEqual([E2E_GUILDS.member.id]);
+
+  await page.reload();
+  await expect(eventOn(page, adminTitle)).toBeVisible();
+  await expect(chip).toHaveAttribute("aria-pressed", "false");
+  await expect(eventOn(page, memberTitle)).toHaveCount(0);
+  await expect(page.getByText("1 サーバーを非表示中")).toBeVisible();
+
+  await showAll.click();
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
+  await expect(eventOn(page, memberTitle)).toBeVisible();
+  await expect(showAll).toHaveCount(0);
+  expect(await storedHiddenGuildIds(page)).toEqual([]);
+
+  await page.reload();
+  await expect(eventOn(page, memberTitle)).toBeVisible();
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
+});
+
+test("Bot が参加しなくなったサーバーの記憶は、次に開いたときに消える", async ({
+  page,
+}) => {
+  const left = E2E_GUILDS.invitable;
+  // 一時的に Bot が参加している状態にする (bot/ が guilds に行を入れ、Discord 側も参加済み)
+  await addGuild(DATABASE_URL, left);
+  await setBotJoined(left.id, true);
+  try {
+    await page.goto("/dashboard/all");
+    const legend = page.getByRole("list", { name: "サーバーの凡例" });
+    await expect(page.getByRole("grid")).toBeVisible();
+    // スマホ幅でなくても 1 行からあふれることがあるので、凡例を開いてから押す
+    const expand = page.getByRole("button", {
+      name: /^他 \d+ サーバーを表示$/,
+    });
+    if (await expand.isVisible()) await expand.click();
+    await legend.getByRole("button", { name: left.name }).click();
+    await legend.getByRole("button", { name: E2E_GUILDS.member.name }).click();
+    await expect(page.getByText("2 サーバーを非表示中")).toBeVisible();
+    expect(await storedHiddenGuildIds(page)).toEqual([
+      left.id,
+      E2E_GUILDS.member.id,
+    ]);
+
+    // Bot が退出した (guilds から行が消えた) 状態で開き直す
+    await removeGuild(DATABASE_URL, left.id);
+    await setBotJoined(left.id, false);
+    await page.reload();
+    await expect(page.getByRole("grid")).toBeVisible();
+    await expect(legend.getByRole("button", { name: left.name })).toHaveCount(
+      0,
+    );
+    await expect(page.getByText("1 サーバーを非表示中")).toBeVisible();
+    await expect
+      .poll(() => storedHiddenGuildIds(page))
+      .toEqual([E2E_GUILDS.member.id]);
+  } finally {
+    await removeGuild(DATABASE_URL, left.id);
+    await setBotJoined(left.id, false);
+  }
 });
 
 test("予定のポップオーバーにサーバー名が出て、そのサーバーのカレンダーへ移動できる", async ({

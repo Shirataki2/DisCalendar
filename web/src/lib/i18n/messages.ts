@@ -534,6 +534,11 @@ export const english: Readonly<
     one: "Show {count} more server",
     other: "Show {count} more servers",
   },
+  "{count} サーバーを非表示中": {
+    one: "{count} server hidden",
+    other: "{count} servers hidden",
+  },
+  すべて表示: "Show all",
   "入力内容が正しくありません ({detail})": "Invalid input ({detail})",
   "この機能は現在使えません ({detail})":
     "This feature is currently unavailable ({detail})",
