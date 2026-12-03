@@ -346,10 +346,11 @@ test("毎月の複数の日付を選んで作成し、開始日を外すと適�
   await form.getByRole("button", { name: "作成", exact: true }).click();
   expect((await response).status()).toBe(201);
   await expect(form).toBeHidden();
-  // 固定した時計で開いた月表示の範囲に収まる回だけを確かめる。
+  // 最初の月表示より広い範囲を取得し、表示範囲の外まで回が欠けずに並ぶことを確かめる。
   const list = await page.request.get(
-    `${base}?start=2026-09-01T00:00:00&end=2026-10-06T00:00:00`,
+    `${base}?start=2026-09-01T00:00:00&end=2026-11-01T00:00:00`,
   );
+  expect(list.status()).toBe(200);
   const rows = ((await list.json()) as ApiEvent[]).filter(
     (e) => e.name === name,
   );
@@ -357,6 +358,8 @@ test("毎月の複数の日付を選んで作成し、開始日を外すと適�
     "2026-09-21",
     "2026-09-28",
     "2026-10-05",
+    "2026-10-21",
+    "2026-10-28",
   ]);
   expect(rows[0].recurrence?.rule).toEqual({
     frequency: "monthly_date",
