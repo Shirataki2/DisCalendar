@@ -22,6 +22,7 @@ import { CalendarLegendChip } from "@/components/calendar-legend-chip";
 import { EventPopover, type PopoverAnchor } from "@/components/event-popover";
 import { useLanguage } from "@/components/language-provider";
 import { useCalendarShortcuts } from "@/hooks/use-calendar-shortcuts";
+import { useHiddenGuildIds } from "@/hooks/use-hidden-guild-ids";
 import { describeApiError } from "@/lib/api";
 import { sourceOf, toCalendarEvent } from "@/lib/calendar-events";
 import { assignGuildColors } from "@/lib/guild-colors";
@@ -82,7 +83,7 @@ function useOverflowCount(
 /**
  * 参加している全サーバーの予定をまとめて表示する閲覧専用のカレンダー (#98)。
  * 予定はサーバーごとの色で塗り、上の凡例で見分ける。凡例のチップを押すとそのサーバーの予定を
- * 隠せる (この画面を開いている間だけ。保存はしない)。作成・編集・ドラッグはできず、
+ * 隠せる (端末ごとに記憶し、次に開いたときも隠れたまま。#163)。作成・編集・ドラッグはできず、
  * 予定のポップオーバーからそのサーバーのカレンダーへ移動して行う
  */
 export function JoinedEventsCalendar({ guilds }: Props) {
@@ -95,9 +96,6 @@ export function JoinedEventsCalendar({ guilds }: Props) {
   useCalendarShortcuts({ calendarRef });
   const [range, setRange] = useState<EventRange | null>(null);
   const [popover, setPopover] = useState<PopoverState | null>(null);
-  const [hiddenGuildIds, setHiddenGuildIds] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
   // 凡例の折り畳み。既定は 1 行で、あふれたときだけ開閉ボタンを出す
   const [legendExpanded, setLegendExpanded] = useState(false);
   const legendRef = useRef<HTMLUListElement>(null);
@@ -105,6 +103,9 @@ export function JoinedEventsCalendar({ guilds }: Props) {
 
   // guildIds はクエリキーに入るので参照を固定する。色は一覧の並び順で決まる
   const guildIds = useMemo(() => guilds.map((guild) => guild.id), [guilds]);
+  // 隠したサーバーは端末に記憶する (#163)。予定の取得は変えず、描画時に絞り込むだけにして
+  // 戻したときにすぐ表示できるようにする
+  const { hiddenGuildIds, toggleGuild, showAll } = useHiddenGuildIds(guildIds);
   const colors = useMemo(() => assignGuildColors(guildIds), [guildIds]);
   const guildById = useMemo(
     () => new Map(guilds.map((guild) => [guild.id, guild])),
@@ -148,17 +149,14 @@ export function JoinedEventsCalendar({ guilds }: Props) {
     });
   };
 
-  const toggleGuild = (guildId: string) => {
+  const handleToggleGuild = (guildId: string) => {
     setPopover(null);
-    setHiddenGuildIds((previous) => {
-      const next = new Set(previous);
-      if (next.has(guildId)) {
-        next.delete(guildId);
-      } else {
-        next.add(guildId);
-      }
-      return next;
-    });
+    toggleGuild(guildId);
+  };
+
+  const handleShowAll = () => {
+    setPopover(null);
+    showAll();
   };
 
   return (
@@ -191,7 +189,7 @@ export function JoinedEventsCalendar({ guilds }: Props) {
                       ? t("このサーバーの予定を隠す")
                       : t("このサーバーの予定を表示する")
                   }
-                  onClick={() => toggleGuild(guild.id)}
+                  onClick={() => handleToggleGuild(guild.id)}
                 />
               </li>
             );
@@ -211,6 +209,20 @@ export function JoinedEventsCalendar({ guilds }: Props) {
               ? t("凡例を折りたたむ")
               : t("他 {count} サーバーを表示", { count: overflowCount })}
           </button>
+        )}
+        {/* 隠したサーバーは次回も隠れたままなので、全部隠して空のカレンダーになっても戻せるよう
+            件数とリセットを出す。折り畳みの開閉ボタンと同じ行に並ぶので、スマホ幅でも 1 塊で折り返す */}
+        {hiddenGuildIds.size > 0 && (
+          <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+            {t("{count} サーバーを非表示中", { count: hiddenGuildIds.size })}
+            <button
+              type="button"
+              onClick={handleShowAll}
+              className="underline hover:text-foreground"
+            >
+              {t("すべて表示")}
+            </button>
+          </span>
         )}
         {eventsQuery.isFetching && (
           <span className="text-xs text-muted-foreground">

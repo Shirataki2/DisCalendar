@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
+import { ForgetHiddenGuilds } from "@/components/forget-hidden-guilds";
 import { JoinedEventsCalendar } from "@/components/joined-events-calendar";
 import { Message } from "@/components/language-provider";
 import { ApiError } from "@/lib/api";
@@ -52,6 +53,9 @@ export default async function AllEventsPage() {
             "サーバー一覧から Bot を招待すると、そのサーバーの予定がここにまとめて表示されます。"
           }
         />
+        {/* 最後のサーバーから Bot が抜けたときも、隠したサーバーの記憶を消す (#163)。
+            残すと再招待したときに予定が隠れたままになる */}
+        <ForgetHiddenGuilds />
       </Unavailable>
     );
   }
