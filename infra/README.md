@@ -207,6 +207,15 @@ api はリクエストが終わるたびに `request completed` の 1 行を出�
 - 5xx の原因の詳細は、同じ `request_id` を持つ ERROR 行 (`| json | span_request_id = "..."`) と Sentry 側を見る
 - 10 秒おきに叩かれる `/healthz` は DEBUG なので本番のログには出ない
   (見たいときはホストの `.env` で `API_RUST_LOG=info,discalendar_api=debug,sqlx=warn`)
+- **ログの出どころごとの件数について (#134)**:
+  - `tracing-actix-web` は既定の `emit_event_on_error` 機能を無効化している (`api/Cargo.toml`: `default-features = false`)。
+    5xx の Sentry 二重送信 (#17) と `request completed` との重複を避ける仕様のため、v3.3.0 (#110) 以降は
+    `tracing_actix_web::middleware` から 4xx / 5xx の WARN / ERROR ログは 0 件になる
+  - リクエスト単位の件数 (401 / 403 を含む 2xx / 4xx / 5xx のすべて) は `discalendar_api::logging` の
+    `request completed` (INFO、`/healthz` のみ DEBUG) を正とする。`Compress` の 406 応答も含め 1 リクエスト 1 行が出る
+  - `discalendar_api::admin` の WARN (`api/src/admin.rs`) は非管理者の `/admin/*` アクセス (403) ごとに 1 行出ており、
+    v3.3.0 以降で比較すれば `request completed` の `/admin/*` かつ `fields_status = 403` の件数と一致する
+    (v3.3.0 のデプロイ前後をまたぐ期間を集計すると旧版の `tracing_actix_web::middleware` と混ざるため注意)
 
 **ラベルは増やしていない**ので、集計は本文を `| json` で読む。ストリームを増やさないため、
 `fields_route` などをラベルに起こすことはしない。

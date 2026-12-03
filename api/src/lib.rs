@@ -33,7 +33,12 @@ pub mod state;
 pub mod webhook_outbox;
 pub mod webhooks;
 
-use actix_web::{App, HttpServer, middleware, web};
+use actix_web::{
+    App, HttpServer,
+    body::MessageBody,
+    dev::{ServiceFactory, ServiceRequest, ServiceResponse},
+    middleware, web,
+};
 use anyhow::Context as _;
 use sqlx::postgres::PgPoolOptions;
 use tracing_actix_web::TracingLogger;
@@ -129,44 +134,65 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
     let addr = (config.host.as_str(), config.port);
     tracing::info!(host = %config.host, port = config.port, "starting DisCalendar API");
 
-    HttpServer::new(move || {
-        App::new()
-            .into_utoipa_app()
-            .openapi(ApiDoc::openapi())
-            .map(|app| {
-                app.wrap(TracingLogger::default())
-                    // リクエストごとに 1 行の完了ログを出す (#110)。TracingLogger の外側に置いて
-                    // root span から切り離す (実 URI や User-Agent を毎リクエストの行に載せないため)。
-                    // Compress より内側なので所要時間に gzip の時間は入らない
-                    .wrap(middleware::from_fn(logging::log_requests))
-                    .wrap(middleware::Compress::default())
-                    // リクエストごとの Sentry Hub を張り、イベントに URL・メソッドなどの情報を付ける (#17)。
-                    // 一番外側 (最後に wrap) に置き、内側の TracingLogger のスパンやエラーが紐づくようにする。
-                    // エラーの送信自体は tracing 側の layer に任せる (ApiError::error_response が 5xx を
-                    // tracing::error! で記録する)。capture_server_errors を既定の true のままにすると
-                    // 同じエラーが二重にイベント化され、無料枠を余分に使う
-                    .wrap(
-                        sentry_actix::Sentry::builder()
-                            .capture_server_errors(false)
-                            .finish(),
-                    )
-            })
-            .app_data(state.clone())
-            .app_data(mcp.clone())
-            .app_data(attachments.clone())
-            .app_data(json_config())
-            .app_data(path_config())
-            .app_data(query_config())
-            .configure(routes::configure)
-            .openapi_service(|api| SwaggerUi::new("/docs/{_:.*}").url("/openapi.json", api))
-            .into_app()
-            .configure(mcp::configure)
-    })
-    .bind(addr)
-    .with_context(|| format!("failed to bind {}:{}", config.host, config.port))?
-    .run()
-    .await
-    .context("server error")
+    HttpServer::new(move || build_app(state.clone(), mcp.clone(), attachments.clone()))
+        .bind(addr)
+        .with_context(|| format!("failed to bind {}:{}", config.host, config.port))?
+        .run()
+        .await
+        .context("server error")
+}
+
+/// HTTP サーバーと統合テストで共有する `App` を組み立てる。
+///
+/// ミドルウェアの wrap 順 (内側から外側へ):
+/// 1. `Compress` — 応答ボディを遅延エンコーダで包む。`TracingLogger` / `log_requests` より内側に
+///    置くことで、不正な `Accept-Encoding` に対する 406 応答も完了ログと `request_id` に載る (#134)。
+///    実際の gzip 圧縮はボディ送出時に走るため、完了ログの `duration_ms` には含まれない
+/// 2. `TracingLogger` — リクエストごとの `RequestId` と root span を張る (`emit_event_on_error` は
+///    `Cargo.toml` で無効化済み)
+/// 3. `logging::log_requests` — リクエストごとに 1 行の完了ログを出す (#110)。`TracingLogger` の
+///    外側に置いて root span から切り離す (実 URI や User-Agent を毎リクエストの行に載せないため)
+/// 4. `sentry_actix::Sentry` — リクエストごとの Sentry Hub を張り、イベントに URL・メソッドなどを
+///    付ける (#17)。一番外側 (最後に wrap) に置き、内側のスパンやエラーが紐づくようにする。
+///    エラーの送信自体は tracing 側の layer に任せる (`ApiError::error_response` が 5xx を
+///    `tracing::error!` で記録する)。`capture_server_errors` を既定の `true` のままにすると
+///    同じエラーが二重にイベント化され、無料枠を余分に使う
+pub fn build_app(
+    state: web::Data<AppState>,
+    mcp: web::Data<Option<mcp::McpConfig>>,
+    attachments: web::Data<attachments::AttachmentStorage>,
+) -> App<
+    impl ServiceFactory<
+        ServiceRequest,
+        Config = (),
+        Response = ServiceResponse<impl MessageBody>,
+        Error = actix_web::Error,
+        InitError = (),
+    >,
+> {
+    App::new()
+        .into_utoipa_app()
+        .openapi(ApiDoc::openapi())
+        .map(|app| {
+            app.wrap(middleware::Compress::default())
+                .wrap(TracingLogger::default())
+                .wrap(middleware::from_fn(logging::log_requests))
+                .wrap(
+                    sentry_actix::Sentry::builder()
+                        .capture_server_errors(false)
+                        .finish(),
+                )
+        })
+        .app_data(state)
+        .app_data(mcp)
+        .app_data(attachments)
+        .app_data(json_config())
+        .app_data(path_config())
+        .app_data(query_config())
+        .configure(routes::configure)
+        .openapi_service(|api| SwaggerUi::new("/docs/{_:.*}").url("/openapi.json", api))
+        .into_app()
+        .configure(mcp::configure)
 }
 
 /// SQL コンソール (#36) 用の権限を絞ったロールとプールを用意する。
