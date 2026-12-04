@@ -49,3 +49,9 @@ CI (Biome / tsc / next build / rustfmt / clippy / cargo test) が検出する問
 ```
 
 確信が持てないものは「要確認」と付けて、確かめるべき点を書く。
+
+最後に、`local-review` スキルが収束を判定するための 1 行を必ず付ける (blocking は P0 と P1 の件数の合計、total は全指摘の件数。指摘なしなら両方 0):
+
+```
+LOCAL_REVIEW_RESULT: blocking=<数> total=<数>
+```

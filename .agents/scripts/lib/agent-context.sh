@@ -29,3 +29,21 @@ agent_branch_prefix() {
     echo "claude"
   fi
 }
+
+is_claude_agent() {
+  [ -n "${CLAUDECODE:-}" ]
+}
+
+# いま動いているエージェント (codex / gemini / claude / 不明なら空)。
+# Codex や Gemini を Claude Code の端末から起動すると CLAUDECODE が残るので、そちらを先に見る
+current_agent() {
+  if is_codex_session; then
+    echo "codex"
+  elif is_gemini_agent; then
+    echo "gemini"
+  elif is_claude_agent; then
+    echo "claude"
+  elif is_codex_agent; then
+    echo "codex"
+  fi
+}
