@@ -158,6 +158,7 @@ CI を一往復待たずに、エージェントが自分で気づいて直せ�
 | `.agents/scripts/pre-pr-check.sh` | PR を作る前に手で実行 | `.sqlx/` の更新漏れ・更新履歴の有無と形式・rollback の有無・機能 PR でのバージョン変更・上限値のずれを検出し、変更したパスに応じて lint / 型 / テストを流す |
 | `.github/scripts/check-limits.sh` | CI の version ジョブ / PR 前チェック | web と api / bot の上限値 (タイトル 32 文字など) の対応表を照合する。新しい上限値を両側に定義したら対応表に足す |
 | `.claude/agents/pr-reviewer.md` | 「PR 前にレビューして」などの依頼 | Code Review Rules (P0 / P1) を基準に差分をレビューするサブエージェント |
+| `local-review` スキル + `.agents/scripts/local-review.sh` | PR を作る前 (`issue-driven-dev` の手順 3) | レビュー → 修正を収束するまで繰り返す (既定 3 ラウンド)。codex / claude / gemini / agy の CLI があれば自分以外のエージェントに読み取り専用でレビューを委譲し、無ければ自分でレビューする (Claude Code は `/code-review`)。出力と台帳は `$(git rev-parse --git-dir)/local-review/` に残る |
 
 - `.claude/settings.json` の hook を読むのは Claude Code だけ。Codex / Antigravity / Gemini CLI では hook が効かないので、`issue-driven-dev` の手順どおり PR 前に `pre-pr-check.sh` を実行する
 - hook はパスを、そのファイルを含む checkout のルートを基準にして判定する。Bash は hook に渡された `cwd` を基準にする (コマンド内の `cd` と `git -C` も追う)。

@@ -29,7 +29,7 @@ description: DisCalendar の GitHub Issue を起点にした開発フロー (Iss
 | 0 | Issue を読む / 無ければ作る | `gh issue view` / `gh issue create` |
 | 1 | worktree とブランチを用意する | Codex / Antigravity の Worktree 機能、または `scripts/setup-worktree.sh` |
 | 2 | 実装と検証 | AGENTS.md のコマンド、ブラウザ / Playwright |
-| 3 | コミット → push → PR | `gh pr create` |
+| 3 | コミット → ローカルレビュー → push → PR | `pre-pr-check.sh` / `local-review` スキル / `gh pr create` |
 | 4 | CI とレビュー対応 | `gh pr checks` / `gh api .../comments` |
 | 5 | マージ後の後始末 | `cleanup-workspace` スキル |
 
@@ -123,15 +123,21 @@ worktree 内で気をつけること:
 ### 3. コミット → push → PR
 
 先に PR 前チェックを流し、警告とエラーを片付ける (警告は「直す」か「直さない理由を PR 本文に書く」)。
-Claude Code ではサブエージェント `pr-reviewer` に差分のレビューを頼めば、P0 / P1 の観点で手元でも見られる。
 
 ```bash
 bash .agents/scripts/pre-pr-check.sh                 # 検出 + 変更したパスの lint / 型 / テスト
 bash .agents/scripts/pre-pr-check.sh --detect-only   # 検出だけ (数秒)
 ```
 
+ローカルでコミットしたら、push の前に **`local-review` スキル** ([.claude/skills/local-review/SKILL.md](../local-review/SKILL.md)) で
+レビュー → 修正を収束するまで回す。既定は最大 3 ラウンドで、codex / claude / gemini / agy の CLI があれば自分以外のエージェントに委譲し、
+無ければ自分でレビューする (Claude Code は `/code-review`)。引数で回数・レビュアー・深さを変えられる
+(例: `--rounds 1` で 1 回だけ、`--reviewer codex`)。ドキュメントだけの小さな変更では `--rounds 1` にするか、ユーザーが望めば省いてよい。
+結果 (収束 / 未収束と見送った指摘) は PR 本文の「動作確認」に書く。
+
 ```bash
 git add -A && git commit -m "<日本語の要約>"
+# local-review スキルでレビュー → 修正 (修正もコミット) を収束するまで
 git push -u origin "$(git rev-parse --abbrev-ref HEAD)"
 gh pr create --title "<squash 後のコミットメッセージになる一文>" \
   --milestone "<Issue と同じマイルストーン>" --label area:<対象> --body-file pr-body.md
@@ -152,7 +158,8 @@ gh pr create --title "<squash 後のコミットメッセージになる一文>"
   - レビュー本体: `gh api repos/{owner}/{repo}/pulls/<N>/reviews --jq '.[] | {id, user: .user.login, state, body}'`
 - 指摘ごとに「直す」か「直さない理由を返信する」かを決める (PR チェックリストの最後の項目)。
   返信: `gh api repos/{owner}/{repo}/pulls/<N>/comments/<comment-id>/replies -f body='...'`。
-  判断の根拠は AGENTS.md の Code Review Rules (P0 / P1 の優先度、文体の指摘は最小限)。誤検知なら根拠を示して返信する
+  判断の根拠は AGENTS.md の Code Review Rules (P0 / P1 の優先度、文体の指摘は最小限)。誤検知なら根拠を示して返信する。
+  ローカルレビューで見送った指摘と同じものなら、台帳 (`$(git rev-parse --git-dir)/local-review/ledger.md`) の理由を使って返信する
 - push のたびに CI とレビューが再実行され、進行中のものはキャンセルされる。指摘への対応はまとめて 1 回 push する
 
 ### 5. マージ後

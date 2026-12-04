@@ -38,6 +38,7 @@ Discord 用の共有カレンダー [DisCalendar](https://discalendar.app) を�
   リリースのたびに上げる (機能 PR では上げない)。CI の `version` ジョブが `.github/scripts/check-versions.sh` でずれを弾く。
   上げ幅の決め方・タグ (`v3.x.y`) の打ち方・本番デプロイは `.agents/skills/release/`
 - PR を作る前に `bash .agents/scripts/pre-pr-check.sh` を実行する (`.sqlx/` の更新漏れ・更新履歴・rollback・上限値のずれの検出と、変更したパスの lint / 型 / テスト)。
+  続けて `local-review` スキル (`.claude/skills/local-review/`) でレビュー → 修正を収束するまで回す (使える環境では自分以外のエージェントの CLI に委譲する)。
   Claude Code では `.claude/settings.json` の hook が、既存マイグレーションの編集・`.env` 系の読み書き・main への push を拒否し、編集したファイルを整形する。
   一覧は [エージェント向けのガードと検査](docs/development.md#エージェント向けのガードと検査)
 - Issue 着手から PR・レビュー対応までの手順は `.agents/skills/issue-driven-dev/`、worktree や `target/` の後片付けは `.agents/skills/cleanup-workspace/` にまとめてある。
