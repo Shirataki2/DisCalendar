@@ -18,13 +18,14 @@ assert_eq() {
 test_tmp=$(mktemp -d)
 trap 'rm -rf "$test_tmp"' EXIT
 
-# 偽の CLI。FAKE_OUTPUT の内容を標準出力に出し、呼ばれた引数を記録する
+# 偽の CLI。FAKE_OUTPUT の内容を標準出力に出し、呼ばれた引数と標準入力を記録する
 fake_bin="$test_tmp/bin"
 mkdir -p "$fake_bin"
 for name in claude codex gemini agy; do
   cat >"$fake_bin/$name" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >"$test_tmp/$name.args"
+cat >"$test_tmp/$name.stdin"
 echo "進行状況" >&2
 printf '%s\n' "\${FAKE_OUTPUT:-}"
 exit "\${FAKE_STATUS:-0}"
@@ -97,8 +98,8 @@ grep -q -- '--approval-mode plan' "$test_tmp/gemini.args" || {
   echo "失敗: gemini を plan モードで呼んでいない" >&2
   exit 1
 }
-grep -q 'レビューの観点' "$test_tmp/gemini.args" || {
-  echo "失敗: gemini のプロンプトに pr-reviewer.md の本文が入っていない" >&2
+grep -q 'レビューの観点' "$test_tmp/gemini.stdin" || {
+  echo "失敗: gemini に標準入力で pr-reviewer.md の本文を渡していない" >&2
   exit 1
 }
 grep -q -- '--disallowedTools Edit Write' "$test_tmp/claude.args" || {
@@ -109,5 +110,21 @@ grep -q -- '--disallowedTools Edit Write' "$test_tmp/claude.args" || {
   echo "失敗: レビュー結果を git-dir に残していない" >&2
   exit 1
 }
+
+# 1 引数の上限 (Linux は 128 KiB) を超える差分でも起動できる。日本語を含めてバイト数で切ることも確かめる
+for _ in $(seq 1 6000); do echo "日本語を含む長い差分の行です"; done >big.txt
+git add -A && git commit -qm big
+assert_eq "blocking=0" "$(summary gemini $'LOCAL_REVIEW_RESULT: blocking=0 total=0')" "大きな差分でも gemini を起動できる"
+gemini_bytes=$(wc -c <"$test_tmp/gemini.stdin")
+if [ "$gemini_bytes" -le 131072 ] || [ "$gemini_bytes" -ge 310000 ]; then
+  echo "失敗: gemini に渡した差分のバイト数が想定外 ($gemini_bytes)" >&2
+  exit 1
+fi
+assert_eq "blocking=0" "$(summary agy $'LOCAL_REVIEW_RESULT: blocking=0 total=0')" "大きな差分でも agy を起動できる"
+prompt_file="$(git rev-parse --absolute-git-dir)/local-review/round-1-agy.prompt.md"
+if ! grep -q 'レビューの観点' "$prompt_file" || ! grep -q "$prompt_file" "$test_tmp/agy.args"; then
+  echo "失敗: agy にプロンプトのファイルを渡していない" >&2
+  exit 1
+fi
 
 echo "local-review: OK"

@@ -122,7 +122,8 @@ mkdir -p "$out_dir"
 out_file="$out_dir/round-$round-$reviewer.md"
 
 # レビュー観点の正本は pr-reviewer.md (frontmatter を除いた本文)。
-# gemini / agy は plan モードだとシェルを実行できない (git diff すら拒否される) ので、差分をプロンプトに埋め込む
+# gemini / agy は plan モードだとシェルを実行できない (git diff すら拒否される) ので、差分をプロンプトに埋め込む。
+# プロンプトはコマンドライン引数で渡さない (Linux は 1 引数 128 KiB まで。超えると起動時に Argument list too long)
 max_diff_bytes=300000
 review_prompt() {
   awk 'NR == 1 && /^---$/ { fm = 1; next } fm && /^---$/ { fm = 0; next } !fm' "$root/.claude/agents/pr-reviewer.md"
@@ -131,6 +132,7 @@ review_prompt() {
 ## 今回の対象
 
 - 比較対象は \`$base\` (merge-base: $merge_base) から HEAD まで。差分は下に貼ってある。周辺のコードはファイルを読んで確かめる
+- レビューするリポジトリは \`$root\`。ファイルはこのディレクトリの下だけを読む (ほかの checkout や git の管理ディレクトリは読まない。読めないと失敗する)
 - シェルコマンド (git や pre-pr-check.sh を含む) は実行しない。「進め方」の 1・2 は下の差分で代える
 - 読み取りだけで行う。ファイルの編集・コミット・push はしない。\`.env\` 系のファイルは開かない
 - 返し方の形式の最後に、必ず次の 1 行を出す (P0 と P1 の件数の合計を blocking、全指摘の件数を total に入れる)。
@@ -147,13 +149,13 @@ $(git diff --stat "$merge_base" HEAD)
 
 \`\`\`diff
 EOF
-  local diff
-  diff=$(git diff "$merge_base" HEAD)
-  if [ "${#diff}" -gt "$max_diff_bytes" ]; then
-    printf '%s\n' "${diff:0:$max_diff_bytes}"
+  # ${#var} は文字数なので使わず、バイト数で数えて切る
+  local diff_bytes
+  diff_bytes=$(git diff "$merge_base" HEAD | wc -c)
+  git diff "$merge_base" HEAD | head -c "$max_diff_bytes"
+  if [ "$diff_bytes" -gt "$max_diff_bytes" ]; then
+    echo
     echo "... (長いので途中で切った。残りはファイルを直接読んで確かめる)"
-  else
-    printf '%s\n' "$diff"
   fi
   echo '```'
 }
@@ -185,12 +187,21 @@ case "$reviewer" in
     ;;
   gemini)
     # ヘッドレスでは未信頼のフォルダだと plan モードが外されて止まるので、この実行に限って信頼する
-    run_with_timeout gemini --skip-trust --approval-mode plan -p "$(review_prompt)" </dev/null >"$out_file" 2>"$log_file"
+    # プロンプトは標準入力で渡す (gemini -p は標準入力の内容の後ろに -p の文字列を足して読む)
+    review_prompt | run_with_timeout gemini --skip-trust --approval-mode plan \
+      -p "上の指示と差分に従ってレビューし、指定の形式で返してください。" >"$out_file" 2>"$log_file"
     ;;
   agy)
     # ヘッドレスではコマンドの実行が拒否され、そうなると何も出力しないので、差分を渡してコマンドを使わせない。
-    # snap 版は作業ディレクトリを引き継がないので、周辺のファイルを読めるよう --add-dir でリポジトリを渡す
-    run_with_timeout agy --mode plan --add-dir "$root" -p "$(review_prompt)" </dev/null >"$out_file" 2>"$log_file"
+    # snap 版は作業ディレクトリを引き継がないので、周辺のファイルを読めるよう --add-dir でリポジトリを渡す。
+    # agy -p は標準入力を読まないので、プロンプトはファイルに書き、そのパスだけを引数で渡す。
+    # ヘッドレスではファイルの読み取りも確認できずに拒否されるので、プロンプトのファイルとリポジトリの読み取りだけを許可する
+    prompt_file="$out_dir/round-$round-$reviewer.prompt.md"
+    review_prompt >"$prompt_file"
+    run_with_timeout agy --mode plan --add-dir "$root" --add-dir "$out_dir" \
+      --settings "{\"permissions\":{\"allow\":[\"read_file($prompt_file)\",\"read_file($root/**)\"]}}" \
+      -p "ファイル $prompt_file を読み、その指示と差分に従ってレビューし、指定の形式で返してください。" \
+      </dev/null >"$out_file" 2>"$log_file"
     ;;
 esac
 status=$?
