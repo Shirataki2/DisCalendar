@@ -232,6 +232,11 @@ count_blocking() {
     grep -Ec '\[P[01]\]' "$out_file"
   elif [ "$reviewer" = codex ] && grep -Eqi 'no (issues|findings)|did not find|didn.t find|looks good' "$out_file"; then
     echo 0
+  elif [ "$reviewer" = claude ] && grep -Eqi '(—|-|\(|\[) *(important|nit|pre_existing)( *—|\)|\])' "$out_file"; then
+    # /code-review は件数の行を出さないことがあり、「<ファイル>:<行> — important — ...」の形で重大度を書く。重大なのは important だけ
+    grep -Eci '(—|-|\(|\[) *important( *—|\)|\])' "$out_file"
+  elif [ "$reviewer" = claude ] && grep -Eqi 'no issues found|指摘なし|問題は見つかりませんでした' "$out_file"; then
+    echo 0
   else
     echo unknown
   fi

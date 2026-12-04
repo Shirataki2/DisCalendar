@@ -91,6 +91,8 @@ assert_eq "blocking=0" "$(summary agy $'指摘なし\nLOCAL_REVIEW_RESULT: block
 assert_eq "blocking=1" "$(summary codex $'- [P1] 上限がずれている\n- [P2] 細かい点')" "codex は [P0] / [P1] の行を数える"
 assert_eq "blocking=0" "$(summary codex 'I did not find any issues in this change.')" "codex の指摘なし"
 assert_eq "blocking=unknown" "$(summary claude '問題が 1 件あります')" "形式が読めなければ unknown"
+assert_eq "blocking=1" "$(summary claude $'a.ts:3 — important — 1 ページ目が飛ばされる\na.ts:9 — nit — 名前')" "claude の /code-review は important を数える"
+assert_eq "blocking=0" "$(summary claude 'No issues found. Checked for bugs.')" "claude の指摘なし"
 assert_eq "blocking=unknown" "$(summary gemini '' 0)" "出力が空なら失敗扱い"
 assert_eq "blocking=unknown" "$(summary gemini 'x' 1)" "CLI の失敗は unknown"
 
