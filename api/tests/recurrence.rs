@@ -1208,3 +1208,57 @@ async fn replenish_fills_from_the_previous_generated_until(pool: PgPool) {
         .collect();
     assert_eq!(starts_between(&pool, stale, to).await, expected);
 }
+
+/// 「この回以降」で分割した後、分割前の画面が持つ旧シリーズの版で同じ回を「この回以降」削除すると競合になる (#457)
+#[sqlx::test(migrations = "./migrations")]
+async fn stale_future_delete_after_split_conflicts(pool: PgPool) {
+    create(&pool).await;
+    let all = ids(&pool).await;
+    let mut tx = pool.begin().await.unwrap();
+    let stale = store::info(&mut tx, "111", all[2]).await.unwrap().unwrap();
+    let mut body = input();
+    body.recurrence = None;
+    body.scope = ChangeScope::Future;
+    body.expected_series_version = Some(stale.version);
+    body.start_at = dt("2026-10-05T20:00:00");
+    body.end_at = dt("2026-10-05T21:30:00");
+    recurring::update(&mut tx, "111", all[2], &body, "333")
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let mut tx = pool.begin().await.unwrap();
+    let current = store::info(&mut tx, "111", all[2]).await.unwrap().unwrap();
+    assert_ne!(current.series_id, stale.series_id);
+    assert_ne!(current.version, stale.version);
+    let result = recurring::before_delete(
+        &mut tx,
+        "111",
+        all[2],
+        &DeleteOptions {
+            scope: ChangeScope::Future,
+            expected_series_version: Some(stale.version),
+        },
+    )
+    .await;
+    assert!(
+        matches!(result, Err(discalendar_api::error::ApiError::Conflict(_))),
+        "{result:?}"
+    );
+    drop(tx);
+    // 新しい版なら削除できる
+    let mut tx = pool.begin().await.unwrap();
+    assert!(
+        recurring::before_delete(
+            &mut tx,
+            "111",
+            all[2],
+            &DeleteOptions {
+                scope: ChangeScope::Future,
+                expected_series_version: Some(current.version),
+            },
+        )
+        .await
+        .unwrap()
+    );
+}

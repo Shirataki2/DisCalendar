@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO guild_config (guild_id, restricted, notify_at_start, default_notifications, editor_role_ids)\n        VALUES ($1, COALESCE($2::boolean, FALSE), COALESCE($3::boolean, TRUE), COALESCE($4::jsonb, $5::jsonb), COALESCE($6::text[], '{}'::text[]))\n        ON CONFLICT (guild_id) DO UPDATE SET\n            restricted = COALESCE($2::boolean, guild_config.restricted),\n            editor_role_ids = COALESCE($6::text[], guild_config.editor_role_ids),\n            notify_at_start = COALESCE($3::boolean, guild_config.notify_at_start),\n            default_notifications = COALESCE($4::jsonb, guild_config.default_notifications)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bool",
+        "Bool",
+        "Jsonb",
+        "Jsonb",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2ba6ff990cadfbc47c6e0983a7c949df71b7ee0d229bcb176a36beab4ba6f70e"
+}

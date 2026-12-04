@@ -39,15 +39,25 @@ export function configToFormValues(
   };
 }
 
-/** 未設定 ("") のままなら通知先は送らない (api 側で「変更しない」扱い) */
+/** フォームで変えた項目 (react-hook-form の dirtyFields から作る) */
+export interface ChangedGuildSettings {
+  editorRoles?: boolean;
+  restricted?: boolean;
+}
+
+/**
+ * 未設定 ("") のままなら通知先は送らない (api 側で「変更しない」扱い)。
+ * 編集制限と編集ロールは変えたときだけ送る。古いフォームから通知の設定などを保存したときに、
+ * 別の管理者がその間に変えた編集制限を巻き戻さないため (#456)
+ */
 export function formValuesToConfigInput(
   values: GuildSettingsFormValues,
-  editorRolesChanged = false,
+  changed: ChangedGuildSettings = {},
 ): GuildConfigInput {
   return {
     locale: values.locale,
-    restricted: values.restricted,
-    ...(editorRolesChanged ? { editor_role_ids: values.editorRoleIds } : {}),
+    ...(changed.restricted ? { restricted: values.restricted } : {}),
+    ...(changed.editorRoles ? { editor_role_ids: values.editorRoleIds } : {}),
     notify_at_start: values.notifyAtStart,
     default_notifications: values.notifications,
     ...(values.notificationChannelId

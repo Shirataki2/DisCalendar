@@ -247,11 +247,11 @@ export interface GuildConfig {
 
 /**
  * サーバー設定の更新 (`PUT /guilds/{guild_id}/config`、api の `GuildConfigInput`)。
- * `restricted` 以外は省略すると変更しない。通知先は Bot が投稿できるチャンネルでないと 400 になる
+ * 省略した項目は変更しない。通知先は Bot が投稿できるチャンネルでないと 400 になる
  */
 export interface GuildConfigInput {
   locale?: "ja" | "en";
-  restricted: boolean;
+  restricted?: boolean;
   editor_role_ids?: string[];
   notify_at_start?: boolean;
   default_notifications?: Notification[];

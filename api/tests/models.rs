@@ -499,7 +499,7 @@ async fn guild_config_notification_settings_are_updated_only_when_given(pool: Pg
         &mut conn,
         GUILD,
         &GuildConfigUpdate {
-            restricted: true,
+            restricted: Some(true),
             editor_role_ids: None,
             notify_at_start: Some(false),
             default_notifications: Some(thirty.clone()),
@@ -519,12 +519,14 @@ async fn guild_config_notification_settings_are_updated_only_when_given(pool: Pg
     assert!(!config.notify_at_start);
     assert_eq!(config.default_notifications, thirty);
 
-    // 空の一覧は「既定の事前通知なし」として保存できる (None とは区別する)
+    // 空の一覧は「既定の事前通知なし」として保存できる (None とは区別する)。
+    // restricted を省いた保存では、別の管理者がオンにした編集制限を戻さない (#456)
+    set_restricted(&pool, true).await;
     guilds::upsert_config(
         &mut conn,
         GUILD,
         &GuildConfigUpdate {
-            restricted: false,
+            restricted: None,
             editor_role_ids: None,
             notify_at_start: Some(true),
             default_notifications: Some(vec![]),
@@ -533,6 +535,7 @@ async fn guild_config_notification_settings_are_updated_only_when_given(pool: Pg
     .await
     .unwrap();
     let config = guilds::get_config(&pool, GUILD).await.unwrap();
+    assert!(config.restricted);
     assert!(config.notify_at_start);
     assert!(config.default_notifications.is_empty());
 }
@@ -1081,7 +1084,7 @@ async fn editor_roles_preserve_partial_updates_and_control_editing(pool: PgPool)
         &mut conn,
         GUILD,
         &GuildConfigUpdate {
-            restricted: true,
+            restricted: Some(true),
             editor_role_ids: Some(vec!["123".into()]),
             ..Default::default()
         },
@@ -1108,7 +1111,7 @@ async fn editor_roles_preserve_partial_updates_and_control_editing(pool: PgPool)
         &mut conn,
         GUILD,
         &GuildConfigUpdate {
-            restricted: true,
+            restricted: Some(true),
             editor_role_ids: Some(vec![]),
             ..Default::default()
         },

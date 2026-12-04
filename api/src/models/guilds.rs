@@ -176,7 +176,9 @@ async fn lock_notification_channel(conn: &mut PgConnection, guild_id: &str) -> s
 /// [`upsert_config`] で変える項目。`None` の項目は今の値のまま
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GuildConfigUpdate {
-    pub restricted: bool,
+    /// 編集制限。`None` なら今の値のまま (行が無ければ false)。古いフォームから他の項目を保存したときに
+    /// 別の管理者が変えた値を巻き戻さないよう、変えるときだけ指定する (#456)
+    pub restricted: Option<bool>,
     pub editor_role_ids: Option<Vec<String>>,
     pub notify_at_start: Option<bool>,
     pub default_notifications: Option<Vec<Notification>>,
@@ -186,7 +188,7 @@ impl GuildConfigUpdate {
     /// restricted だけを変える (管理コンソール用)
     pub fn restricted(restricted: bool) -> Self {
         Self {
-            restricted,
+            restricted: Some(restricted),
             ..Self::default()
         }
     }
@@ -206,9 +208,9 @@ pub async fn upsert_config(
     sqlx::query!(
         r#"
         INSERT INTO guild_config (guild_id, restricted, notify_at_start, default_notifications, editor_role_ids)
-        VALUES ($1, $2, COALESCE($3::boolean, TRUE), COALESCE($4::jsonb, $5::jsonb), COALESCE($6::text[], '{}'::text[]))
+        VALUES ($1, COALESCE($2::boolean, FALSE), COALESCE($3::boolean, TRUE), COALESCE($4::jsonb, $5::jsonb), COALESCE($6::text[], '{}'::text[]))
         ON CONFLICT (guild_id) DO UPDATE SET
-            restricted = EXCLUDED.restricted,
+            restricted = COALESCE($2::boolean, guild_config.restricted),
             editor_role_ids = COALESCE($6::text[], guild_config.editor_role_ids),
             notify_at_start = COALESCE($3::boolean, guild_config.notify_at_start),
             default_notifications = COALESCE($4::jsonb, guild_config.default_notifications)

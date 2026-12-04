@@ -347,12 +347,16 @@ pub async fn update_with_actor(
         .await?;
         next.updated_at = Some(now_jst());
         next.updated_by = actor.map(str::to_owned);
+        // 選んだ回は予定 ID のまま新シリーズに移るので、版を 1 から始めると分割前の画面が持つ旧シリーズの版と
+        // 一致して競合チェックを素通りしてしまう (#457)。旧シリーズの更新後の版を引き継ぎ、古い版とは必ず食い違わせる
+        next.version = series.version + 1;
         sqlx::query(
-            "UPDATE event_series SET updated_at=$2,updated_by=$3,is_creation=false WHERE id=$1",
+            "UPDATE event_series SET updated_at=$2,updated_by=$3,is_creation=false,version=$4 WHERE id=$1",
         )
         .bind(next.id)
         .bind(next.updated_at)
         .bind(&next.updated_by)
+        .bind(next.version)
         .execute(&mut *conn)
         .await?;
         Some(next)

@@ -28,13 +28,23 @@ describe("configToFormValues / formValuesToConfigInput", () => {
       notifications: [{ num: 30, unit: "minutes" }],
       notificationChannelId: "400000000000000001",
     });
-    expect(formValuesToConfigInput(values)).toEqual({
+    expect(
+      formValuesToConfigInput(values, { restricted: true, editorRoles: true }),
+    ).toEqual({
       locale: "ja",
       restricted: true,
+      editor_role_ids: [],
       notify_at_start: false,
       default_notifications: [{ num: 30, unit: "minutes" }],
       notification_channel_id: "400000000000000001",
     });
+  });
+
+  it("編集制限と編集ロールは変えていなければ送らない (別の管理者の変更を巻き戻さない、#456)", () => {
+    const values = { ...configToFormValues(config), restricted: false };
+    const input = formValuesToConfigInput(values);
+    expect("restricted" in input).toBe(false);
+    expect("editor_role_ids" in input).toBe(false);
   });
 
   it("通知先が未設定なら空文字で持ち、送信では省略する (api が「変更しない」と解釈する)", () => {
