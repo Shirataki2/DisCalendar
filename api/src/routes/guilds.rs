@@ -306,13 +306,15 @@ pub async fn get_config(
     }))
 }
 
-/// サーバー設定の更新内容。`restricted` 以外は省略すると変更しない
+/// サーバー設定の更新内容。省略した項目は変更しない
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct GuildConfigInput {
     /// サーバー投稿の言語。省略時は維持。
     #[serde(default)]
     pub locale: Option<String>,
-    pub restricted: bool,
+    /// 編集制限 (restricted モード)。省略時は維持 (#456)
+    #[serde(default)]
+    pub restricted: Option<bool>,
     /// 編集を許可するロール (最大 25 件)。省略は維持、空配列は全解除
     #[serde(default)]
     pub editor_role_ids: Option<Vec<String>>,
@@ -547,7 +549,7 @@ mod tests {
     fn input() -> GuildConfigInput {
         GuildConfigInput {
             locale: None,
-            restricted: false,
+            restricted: Some(false),
             editor_role_ids: None,
             notify_at_start: Some(true),
             default_notifications: Some(vec![Notification {

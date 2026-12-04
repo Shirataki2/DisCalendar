@@ -129,7 +129,8 @@ export function GuildGeneralSettings({ guildId }: { guildId: string }) {
     void refetchConfig();
   }, [refetchConfig]);
   // 取り直した設定をフォームに反映する。まだ何も触っていないときだけ置き換え、編集中の入力は消さない
-  // (編集後に届いた変更は「保存」で上書きされる。競合の解決までは持ち込まない)
+  // (編集後に届いた変更のうち、自分が触っていない編集制限・編集ロールは送らないので上書きしない (#456)。
+  // それ以外の項目は「保存」で上書きされる。競合の解決までは持ち込まない)
   useEffect(() => {
     if (config && !isDirty) reset(configToFormValues(config));
   }, [config, isDirty, reset]);
@@ -182,7 +183,10 @@ export function GuildGeneralSettings({ guildId }: { guildId: string }) {
         return;
       }
       const updated = await updateConfig.mutateAsync(
-        formValuesToConfigInput(values, rolesChanged),
+        formValuesToConfigInput(values, {
+          editorRoles: rolesChanged,
+          restricted: !!dirtyFields.restricted,
+        }),
       );
       reset(configToFormValues(updated));
       setSaved(true);

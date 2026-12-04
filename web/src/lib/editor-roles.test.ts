@@ -20,12 +20,14 @@ test("編集ロールは変更時だけ送り、空配列で解除する", () =>
   });
   expect(values.editorRoleIds).toEqual(["123"]);
   expect(formValuesToConfigInput(values)).not.toHaveProperty("editor_role_ids");
-  expect(formValuesToConfigInput(values, true).editor_role_ids).toEqual([
-    "123",
-  ]);
   expect(
-    formValuesToConfigInput({ ...values, editorRoleIds: [] }, true)
-      .editor_role_ids,
+    formValuesToConfigInput(values, { editorRoles: true }).editor_role_ids,
+  ).toEqual(["123"]);
+  expect(
+    formValuesToConfigInput(
+      { ...values, editorRoleIds: [] },
+      { editorRoles: true },
+    ).editor_role_ids,
   ).toEqual([]);
   expect(
     guildSettingsSchema.safeParse({
