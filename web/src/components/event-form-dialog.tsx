@@ -2,6 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { addDays, format, isBefore } from "date-fns";
+import { InfoIcon, MapPinIcon, RadioIcon, Volume2Icon } from "lucide-react";
 import {
   type ReactNode,
   useEffect,
@@ -60,20 +61,38 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useLastValue } from "@/hooks/use-last-value";
 import { ApiError, describeApiError } from "@/lib/api";
 import type {
   ApiEvent,
   ApiEventInput,
   ChangeScope,
+  DiscordEventEntityType,
+  EventChannel,
   RecurrenceRule,
 } from "@/lib/api/types";
 import {
   describeNotification,
   notificationsInFiringOrder,
 } from "@/lib/calendar-events";
+import { describeMissingPermissions } from "@/lib/channel-permissions";
 import {
   DESCRIPTION_MAX_CHARS,
   type EventFormValues,
@@ -87,6 +106,7 @@ import {
 } from "@/lib/event-form";
 import { formatDisplayDate } from "@/lib/i18n";
 import { useAttachmentQueue, useSetCover } from "@/lib/query/attachments";
+import { useGuildEventChannelsQuery } from "@/lib/query/guild";
 import { describeRecurrence } from "@/lib/recurrence";
 
 export type EventDialogState =
@@ -884,10 +904,41 @@ function EventForm({
                   !(state.mode === "edit" && state.event.recurrence) && (
                     <DiscordEventField
                       control={control}
+                      guildId={mentionGuildId}
                       isLinkedEdit={isLinkedEdit}
+                      currentEntityType={
+                        state.mode === "edit"
+                          ? (state.event.discord_scheduled_event_entity_type ??
+                            null)
+                          : null
+                      }
+                      currentChannelId={
+                        state.mode === "edit"
+                          ? (state.event.discord_scheduled_event_channel_id ??
+                            null)
+                          : null
+                      }
                       botCreateEvents={discordSync.botCreateEvents}
                       canCreateEvents={discordSync.canCreateEvents}
                       startsInPast={discordStartsInPast}
+                      channelError={errors.discordEventChannelId}
+                      onLocationTypeChange={(nextType) => {
+                        setValue("discordEventLocationType", nextType, {
+                          shouldDirty: true,
+                          shouldValidate: true,
+                        });
+                        if (nextType === "external") {
+                          setValue("discordEventChannelId", "", {
+                            shouldDirty: true,
+                            shouldValidate: true,
+                          });
+                        } else {
+                          setValue("discordEventChannelId", "", {
+                            shouldDirty: true,
+                            shouldValidate: false,
+                          });
+                        }
+                      }}
                       onRefresh={discordSync.onRefresh}
                     />
                   )}
@@ -1168,55 +1219,395 @@ function TabErrorDot({ show }: { show: boolean }) {
  */
 function DiscordEventField({
   control,
+  guildId,
   isLinkedEdit,
+  currentEntityType,
+  currentChannelId,
   botCreateEvents,
   canCreateEvents,
   startsInPast,
+  channelError,
+  onLocationTypeChange,
   onRefresh,
 }: {
   control: Control<EventFormValues>;
+  guildId?: string;
   isLinkedEdit: boolean;
+  currentEntityType: DiscordEventEntityType | null;
+  currentChannelId: string | null;
   botCreateEvents: boolean;
   canCreateEvents: boolean;
   startsInPast: boolean;
+  channelError?: { message?: string };
+  onLocationTypeChange: (next: DiscordEventEntityType) => void;
   onRefresh?: () => Promise<unknown>;
 }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const discordEventChecked = useWatch({ control, name: "discordEvent" });
+  const locationType = useWatch({ control, name: "discordEventLocationType" });
+  const channelId = useWatch({ control, name: "discordEventChannelId" });
   const locked =
     startsInPast || (!isLinkedEdit && (!botCreateEvents || !canCreateEvents));
   // 権限が足りないときだけ取り直せるようにする (#122)。過去開始は待っても変わらないので出さない
   const missingPermission = !botCreateEvents || !canCreateEvents;
+
+  const channelsQuery = useGuildEventChannelsQuery(
+    guildId ?? "",
+    Boolean(guildId) && discordEventChecked && !startsInPast,
+  );
+  const allChannels = channelsQuery.data ?? [];
+  const filteredChannels =
+    locationType === "external"
+      ? []
+      : allChannels.filter((c) => c.kind === locationType);
+  const groups = groupEventChannelsByCategory(filteredChannels);
+
+  // 編集時に保存済みのチャンネルが一覧に無い (削除された / 閲覧権限を失った) 場合も選択肢に残し、
+  // 理由と対処方法を案内する (#325)
+  const isSavedChannelOfSameKind =
+    isLinkedEdit &&
+    currentChannelId !== null &&
+    (currentEntityType === locationType ||
+      (currentEntityType === null && locationType === "voice"));
+  const unknownCurrent =
+    isSavedChannelOfSameKind &&
+    !channelsQuery.isPending &&
+    !filteredChannels.some((c) => c.id === currentChannelId)
+      ? currentChannelId
+      : null;
+
+  const selectedChannel = filteredChannels.find((c) => c.id === channelId);
+  const channelSelectItems = [
+    ...filteredChannels.map((c) => ({ value: c.id, label: c.name })),
+    ...(unknownCurrent
+      ? [
+          {
+            value: unknownCurrent,
+            label: t("一覧にないチャンネル (ID: {id})", { id: unknownCurrent }),
+          },
+        ]
+      : []),
+  ];
+
+  const locationOptions: {
+    value: DiscordEventEntityType;
+    label: string;
+    icon: ReactNode;
+  }[] = [
+    {
+      value: "external",
+      label: t("場所を入力"),
+      icon: <MapPinIcon className="size-3.5 shrink-0" aria-hidden />,
+    },
+    {
+      value: "voice",
+      label: t("ボイスチャンネル"),
+      icon: <Volume2Icon className="size-3.5 shrink-0" aria-hidden />,
+    },
+    {
+      value: "stage",
+      label: t("ステージ"),
+      icon: <RadioIcon className="size-3.5 shrink-0" aria-hidden />,
+    },
+  ];
+
+  const selectedChannelUnavailable =
+    locationType !== "external" &&
+    Boolean(channelId) &&
+    ((selectedChannel !== undefined && !selectedChannel.can_create_event) ||
+      unknownCurrent === channelId);
+
   return (
-    <Field orientation="horizontal" data-disabled={locked || undefined}>
-      <Controller
-        control={control}
-        name="discordEvent"
-        render={({ field }) => (
-          <Checkbox
-            id="event-form-discord-event"
-            checked={field.value}
-            disabled={locked}
-            onCheckedChange={(value) => field.onChange(value)}
-          />
-        )}
-      />
-      <FieldContent>
-        <FieldLabel htmlFor="event-form-discord-event" className="font-normal">
-          {t("Discord のイベントとしても作成する")}
-        </FieldLabel>
-        <FieldDescription>
-          <DiscordEventHint
-            isLinkedEdit={isLinkedEdit}
-            botCreateEvents={botCreateEvents}
-            canCreateEvents={canCreateEvents}
-            startsInPast={startsInPast}
-          />
-        </FieldDescription>
-        {onRefresh && missingPermission && !startsInPast && (
-          <RefreshPermissionsButton onRefresh={onRefresh} />
-        )}
-      </FieldContent>
-    </Field>
+    <div className="space-y-3">
+      <Field orientation="horizontal" data-disabled={locked || undefined}>
+        <Controller
+          control={control}
+          name="discordEvent"
+          render={({ field }) => (
+            <Checkbox
+              id="event-form-discord-event"
+              checked={field.value}
+              disabled={locked}
+              onCheckedChange={(value) => field.onChange(value)}
+            />
+          )}
+        />
+        <FieldContent>
+          <FieldLabel
+            htmlFor="event-form-discord-event"
+            className="font-normal"
+          >
+            {t("Discord のイベントとしても作成する")}
+          </FieldLabel>
+          <FieldDescription>
+            <DiscordEventHint
+              isLinkedEdit={isLinkedEdit}
+              botCreateEvents={botCreateEvents}
+              canCreateEvents={canCreateEvents}
+              startsInPast={startsInPast}
+            />
+          </FieldDescription>
+          {onRefresh && missingPermission && !startsInPast && (
+            <RefreshPermissionsButton onRefresh={onRefresh} />
+          )}
+        </FieldContent>
+      </Field>
+
+      {discordEventChecked && !startsInPast && (
+        <TooltipProvider>
+          <div className="ml-6 space-y-2.5 rounded-lg border bg-muted/30 p-3">
+            <Field>
+              <FieldLabel className="text-xs font-medium">
+                {t("Discord イベントの開催場所")}
+              </FieldLabel>
+              <fieldset
+                aria-label={t("Discord イベントの開催場所")}
+                className="grid grid-cols-3 gap-1.5 border-0 p-0"
+              >
+                {locationOptions.map((option) => {
+                  const active = locationType === option.value;
+                  return (
+                    <label
+                      key={option.value}
+                      className={`relative inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-md border px-2 py-1.5 text-xs font-medium transition-colors focus-within:ring-2 focus-within:ring-ring ${
+                        active
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-input bg-background text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="discord-event-location-type"
+                        value={option.value}
+                        checked={active}
+                        onChange={() => {
+                          if (!active) onLocationTypeChange(option.value);
+                        }}
+                        className="absolute inset-0 cursor-pointer opacity-0"
+                      />
+                      {option.icon}
+                      <span className="truncate">{option.label}</span>
+                    </label>
+                  );
+                })}
+              </fieldset>
+            </Field>
+
+            {locationType === "external" ? (
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "上の「場所 / URL」欄の内容が Discord イベントの開催場所になります (未入力の場合はカレンダーの URL になります)",
+                )}
+              </p>
+            ) : (
+              <Field data-invalid={!!channelError || undefined}>
+                <FieldLabel
+                  htmlFor="event-form-discord-channel"
+                  className="text-xs"
+                >
+                  {locationType === "stage"
+                    ? t("ステージチャンネル")
+                    : t("ボイスチャンネル")}
+                </FieldLabel>
+                <Controller
+                  control={control}
+                  name="discordEventChannelId"
+                  render={({ field }) => (
+                    <Select
+                      value={field.value || null}
+                      onValueChange={(next) => field.onChange(next ?? "")}
+                      items={channelSelectItems}
+                      disabled={channelsQuery.isPending}
+                    >
+                      <SelectTrigger
+                        id="event-form-discord-channel"
+                        className="w-full min-w-0 bg-background"
+                        aria-invalid={!!channelError || undefined}
+                      >
+                        <SelectValue
+                          placeholder={
+                            channelsQuery.isPending
+                              ? t("チャンネルを読み込み中…")
+                              : locationType === "stage"
+                                ? t("ステージチャンネルを選択")
+                                : t("ボイスチャンネルを選択")
+                          }
+                        />
+                      </SelectTrigger>
+                      <SelectContent lang={language}>
+                        {groups.map((group) => (
+                          <SelectGroup key={group.category ?? ""}>
+                            {group.category !== null && (
+                              <SelectLabel>{group.category}</SelectLabel>
+                            )}
+                            {group.channels.map((channel) => (
+                              <SelectItem
+                                key={channel.id}
+                                value={channel.id}
+                                disabled={!channel.can_create_event}
+                              >
+                                <span className="inline-flex items-center gap-1.5">
+                                  {channel.kind === "stage" ? (
+                                    <RadioIcon
+                                      className="size-3.5 shrink-0 text-muted-foreground"
+                                      aria-hidden
+                                    />
+                                  ) : (
+                                    <Volume2Icon
+                                      className="size-3.5 shrink-0 text-muted-foreground"
+                                      aria-hidden
+                                    />
+                                  )}
+                                  <span>{channel.name}</span>
+                                </span>
+                                {!channel.can_create_event && (
+                                  <CannotCreateEventChannelHint
+                                    channel={channel}
+                                  />
+                                )}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        ))}
+                        {unknownCurrent && (
+                          <SelectItem value={unknownCurrent}>
+                            {t("一覧にないチャンネル (ID: {id})", {
+                              id: unknownCurrent,
+                            })}
+                          </SelectItem>
+                        )}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+                <FieldError errors={[channelError]} />
+                {channelsQuery.isError ? (
+                  <FieldDescription className="text-destructive">
+                    {t("チャンネルの一覧を取得できませんでした ({error})", {
+                      error: describeApiError(channelsQuery.error, language),
+                    })}
+                  </FieldDescription>
+                ) : !channelsQuery.isPending &&
+                  filteredChannels.length === 0 &&
+                  !unknownCurrent ? (
+                  <FieldDescription>
+                    {locationType === "stage"
+                      ? t(
+                          "このサーバーには選べるステージチャンネルがありません",
+                        )
+                      : t("このサーバーには選べるボイスチャンネルがありません")}
+                  </FieldDescription>
+                ) : unknownCurrent === channelId && unknownCurrent !== null ? (
+                  <FieldDescription className="text-destructive">
+                    {t(
+                      "設定されていたチャンネルが見つかりません (削除されたか、表示権限がなくなった可能性があります)。別のチャンネルを選ぶか「場所を入力」に切り替えてください",
+                    )}
+                  </FieldDescription>
+                ) : selectedChannel && !selectedChannel.can_create_event ? (
+                  <FieldDescription className="text-destructive">
+                    <SelectedChannelPermissionReason
+                      channel={selectedChannel}
+                    />
+                  </FieldDescription>
+                ) : (
+                  <FieldDescription>
+                    {t(
+                      "選んだチャンネルが Discord イベントの開催場所になり、メンバーはイベントから直接入室できます",
+                    )}
+                  </FieldDescription>
+                )}
+                {onRefresh &&
+                  (selectedChannelUnavailable ||
+                    filteredChannels.some((c) => !c.can_create_event)) && (
+                    <RefreshPermissionsButton onRefresh={onRefresh} />
+                  )}
+              </Field>
+            )}
+          </div>
+        </TooltipProvider>
+      )}
+    </div>
+  );
+}
+
+function groupEventChannelsByCategory(
+  channels: readonly EventChannel[],
+): { category: string | null; channels: EventChannel[] }[] {
+  const groups: { category: string | null; channels: EventChannel[] }[] = [];
+  for (const channel of channels) {
+    const last = groups.at(-1);
+    if (last && last.category === channel.category) {
+      last.channels.push(channel);
+    } else {
+      groups.push({ category: channel.category, channels: [channel] });
+    }
+  }
+  return groups;
+}
+
+function buildChannelPermissionReason(
+  channel: EventChannel,
+  t: ReturnType<typeof useLanguage>["t"],
+  language: ReturnType<typeof useLanguage>["language"],
+): string {
+  const parts: string[] = [];
+  if (channel.bot_missing_permissions.length > 0) {
+    parts.push(
+      t("Bot に{permissions}の権限がありません", {
+        permissions: describeMissingPermissions(
+          channel.bot_missing_permissions,
+          language,
+        ),
+      }),
+    );
+  }
+  if (channel.user_missing_permissions.length > 0) {
+    parts.push(
+      t("あなたに{permissions}の権限がありません", {
+        permissions: describeMissingPermissions(
+          channel.user_missing_permissions,
+          language,
+        ),
+      }),
+    );
+  }
+  return parts.join(language === "en" ? "; " : "。");
+}
+
+function CannotCreateEventChannelHint({ channel }: { channel: EventChannel }) {
+  const { t, language } = useLanguage();
+  const reason = buildChannelPermissionReason(channel, t, language);
+  return (
+    <Tooltip disableHoverablePopup>
+      <TooltipTrigger
+        render={
+          <span className="pointer-events-auto inline-flex items-center text-muted-foreground" />
+        }
+      >
+        <InfoIcon aria-hidden className="size-3.5" />
+        <span className="sr-only">{reason}</span>
+      </TooltipTrigger>
+      <TooltipContent className="pointer-events-none max-w-xs">
+        {reason}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+function SelectedChannelPermissionReason({
+  channel,
+}: {
+  channel: EventChannel;
+}) {
+  const { t, language } = useLanguage();
+  const reason = buildChannelPermissionReason(channel, t, language);
+  return (
+    <>
+      {t(
+        "{reason}。Discord でチャンネルの権限設定を見直すか、別のチャンネル・「場所を入力」を選んでください",
+        { reason },
+      )}
+    </>
   );
 }
 

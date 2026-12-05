@@ -84,8 +84,7 @@ pub(crate) fn describe_localized(event: &Event, locale: crate::i18n::Locale) -> 
         format_datetime_localized(event.start_at, event.is_all_day, locale),
         format_datetime_localized(event.end_at, event.is_all_day, locale),
         event
-            .location
-            .as_deref()
+            .location_inline()
             .map(|location| crate::tr!(
                 locale,
                 "\n`　場所　`: {location}",
@@ -194,6 +193,8 @@ mod tests {
             created_by: None,
             updated_by: None,
             updated_at: None,
+            discord_entity_type: None,
+            discord_channel_id: None,
         }
     }
 
@@ -237,6 +238,22 @@ mod tests {
         assert_eq!(
             describe(&e),
             "`開始時刻`: 2026/08/23\n`終了時刻`: 2026/08/24\n`　通知　`: なし"
+        );
+    }
+
+    #[test]
+    fn describes_discord_channel_link_in_list() {
+        let mut e = event(json!([]), true);
+        e.discord_entity_type = Some("voice".into());
+        e.discord_channel_id = Some("400000000000000004".into());
+        assert_eq!(
+            describe(&e),
+            "`開始時刻`: 2026/08/23\n`終了時刻`: 2026/08/24\n`　場所　`: <#400000000000000004>\n`　通知　`: なし"
+        );
+        e.location = Some("補足メモ".into());
+        assert_eq!(
+            describe(&e),
+            "`開始時刻`: 2026/08/23\n`終了時刻`: 2026/08/24\n`　場所　`: <#400000000000000004> / 補足メモ\n`　通知　`: なし"
         );
     }
 }

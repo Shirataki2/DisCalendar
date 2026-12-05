@@ -1437,4 +1437,44 @@ export const english: Readonly<
   "サーバー ID をコピーしました": "Server ID copied",
   "コピーできませんでした。ID を選択してコピーしてください:":
     "Could not copy. Select the ID and copy it manually:",
+  // Discord イベント開催チャンネル (#325)
+  接続: "Connect",
+  イベントの作成: "Create Events",
+  チャンネルの管理: "Manage Channels",
+  メンバーをミュート: "Mute Members",
+  メンバーを移動: "Move Members",
+  "Discord イベントの開催場所": "Discord event location",
+  場所を入力: "Enter location",
+  ボイスチャンネル: "Voice channel",
+  ステージ: "Stage",
+  ステージチャンネル: "Stage channel",
+  ボイスチャンネルを選択: "Select a voice channel",
+  ステージチャンネルを選択: "Select a stage channel",
+  開催場所のチャンネルを選択してください: "Select a channel for the event.",
+  "上の「場所 / URL」欄の内容が Discord イベントの開催場所になります (未入力の場合はカレンダーの URL になります)":
+    'The "Location / URL" field above is used as the Discord event location (falls back to the calendar URL if empty).',
+  "選んだチャンネルが Discord イベントの開催場所になり、メンバーはイベントから直接入室できます":
+    "The selected channel becomes the Discord event location, so members can join directly from the event.",
+  "チャンネルの一覧を取得できませんでした ({error})":
+    "Could not load channels ({error}).",
+  このサーバーには選べるボイスチャンネルがありません:
+    "No voice channels are available in this server.",
+  このサーバーには選べるステージチャンネルがありません:
+    "No stage channels are available in this server.",
+  "設定されていたチャンネルが見つかりません (削除されたか、表示権限がなくなった可能性があります)。別のチャンネルを選ぶか「場所を入力」に切り替えてください":
+    'The previously selected channel could not be found (it may have been deleted or you no longer have access). Choose another channel or switch to "Enter location".',
+  "あなたに{permissions}の権限がありません":
+    "You are missing the {permissions} permission.",
+  "{reason}。Discord でチャンネルの権限設定を見直すか、別のチャンネル・「場所を入力」を選んでください":
+    '{reason} Review the channel permissions in Discord, or choose another channel or "Enter location".',
+  "選択したチャンネルであなたに{permissions}の権限がないため保存できませんでした。チャンネルの権限設定を確認するか、別のチャンネル・場所を選んでください":
+    "Could not save because you are missing the {permissions} permission in the selected channel. Review the channel permissions or choose another channel or location.",
+  "選択したチャンネルで Bot に{permissions}の権限がないため Discord に反映できませんでした。チャンネルの権限設定で Bot に権限を与えるか、別のチャンネル・場所を選んでください":
+    "Could not sync to Discord because the bot is missing the {permissions} permission in the selected channel. Grant the permission to the bot in the channel settings, or choose another channel or location.",
+  "選択した Discord チャンネルが見つかりません (削除されたか、権限が変わった可能性があります)。別のチャンネルを選ぶか「場所を入力」に切り替えてください":
+    'The selected Discord channel could not be found (it may have been deleted or permissions changed). Choose another channel or switch to "Enter location".',
+  "開始済みまたは終了済みの Discord イベントは変更できません。日時や場所を変える場合は連携を解除してください":
+    "Cannot edit a Discord event that has already started or ended. Unlink the event to change its date, time, or location.",
+  "Discord の開催場所: {before} → {after}":
+    "Discord event location: {before} → {after}",
 };

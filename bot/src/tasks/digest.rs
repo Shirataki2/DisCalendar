@@ -799,6 +799,8 @@ mod tests {
             created_by: None,
             updated_by: None,
             updated_at: None,
+            discord_entity_type: None,
+            discord_channel_id: None,
         };
         for location in [None, Some("😀".repeat(1000))] {
             let mut event = event.clone();

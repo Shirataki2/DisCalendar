@@ -596,7 +596,7 @@ fn build_embed(
     if let Some(description) = &event.description {
         embed = embed.description(description);
     }
-    if let Some(location) = &event.location {
+    if let Some(location) = event.location_field() {
         embed = embed.field(links.locale.text("場所", "Location"), location, false);
     }
     embed
@@ -622,12 +622,13 @@ fn build_plain_text(
     if let Some(description) = &event.description {
         let _ = writeln!(content, "{}\n", description);
     }
-    if let Some(location) = &event.location {
+    if let Some(location) = event.location_field() {
+        let indented = location.replace('\n', "\n　");
         let _ = writeln!(
             content,
             "**{}**\n　{}",
             links.locale.text("場所", "Location"),
-            location
+            indented
         );
     }
     let _ = writeln!(
@@ -1115,6 +1116,8 @@ mod tests {
             created_by: None,
             updated_by: None,
             updated_at: None,
+            discord_entity_type: None,
+            discord_channel_id: None,
         };
         assert_eq!(
             effective_range(&event),
@@ -1140,6 +1143,8 @@ mod tests {
             created_by: None,
             updated_by: None,
             updated_at: None,
+            discord_entity_type: None,
+            discord_channel_id: None,
         };
         assert_eq!(
             effective_range(&event),
@@ -1271,6 +1276,8 @@ mod tests {
             created_by: None,
             updated_by: None,
             updated_at: None,
+            discord_entity_type: None,
+            discord_channel_id: None,
         };
         let notification = Notification::new(30, NotificationUnit::Minutes);
         for token in [None, Some("published-token")] {

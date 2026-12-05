@@ -55,6 +55,7 @@ impl ImportEventInput {
             start_at: self.start_at,
             end_at: self.end_at,
             discord_scheduled_event: Some(false),
+            discord_scheduled_event_channel_id: None,
         }
     }
 }

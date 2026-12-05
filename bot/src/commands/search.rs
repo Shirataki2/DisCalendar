@@ -457,7 +457,7 @@ fn detail_embed(event: &Event, links: &DetailLinks, locale: Locale) -> CreateEmb
             crate::datetime::format_datetime_localized(event.end_at, event.is_all_day, locale),
             false,
         );
-    if let Some(location) = &event.location {
+    if let Some(location) = event.location_field() {
         embed = embed.field(crate::messages::message(locale, "場所"), location, false);
     }
     embed.field(
@@ -533,6 +533,8 @@ mod tests {
             created_by: None,
             updated_by: None,
             updated_at: None,
+            discord_entity_type: None,
+            discord_channel_id: None,
         }
     }
 

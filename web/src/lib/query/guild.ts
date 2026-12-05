@@ -74,6 +74,9 @@ export function useRefreshMyPermissions(guildId: string) {
         queryKeys.guild.myPermissions(guildId),
         permissions,
       );
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.guild.eventChannels(guildId),
+      });
     },
   });
 }
@@ -155,6 +158,19 @@ export function useGuildChannelsQuery(guildId: string, enabled = true) {
   return useQuery({
     queryKey: queryKeys.guild.channels(guildId),
     queryFn: ({ signal }) => api.guilds.channels(guildId, signal),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
+/**
+ * Discord イベントの開催場所に選べるチャンネル (ボイス / ステージ) の一覧 (#325)。
+ * api 側で 1 分キャッシュし、「権限を再確認」で取り直せる
+ */
+export function useGuildEventChannelsQuery(guildId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.guild.eventChannels(guildId),
+    queryFn: ({ signal }) => api.guilds.eventChannels(guildId, signal),
     enabled,
     staleTime: 60_000,
   });

@@ -34,6 +34,8 @@ macro_rules! snapshot_sql {
             'notifications', e.notifications,
             'notification_mentions', e.notification_mentions,
             'discord_linked', EXISTS (SELECT 1 FROM event_discord_links l WHERE l.event_id = e.id),
+            'discord_entity_type', (SELECT l.entity_type FROM event_discord_links l WHERE l.event_id = e.id),
+            'discord_channel_id', (SELECT l.channel_id FROM event_discord_links l WHERE l.event_id = e.id),
             'recurrence', (
                 SELECT CASE WHEN s.recurrence->'end'->>'type' = 'count'
                             THEN jsonb_set(s.recurrence, '{end}', '{\"type\": \"count\"}')

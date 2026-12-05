@@ -19,6 +19,7 @@ import type {
   CoverResult,
   CreateGuildApiTokenInput,
   EventAttachment,
+  EventChannel,
   EventHistoryEntry,
   ExternalCalendar,
   ExternalCalendarInput,
@@ -404,6 +405,11 @@ export function createApi(request: ApiFetcher) {
       /** 通知先に選べるチャンネルの一覧 (#181)。メンバーなら誰でも取れる */
       channels: (guildId: string, signal?: AbortSignal) =>
         request<GuildChannel[]>(`/guilds/${guildId}/channels`, { signal }),
+      /** Discord イベント開催場所に選べるチャンネル (ボイス / ステージ) の一覧 (#325) */
+      eventChannels: (guildId: string, signal?: AbortSignal) =>
+        request<EventChannel[]>(`/guilds/${guildId}/event-channels`, {
+          signal,
+        }),
       myPermissions: (guildId: string) =>
         request<MyPermissions>(`/guilds/${guildId}/@me/permissions`),
       /**

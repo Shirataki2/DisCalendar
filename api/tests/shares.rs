@@ -25,6 +25,7 @@ async fn share_lifecycle_and_public_fields(pool: PgPool) {
         start_at: "2026-09-05T10:00:00".parse().unwrap(),
         end_at: "2026-09-05T11:00:00".parse().unwrap(),
         discord_scheduled_event: None,
+        discord_scheduled_event_channel_id: None,
     };
     let event = events::create(&pool, "111", &input, input.start_at, "333")
         .await

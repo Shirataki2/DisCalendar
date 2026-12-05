@@ -7,8 +7,12 @@ import {
   eventOn,
   openEventTab,
 } from "./calendar";
-import { scheduledEventImage, setImageFailure } from "./discord-mock";
-import { E2E_GUILDS } from "./fixtures";
+import {
+  scheduledEventImage,
+  scheduledEventState,
+  setImageFailure,
+} from "./discord-mock";
+import { E2E_CHANNELS, E2E_GUILDS } from "./fixtures";
 
 // 予定を Discord のスケジュールイベントとしても作成する (#94)。
 // Discord 側はモック (discord-mock.ts)。連携には Bot とユーザー本人の両方に
@@ -437,5 +441,127 @@ test("添付した画像を Discord イベントのカバーにでき、解除�
   } finally {
     await setImageFailure(false);
     await page.request.delete(`/local/api/events/${guildId}/${event.id}`);
+  }
+});
+
+test("ボイスチャンネル・ステージで開催場所を選んで作成・切り替えできる (#325)", async ({
+  page,
+}) => {
+  const channelTitle = `E2E 通話予定 ${stamp}`;
+  await page.goto(`/dashboard/${guildId}`);
+  await expect(page.getByRole("grid")).toBeVisible();
+
+  const targetDay = addDays(await calendarToday(page), 2);
+  await clickDayCell(page, targetDay);
+  const dialog = page.getByRole("dialog", { name: "予定を作成" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("タイトル").fill(channelTitle);
+  await dialog.getByLabel("場所 / URL").fill("補足メモ");
+  await dialog
+    .getByRole("checkbox", { name: "Discord のイベントとしても作成する" })
+    .check();
+
+  // ボイスチャンネルに切り替え、権限不足チャンネルが無効になっていることを確認した上で有効チャンネルを選ぶ
+  await dialog.getByRole("radio", { name: "ボイスチャンネル" }).click();
+  const channelTrigger = dialog.getByRole("combobox", {
+    name: "ボイスチャンネル",
+  });
+  await expect(channelTrigger).toBeEnabled();
+  await channelTrigger.click();
+  await expect(
+    page.getByRole("option", {
+      name: new RegExp(E2E_CHANNELS.voiceNoPerm.name),
+    }),
+  ).toHaveAttribute("aria-disabled", "true");
+  await page
+    .getByRole("option", { name: E2E_CHANNELS.voice.name, exact: true })
+    .click();
+
+  const created = page.waitForResponse(
+    (res) => eventsApi.test(res.url()) && res.request().method() === "POST",
+  );
+  await dialog.getByRole("button", { name: "作成" }).click();
+  const createdRes = await created;
+  expect(createdRes.status()).toBe(201);
+  const createdEvent = (await createdRes.json()) as {
+    id: number;
+    discord_scheduled_event_id: string | null;
+    discord_scheduled_event_entity_type: string | null;
+    discord_scheduled_event_channel_id: string | null;
+  };
+  expect(createdEvent.discord_scheduled_event_id).not.toBeNull();
+  expect(createdEvent.discord_scheduled_event_entity_type).toBe("voice");
+  expect(createdEvent.discord_scheduled_event_channel_id).toBe(
+    E2E_CHANNELS.voice.id,
+  );
+  const scheduledId = createdEvent.discord_scheduled_event_id as string;
+  try {
+    // Discord モックに entity_type=2 (VOICE) と channel_id が届いている
+    expect(await scheduledEventState(scheduledId)).toMatchObject({
+      entity_type: 2,
+      channel_id: E2E_CHANNELS.voice.id,
+      entity_metadata: null,
+    });
+    await expect(dialog).toBeHidden();
+
+    // 予定詳細ポップオーバーにボイスチャンネル名が表示される
+    await eventOn(dayCell(page, targetDay), channelTitle).click();
+    const popover = page.getByRole("dialog").filter({ hasText: channelTitle });
+    await expect(
+      popover.getByRole("link", { name: E2E_CHANNELS.voice.name }),
+    ).toBeVisible();
+
+    // ステージチャンネルへ切り替える
+    await popover.getByRole("button", { name: "編集" }).click();
+    const editDialog = page.getByRole("dialog", { name: "予定を編集" });
+    await expect(
+      editDialog.getByRole("radio", { name: "ボイスチャンネル" }),
+    ).toBeChecked();
+    await editDialog.getByRole("radio", { name: "ステージ" }).click();
+    await editDialog
+      .getByRole("combobox", { name: "ステージチャンネル" })
+      .click();
+    await page
+      .getByRole("option", { name: E2E_CHANNELS.stage.name, exact: true })
+      .click();
+
+    const stageSaved = page.waitForResponse(
+      (res) => eventsApi.test(res.url()) && res.request().method() === "PUT",
+    );
+    await editDialog.getByRole("button", { name: "保存" }).click();
+    expect((await stageSaved).status()).toBe(200);
+    expect(await scheduledEventState(scheduledId)).toMatchObject({
+      entity_type: 1,
+      channel_id: E2E_CHANNELS.stage.id,
+      entity_metadata: null,
+    });
+    await expect(editDialog).toBeHidden();
+
+    // 詳細にステージチャンネルが表示され、「場所を入力」へ切り替えると EXTERNAL に戻る
+    await eventOn(dayCell(page, targetDay), channelTitle).click();
+    const stagePopover = page
+      .getByRole("dialog")
+      .filter({ hasText: channelTitle });
+    await expect(
+      stagePopover.getByRole("link", { name: E2E_CHANNELS.stage.name }),
+    ).toBeVisible();
+    await stagePopover.getByRole("button", { name: "編集" }).click();
+    const editDialog2 = page.getByRole("dialog", { name: "予定を編集" });
+    await editDialog2.getByRole("radio", { name: "場所を入力" }).click();
+    const externalSaved = page.waitForResponse(
+      (res) => eventsApi.test(res.url()) && res.request().method() === "PUT",
+    );
+    await editDialog2.getByRole("button", { name: "保存" }).click();
+    expect((await externalSaved).status()).toBe(200);
+    expect(await scheduledEventState(scheduledId)).toMatchObject({
+      entity_type: 3,
+      channel_id: null,
+      entity_metadata: { location: "補足メモ" },
+    });
+    await expect(editDialog2).toBeHidden();
+  } finally {
+    await page.request.delete(
+      `/local/api/events/${guildId}/${createdEvent.id}`,
+    );
   }
 });

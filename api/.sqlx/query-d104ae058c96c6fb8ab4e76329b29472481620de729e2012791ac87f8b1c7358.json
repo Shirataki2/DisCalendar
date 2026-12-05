@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT e.id, e.guild_id, e.name, e.description, e.location, e.notifications, e.notification_mentions, e.color, e.is_all_day,\n               e.start_at, e.end_at, e.created_at, e.created_by, e.updated_by, e.updated_at,\n               l.scheduled_event_id AS \"discord_scheduled_event_id?\"\n        FROM events e\n        LEFT JOIN event_discord_links l ON l.event_id = e.id\n        WHERE e.guild_id = $1\n        ORDER BY e.id\n        LIMIT $2\n        FOR UPDATE OF e\n        ",
+  "query": "\n        SELECT e.id, e.guild_id, e.name, e.description, e.location, e.notifications, e.notification_mentions, e.color, e.is_all_day,\n               e.start_at, e.end_at, e.created_at, e.created_by, e.updated_by, e.updated_at,\n               l.scheduled_event_id AS \"discord_scheduled_event_id?\",\n               l.entity_type AS \"discord_scheduled_event_entity_type?\",\n               l.channel_id AS \"discord_scheduled_event_channel_id?\"\n        FROM events e\n        LEFT JOIN event_discord_links l ON l.event_id = e.id\n        WHERE e.guild_id = $1 AND e.deleted_at IS NULL\n          AND (e.series_id IS NULL OR e.start_at < $2::timestamp + INTERVAL '1095 days')\n          AND e.end_at >= $2::timestamp - CASE WHEN e.is_all_day THEN INTERVAL '1 day' ELSE INTERVAL '0 days' END\n        ORDER BY e.start_at, e.id\n        ",
   "describe": {
     "columns": [
       {
@@ -178,12 +178,34 @@
             "name": "scheduled_event_id"
           }
         }
+      },
+      {
+        "ordinal": 16,
+        "name": "discord_scheduled_event_entity_type?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "event_discord_links",
+            "name": "entity_type"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "discord_scheduled_event_channel_id?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "event_discord_links",
+            "name": "channel_id"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
         "Text",
-        "Int8"
+        "Timestamp"
       ]
     },
     "nullable": [
@@ -202,8 +224,10 @@
       true,
       true,
       true,
-      false
+      false,
+      false,
+      true
     ]
   },
-  "hash": "cd6fb5b1f6ea7aae3d75bfd6f0e125540436c775d8cdf5c2dd35fd3119cbd8e8"
+  "hash": "d104ae058c96c6fb8ab4e76329b29472481620de729e2012791ac87f8b1c7358"
 }

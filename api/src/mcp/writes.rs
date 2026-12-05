@@ -82,10 +82,12 @@ fn merge(
         Some(row) => {
             let mut value = output_event_ref(row)?;
             value["discord_scheduled_event"] = json!(row.discord_scheduled_event_id.is_some());
+            value["discord_scheduled_event_channel_id"] =
+                json!(row.discord_scheduled_event_channel_id);
             value
         }
         None => {
-            json!({"description":null,"location":null,"notifications":[],"notification_mentions":[],"is_all_day":false,"discord_scheduled_event":false})
+            json!({"description":null,"location":null,"notifications":[],"notification_mentions":[],"is_all_day":false,"discord_scheduled_event":false,"discord_scheduled_event_channel_id":null})
         }
     };
     for (name, supplied) in changes {
@@ -101,6 +103,7 @@ fn merge(
                 | "start_at"
                 | "end_at"
                 | "discord_scheduled_event"
+                | "discord_scheduled_event_channel_id"
         ) {
             return Err(ApiError::BadRequest("unknown event field".into()));
         }
@@ -113,6 +116,11 @@ fn merge(
         } else {
             supplied.clone()
         };
+    }
+    if value["discord_scheduled_event"] == json!(false)
+        && !changes.contains_key("discord_scheduled_event_channel_id")
+    {
+        value["discord_scheduled_event_channel_id"] = Value::Null;
     }
     let all_day = value["is_all_day"]
         .as_bool()
@@ -325,6 +333,10 @@ async fn write(
     let linked = old
         .as_ref()
         .and_then(|r| r.discord_scheduled_event_id.clone());
+    let old_entity_type = old.as_ref().and_then(|r| r.discord_entity_type());
+    let old_channel_id = old
+        .as_ref()
+        .and_then(|r| r.discord_scheduled_event_channel_id.clone());
     let desired = body
         .as_ref()
         .is_some_and(|b| b.discord_scheduled_event == Some(true));
@@ -345,12 +357,36 @@ async fn write(
         )
         .await?;
     }
-    check_discord_permissions(
-        &access,
-        bot_can_create,
-        desired && linked.is_none(),
-        desired,
-    )?;
+    let desired_channel_id = body
+        .as_ref()
+        .filter(|_| desired)
+        .and_then(|b| b.resolved_discord_channel_id(old_channel_id.as_deref()))
+        .map(str::to_owned);
+    let target_changed =
+        desired && (linked.is_none() || desired_channel_id.as_deref() != old_channel_id.as_deref());
+    let desired_target = if desired {
+        if let Some(cid) = desired_channel_id.as_deref() {
+            Some(
+                crate::routes::events::resolve_discord_target(
+                    &state.discord,
+                    &input.guild_id,
+                    Some(cid),
+                    Some(&access),
+                    target_changed,
+                    true,
+                )
+                .await?,
+            )
+        } else {
+            check_discord_permissions(&access, bot_can_create, target_changed, true)?;
+            Some(crate::routes::events::ResolvedDiscordTarget {
+                entity_type: crate::discord::DiscordEventEntityType::External,
+                channel_id: None,
+            })
+        }
+    } else {
+        None
+    };
     let row = match (action, &body) {
         ("create", Some(body)) => {
             events::create(
@@ -432,6 +468,13 @@ async fn write(
     } else {
         None
     };
+    if action == "delete" || desired {
+        row.discord_scheduled_event_entity_type = old_entity_type.map(|t| t.as_str().to_owned());
+        row.discord_scheduled_event_channel_id = old_channel_id.clone();
+    } else {
+        row.discord_scheduled_event_entity_type = None;
+        row.discord_scheduled_event_channel_id = None;
+    }
     let mut result = json!({"request_id":user.request_id,"discord_event_id":linked,"database":"succeeded","discord":if desired || linked.is_some() { "unknown" } else { "not_required" },"event_id":event_id,"event":output_event(row)?,"url":format!("{}/dashboard/{}", state.site_base_url, input.guild_id)});
     if action != "delete" {
         result["event"]["recurrence"] = serde_json::to_value(
@@ -441,7 +484,7 @@ async fn write(
     }
     // 外部呼び出しの前にunknownを永続化。プロセス停止・応答喪失後の再送は呼び出さない。
     sqlx::query("INSERT INTO mcp_event_operations (user_id,client_id,guild_id,key_hash,request_hash,action,event_id,result,discord_state,requires_discord_create,requires_bot_create,discord_event_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)")
-        .bind(&user.sub).bind(&user.client_id).bind(&input.guild_id).bind(&key).bind(fingerprint).bind(action).bind(event_id).bind(&result).bind(result["discord"].as_str().unwrap()).bind(desired && linked.is_none()).bind(desired).bind(&linked).execute(&mut *tx).await?;
+        .bind(&user.sub).bind(&user.client_id).bind(&input.guild_id).bind(&key).bind(fingerprint).bind(action).bind(event_id).bind(&result).bind(result["discord"].as_str().unwrap()).bind(target_changed).bind(desired).bind(&linked).execute(&mut *tx).await?;
     audit(&mut tx, &user, &input.guild_id, event_id, action, &result).await?;
     tx.commit().await?;
     if desired || linked.is_some() {
@@ -452,7 +495,10 @@ async fn write(
             event_id,
             body.as_ref(),
             linked.as_deref(),
-            access.permissions.create_events(),
+            desired_target.as_ref(),
+            old_entity_type,
+            old_channel_id.as_deref(),
+            &access,
         )
         .await;
         result["discord"] = json!(side_effect_status(&outcome));
@@ -508,8 +554,14 @@ fn side_effect_status(outcome: &Result<(), ApiError>) -> &'static str {
     use crate::discord::DiscordError;
     match outcome {
         Ok(()) => "succeeded",
-        Err(ApiError::RateLimited | ApiError::Conflict(_) | ApiError::Forbidden(_)) => "failed",
-        Err(ApiError::Discord(DiscordError::GuildGone)) => "failed",
+        Err(
+            ApiError::RateLimited
+            | ApiError::Conflict(_)
+            | ApiError::Forbidden(_)
+            | ApiError::BotPermission(_)
+            | ApiError::BadRequest(_),
+        ) => "failed",
+        Err(ApiError::Discord(DiscordError::GuildGone | DiscordError::UnknownChannel)) => "failed",
         Err(ApiError::Discord(DiscordError::Status { status, .. })) if status.is_client_error() => {
             "failed"
         }
@@ -550,6 +602,7 @@ async fn purge_expired(pool: &PgPool) -> Result<(), ApiError> {
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn reflect(
     state: &AppState,
     user: &McpUser,
@@ -557,11 +610,17 @@ async fn reflect(
     id: i32,
     body: Option<&EventInput>,
     linked: Option<&str>,
-    user_can_create: bool,
+    target: Option<&crate::routes::events::ResolvedDiscordTarget>,
+    old_entity_type: Option<crate::discord::DiscordEventEntityType>,
+    old_channel_id: Option<&str>,
+    access: &crate::discord::MemberAccess,
 ) -> Result<(), ApiError> {
     use crate::{discord::scheduled_events::ScheduledEventPayload, models::event_links};
     let guild = &input.guild_id;
-    if let Some(body) = body.filter(|b| b.discord_scheduled_event == Some(true)) {
+    if let (Some(body), Some(target)) = (
+        body.filter(|b| b.discord_scheduled_event == Some(true)),
+        target,
+    ) {
         let payload = ScheduledEventPayload::new(
             &state.site_base_url,
             guild,
@@ -570,7 +629,7 @@ async fn reflect(
             body.is_all_day,
             body.start_at,
             body.end_at,
-            body.normalized_location(),
+            target.as_target(body.normalized_location()),
         );
         if let Some(sid) = linked
             && state
@@ -578,10 +637,54 @@ async fn reflect(
                 .modify_scheduled_event(guild, sid, &payload)
                 .await?
         {
+            if old_entity_type != Some(target.entity_type)
+                || old_channel_id != target.channel_id.as_deref()
+            {
+                let mut tx = state.pool.begin().await?;
+                let before = crate::event_history::snapshot(&mut tx, guild, id).await?;
+                event_links::update(
+                    &mut *tx,
+                    guild,
+                    id,
+                    sid,
+                    target.entity_type,
+                    target.channel_id.as_deref(),
+                )
+                .await?;
+                crate::event_history::record(
+                    &mut tx,
+                    guild,
+                    id,
+                    Some(&user.discord_user_id),
+                    crate::event_history::Source::Mcp,
+                    crate::event_history::Action::Update,
+                    before.as_ref(),
+                )
+                .await?;
+                crate::webhook_outbox::enqueue(
+                    &mut tx,
+                    guild,
+                    id,
+                    "event.updated",
+                    &user.discord_user_id,
+                )
+                .await?;
+                tx.commit().await?;
+            }
             return Ok(());
         }
-        // 404後の再作成にも本人の作成権限が必要。再送時の認可にも残す。
-        if !user_can_create {
+        // 404後の再作成にも本人の作成権限が必要 (チャンネル指定時はチャンネル上書き含む)。再送時の認可にも残す。
+        if target.channel_id.is_some() {
+            crate::routes::events::resolve_discord_target(
+                &state.discord,
+                guild,
+                target.channel_id.as_deref(),
+                Some(access),
+                true,
+                true,
+            )
+            .await?;
+        } else if !access.permissions.create_events() {
             return Err(ApiError::Forbidden(
                 "Discord Create Events permission required".into(),
             ));
@@ -600,9 +703,26 @@ async fn reflect(
         let mut tx = state.pool.begin().await?;
         let before = crate::event_history::snapshot(&mut tx, guild, id).await?;
         if linked.is_some() {
-            event_links::set_scheduled_event_id(&mut *tx, guild, id, &sid).await?;
+            event_links::update(
+                &mut *tx,
+                guild,
+                id,
+                &sid,
+                target.entity_type,
+                target.channel_id.as_deref(),
+            )
+            .await?;
         } else {
-            event_links::insert(&mut *tx, guild, id, &sid, now_jst()).await?;
+            event_links::insert(
+                &mut *tx,
+                guild,
+                id,
+                &sid,
+                target.entity_type,
+                target.channel_id.as_deref(),
+                now_jst(),
+            )
+            .await?;
         }
         // 予定の保存 (`write`) の時点ではまだ連携していないので、連携が確定したこの時点で
         // 変更履歴 (#165) にも残す (連携先の付け替えだけなら内容は変わらず、記録されない)
@@ -1016,9 +1136,16 @@ mod tests {
             .as_str()
             .map(str::to_owned);
         // 古いIDを別値にして、リンク差し替えとWebhookを検証する。
-        crate::models::event_links::set_scheduled_event_id(&pool, "111", linked_id, "778")
-            .await
-            .unwrap();
+        crate::models::event_links::update(
+            &pool,
+            "111",
+            linked_id,
+            "778",
+            crate::discord::DiscordEventEntityType::External,
+            None,
+        )
+        .await
+        .unwrap();
         let recreation_row = events::find_by_id(&pool, "111", linked_id)
             .await
             .unwrap()
@@ -1026,6 +1153,24 @@ mod tests {
         patch.expected_version = Some(super::super::event_version(&recreation_row).unwrap());
         let denied_body = merge(&patch.changes, Some(&recreation_row)).unwrap();
         let calls = sent.load(Ordering::SeqCst);
+        let denied_access = crate::discord::MemberAccess {
+            guild: std::sync::Arc::new(crate::discord::GuildSnapshot {
+                id: "111".into(),
+                name: "g".into(),
+                icon: None,
+                owner_id: "999".into(),
+                role_permissions: std::collections::HashMap::new(),
+                editor_roles: vec![],
+                mention_roles: vec![],
+            }),
+            user_id: "333".into(),
+            roles: vec![],
+            permissions: crate::discord::Permissions::from_bits(0),
+        };
+        let external_target = crate::routes::events::ResolvedDiscordTarget {
+            entity_type: crate::discord::DiscordEventEntityType::External,
+            channel_id: None,
+        };
         assert!(matches!(
             reflect(
                 &state,
@@ -1034,7 +1179,10 @@ mod tests {
                 linked_id,
                 Some(&denied_body),
                 Some("778"),
-                false
+                Some(&external_target),
+                Some(crate::discord::DiscordEventEntityType::External),
+                None,
+                &denied_access,
             )
             .await,
             Err(ApiError::Forbidden(_))
@@ -1239,9 +1387,16 @@ mod tests {
         )
         .await;
         let source_id = source["event_id"].as_i64().unwrap() as i32;
-        crate::models::event_links::set_scheduled_event_id(&pool, "111", source_id, "778")
-            .await
-            .unwrap();
+        crate::models::event_links::update(
+            &pool,
+            "111",
+            source_id,
+            "778",
+            crate::discord::DiscordEventEntityType::External,
+            None,
+        )
+        .await
+        .unwrap();
         sqlx::raw_sql("CREATE TRIGGER reject_test_link BEFORE INSERT OR UPDATE ON event_discord_links FOR EACH ROW EXECUTE FUNCTION reject_test_link()")
             .execute(&pool).await.unwrap();
         let source_row = events::find_by_id(&pool, "111", source_id)

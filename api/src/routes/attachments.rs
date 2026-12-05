@@ -311,7 +311,7 @@ async fn sync_cover(
     guild_id: &str,
     event_id: i32,
 ) -> Result<bool, ApiError> {
-    let Some(scheduled_event_id) = event_links::get(&state.pool, guild_id, event_id).await? else {
+    let Some(link) = event_links::get(&state.pool, guild_id, event_id).await? else {
         return Ok(false);
     };
     let image = match attachments::find_cover(&state.pool, guild_id, event_id).await? {
@@ -320,7 +320,7 @@ async fn sync_cover(
     };
     let found = state
         .discord
-        .set_scheduled_event_image(guild_id, &scheduled_event_id, image.as_deref())
+        .set_scheduled_event_image(guild_id, &link.scheduled_event_id, image.as_deref())
         .await
         .map_err(describe_cover_error)?;
     if !found {

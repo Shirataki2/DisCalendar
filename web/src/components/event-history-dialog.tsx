@@ -9,7 +9,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { EventHistoryEntry, MemberProfile } from "@/lib/api/types";
+import type {
+  DiscordEventEntityType,
+  EventChannel,
+  EventHistoryEntry,
+  MemberProfile,
+} from "@/lib/api/types";
 import {
   describeEventRange,
   describeNotification,
@@ -22,7 +27,10 @@ import {
 } from "@/lib/event-history";
 import type { Language } from "@/lib/i18n";
 import { useEventHistoryQuery } from "@/lib/query/events";
-import { useMemberProfilesInChunks } from "@/lib/query/guild";
+import {
+  useGuildEventChannelsQuery,
+  useMemberProfilesInChunks,
+} from "@/lib/query/guild";
 
 interface Props {
   guildId: string;
@@ -63,6 +71,15 @@ export function EventHistoryDialog({
     historyActorIds(entries),
     open,
   );
+  const needsChannelNames = entries.some(
+    (entry) =>
+      entry.before?.discord_channel_id || entry.after?.discord_channel_id,
+  );
+  const eventChannels = useGuildEventChannelsQuery(
+    guildId,
+    open && needsChannelNames,
+  );
+  const channels = eventChannels.data ?? [];
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -102,6 +119,7 @@ export function EventHistoryDialog({
                 key={entry.id}
                 entry={entry}
                 profiles={profiles.data}
+                channels={channels}
                 // 取得し終えても見つからない (失敗・応答に含まれない) ときは「読み込み中」のままにしない
                 profilesSettled={!profiles.isPending}
                 t={t}
@@ -118,12 +136,14 @@ export function EventHistoryDialog({
 function HistoryItem({
   entry,
   profiles,
+  channels,
   profilesSettled,
   t,
   language,
 }: {
   entry: EventHistoryEntry;
   profiles: MemberProfile[] | undefined;
+  channels: readonly EventChannel[];
   profilesSettled: boolean;
   t: Translate;
   language: Language;
@@ -156,7 +176,12 @@ function HistoryItem({
         <ul className="mt-0.5 flex flex-col gap-0.5">
           {changes.map((change) => (
             <li key={change.field} className="break-words">
-              <ChangeLine change={change} t={t} language={language} />
+              <ChangeLine
+                change={change}
+                channels={channels}
+                t={t}
+                language={language}
+              />
             </li>
           ))}
         </ul>
@@ -216,10 +241,12 @@ function Actor({
 
 function ChangeLine({
   change,
+  channels,
   t,
   language,
 }: {
   change: EventHistoryChange;
+  channels: readonly EventChannel[];
   t: Translate;
   language: Language;
 }) {
@@ -288,6 +315,27 @@ function ChangeLine({
             : t("Discord のイベントとの連携を解除")}
         </>
       );
+    case "discord_location": {
+      const describe = (
+        type: DiscordEventEntityType,
+        channelId: string | null,
+      ) => {
+        if (type === "external" || !channelId) return t("場所を入力");
+        const found = channels.find((c) => c.id === channelId);
+        if (found) return found.name;
+        return type === "stage"
+          ? t("ステージチャンネル")
+          : t("ボイスチャンネル");
+      };
+      return (
+        <>
+          {t("Discord の開催場所: {before} → {after}", {
+            before: describe(change.beforeType, change.beforeChannelId),
+            after: describe(change.afterType, change.afterChannelId),
+          })}
+        </>
+      );
+    }
   }
 }
 

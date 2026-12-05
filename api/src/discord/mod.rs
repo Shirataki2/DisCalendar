@@ -23,9 +23,13 @@ use moka::future::Cache;
 use reqwest::{StatusCode, header};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-pub use self::channels::{GuildChannel, NotificationPermission};
+pub use self::channels::{
+    EventChannel, EventChannelKind, EventChannelPermission, GuildChannel, NotificationPermission,
+    ResolvedEventChannel,
+};
 pub use self::permissions::Permissions;
 use self::permissions::compute_base_permissions;
+pub use self::scheduled_events::DiscordEventEntityType;
 
 /// Discord API の既定のベース URL。E2E テストではモックに差し替える ([`DiscordClient::new`])
 pub const DEFAULT_API_BASE: &str = "https://discord.com/api/v10";
@@ -70,6 +74,17 @@ pub enum DiscordError {
     /// 権限のキャッシュが残っている間は、UI から操作できてしまうのでここに来る
     #[error("the bot is not in this guild")]
     GuildGone,
+    /// 指定したチャンネルが削除されているか、Bot から見えない (#325)
+    #[error("the selected Discord channel was not found")]
+    UnknownChannel,
+}
+
+/// Discord API のエラー JSON (`{"code": 10003, ...}`) からエラーコードを取り出す
+pub fn discord_error_code(body: &str) -> Option<u64> {
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()?
+        .get("code")?
+        .as_u64()
 }
 
 /// Discord の Snowflake ID (数字のみ、20 桁以下) か。リクエストの入り口で形式を確かめるのに使う
@@ -190,8 +205,8 @@ pub struct DiscordClient {
     push_members: Cache<(String, String), Option<bool>>,
     /// Bot の参加ギルド一覧 (管理コンソールの差分検出用)。全ギルドを何ページも取る重い呼び出しなので短時間だけ持つ
     bot_guilds: Cache<(), Arc<Vec<BotGuild>>>,
-    /// guild_id → 通知先に選べるチャンネルと Bot の投稿可否 (#181)
-    channels: Cache<String, Arc<Vec<channels::CachedChannel>>>,
+    /// guild_id → 通知先・イベント開催場所に選べるチャンネル一覧 (#181, #325)
+    channels: Cache<String, Arc<channels::CachedGuildChannels>>,
     /// 直近に [`DiscordClient::refresh_permissions`] でギルド共通の情報を捨てたギルド (#122)。
     /// 値は使わず、[`REFRESH_THROTTLE`] の間だけ「捨てた印」として置いておく
     refreshed_guilds: Cache<String, ()>,
@@ -864,6 +879,24 @@ impl DiscordClient {
         body: Option<&serde_json::Value>,
         timeout: Option<Duration>,
     ) -> Result<Option<String>, DiscordError> {
+        match self
+            .send_with_timeout_detailed(method, path, body, timeout)
+            .await?
+        {
+            SendResponse::Ok(text) => Ok(Some(text)),
+            SendResponse::NotFound(_) => Ok(None),
+        }
+    }
+
+    /// 404 のレスポンスボディも返す [`Self::send_with_timeout`] (#325)。
+    /// チャンネル削除 (`10003`) とギルド不在 (`10004`) / イベント手動削除 (`10070`) を区別するために使う
+    async fn send_with_timeout_detailed(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&serde_json::Value>,
+        timeout: Option<Duration>,
+    ) -> Result<SendResponse, DiscordError> {
         let url = format!("{}{path}", self.api_base);
         let mut retried = false;
         loop {
@@ -877,11 +910,12 @@ impl DiscordClient {
             let res = req.send().await?;
             let status = res.status();
             if status.is_success() {
-                return Ok(Some(res.text().await?));
+                return Ok(SendResponse::Ok(res.text().await?));
             }
             if status == StatusCode::NOT_FOUND {
-                tracing::debug!(%path, %status, "discord resource not found");
-                return Ok(None);
+                let body = res.text().await.unwrap_or_default();
+                tracing::debug!(%path, %status, %body, "discord resource not found");
+                return Ok(SendResponse::NotFound(body));
             }
             if status == StatusCode::TOO_MANY_REQUESTS {
                 let retry_after = res
@@ -904,6 +938,11 @@ impl DiscordClient {
             return Err(DiscordError::Status { status, body });
         }
     }
+}
+
+pub(super) enum SendResponse {
+    Ok(String),
+    NotFound(String),
 }
 
 #[cfg(test)]

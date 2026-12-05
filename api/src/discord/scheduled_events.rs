@@ -10,19 +10,109 @@ use std::time::Duration;
 
 use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
-use super::{DiscordClient, DiscordError, checked_id};
+use super::{
+    DiscordClient, DiscordError, EventChannelKind, SendResponse, checked_id, discord_error_code,
+};
 
-/// チャンネルに紐付けない外部イベント。`scheduled_end_time` と `entity_metadata.location` が必須
+/// ステージチャンネルのイベント。`channel_id` が必須で `entity_metadata` は `null`
+const ENTITY_TYPE_STAGE_INSTANCE: u8 = 1;
+/// ボイスチャンネルのイベント。`channel_id` が必須で `entity_metadata` は `null`
+const ENTITY_TYPE_VOICE: u8 = 2;
+/// チャンネルに紐付けない外部イベント。`scheduled_end_time` と `entity_metadata.location` が必須、`channel_id` は `null`
 const ENTITY_TYPE_EXTERNAL: u8 = 3;
 /// GUILD_ONLY。Discord は現状これ以外の値を受け付けない
 const PRIVACY_LEVEL_GUILD_ONLY: u8 = 2;
 const LOCATION_MAX_CHARS: usize = 100;
 /// カバー画像 (data URI) を載せたリクエストのタイムアウト (#403)
 const IMAGE_TIMEOUT: Duration = Duration::from_secs(30);
+/// Discord API エラーコード: Unknown Channel (チャンネルが削除された・見えない)
+const DISCORD_ERROR_UNKNOWN_CHANNEL: u64 = 10003;
+
+/// Discord スケジュールイベントの開催場所種別 (#325)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DiscordEventEntityType {
+    External,
+    Voice,
+    Stage,
+}
+
+impl DiscordEventEntityType {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::External => "external",
+            Self::Voice => "voice",
+            Self::Stage => "stage",
+        }
+    }
+
+    pub fn parse_db(s: &str) -> Option<Self> {
+        match s {
+            "external" => Some(Self::External),
+            "voice" => Some(Self::Voice),
+            "stage" => Some(Self::Stage),
+            _ => None,
+        }
+    }
+
+    pub const fn from_channel_kind(kind: EventChannelKind) -> Self {
+        match kind {
+            EventChannelKind::Voice => Self::Voice,
+            EventChannelKind::Stage => Self::Stage,
+        }
+    }
+
+    pub const fn to_discord_u8(self) -> u8 {
+        match self {
+            Self::Stage => ENTITY_TYPE_STAGE_INSTANCE,
+            Self::Voice => ENTITY_TYPE_VOICE,
+            Self::External => ENTITY_TYPE_EXTERNAL,
+        }
+    }
+}
+
+/// スケジュールイベントの開催先 (#325)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScheduledEventTarget<'a> {
+    External { location: Option<&'a str> },
+    Voice { channel_id: &'a str },
+    Stage { channel_id: &'a str },
+}
+
+impl<'a> ScheduledEventTarget<'a> {
+    pub const fn entity_type(&self) -> DiscordEventEntityType {
+        match self {
+            Self::External { .. } => DiscordEventEntityType::External,
+            Self::Voice { .. } => DiscordEventEntityType::Voice,
+            Self::Stage { .. } => DiscordEventEntityType::Stage,
+        }
+    }
+
+    pub const fn channel_id(&self) -> Option<&'a str> {
+        match self {
+            Self::External { .. } => None,
+            Self::Voice { channel_id } | Self::Stage { channel_id } => Some(channel_id),
+        }
+    }
+
+    pub fn from_stored(
+        entity_type: Option<DiscordEventEntityType>,
+        channel_id: Option<&'a str>,
+        location: Option<&'a str>,
+    ) -> Self {
+        match (entity_type, channel_id) {
+            (Some(DiscordEventEntityType::Voice), Some(channel_id)) => Self::Voice { channel_id },
+            (Some(DiscordEventEntityType::Stage), Some(channel_id)) => Self::Stage { channel_id },
+            _ => Self::External { location },
+        }
+    }
+}
 
 /// スケジュールイベントの作成・変更リクエストのボディ。
-/// 変更 (PATCH) でも全フィールドを送る (説明を消したいときは `description: null` を送る必要があるため、
+/// 変更 (PATCH) でも全フィールドを送る (説明の消去や EXTERNAL ↔ VOICE / STAGE の切替では
+/// `description: null` / `channel_id: null` / `entity_metadata: null` を明示する必要があるため、
 /// `None` でもフィールドを省略しない)
 #[derive(Debug, PartialEq, Serialize)]
 pub struct ScheduledEventPayload {
@@ -32,7 +122,8 @@ pub struct ScheduledEventPayload {
     scheduled_end_time: String,
     privacy_level: u8,
     entity_type: u8,
-    entity_metadata: EntityMetadata,
+    channel_id: Option<String>,
+    entity_metadata: Option<EntityMetadata>,
     /// カバー画像 (#403)。他のフィールドと違い、`None` ならキーごと省く
     /// (PATCH で省けば Discord 側の画像はそのまま。`Some(None)` は `null` を送って外す)
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -61,7 +152,7 @@ impl ScheduledEventPayload {
         is_all_day: bool,
         start_at: NaiveDateTime,
         end_at: NaiveDateTime,
-        location: Option<&str>,
+        target: ScheduledEventTarget<'_>,
     ) -> Self {
         let (start, end) = if is_all_day {
             let midnight = |d: chrono::NaiveDate| d.and_hms_opt(0, 0, 0).expect("valid time");
@@ -77,6 +168,27 @@ impl ScheduledEventPayload {
         } else {
             (start_at, end_at)
         };
+        let (entity_type, channel_id, entity_metadata) = match target {
+            ScheduledEventTarget::External { location } => (
+                ENTITY_TYPE_EXTERNAL,
+                None,
+                Some(EntityMetadata {
+                    location: location
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .map(|value| value.chars().take(LOCATION_MAX_CHARS).collect())
+                        .unwrap_or_else(|| format!("{site_base_url}/dashboard/{guild_id}")),
+                }),
+            ),
+            ScheduledEventTarget::Voice { channel_id } => {
+                (ENTITY_TYPE_VOICE, Some(channel_id.to_owned()), None)
+            }
+            ScheduledEventTarget::Stage { channel_id } => (
+                ENTITY_TYPE_STAGE_INSTANCE,
+                Some(channel_id.to_owned()),
+                None,
+            ),
+        };
         Self {
             name: name.to_owned(),
             // Discord は説明を送るなら 1 文字以上でないと 400 にする。予定側は空の説明を
@@ -89,14 +201,9 @@ impl ScheduledEventPayload {
             scheduled_start_time: to_iso8601_jst(start),
             scheduled_end_time: to_iso8601_jst(end),
             privacy_level: PRIVACY_LEVEL_GUILD_ONLY,
-            entity_type: ENTITY_TYPE_EXTERNAL,
-            entity_metadata: EntityMetadata {
-                location: location
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(|value| value.chars().take(LOCATION_MAX_CHARS).collect())
-                    .unwrap_or_else(|| format!("{site_base_url}/dashboard/{guild_id}")),
-            },
+            entity_type,
+            channel_id,
+            entity_metadata,
             image: None,
         }
     }
@@ -139,7 +246,7 @@ impl DiscordClient {
         payload: &ScheduledEventPayload,
     ) -> Result<String, DiscordError> {
         let sent = self
-            .send_with_timeout(
+            .send_with_timeout_detailed(
                 reqwest::Method::POST,
                 &format!("/guilds/{}/scheduled-events", checked_id(guild_id)?),
                 Some(&payload.to_json()),
@@ -147,12 +254,23 @@ impl DiscordClient {
             )
             .await;
         self.invalidate_on_forbidden(guild_id, &sent).await;
-        let Some(text) = sent? else {
-            // 作成先のギルドが無い = Bot が退出・追放されている (#122)。
-            // 権限のキャッシュが「参加中」のままだと同じ失敗を繰り返すので捨てておく
-            // (次の取得で Bot 未参加になり、チェックボックスは案内つきで無効になる)
-            self.invalidate_guild_permissions(guild_id).await;
-            return Err(DiscordError::GuildGone);
+        let text = match sent? {
+            SendResponse::Ok(text) => text,
+            SendResponse::NotFound(body)
+                if discord_error_code(&body) == Some(DISCORD_ERROR_UNKNOWN_CHANNEL) =>
+            {
+                // 指定されたチャンネルが削除された・Bot から見えなくなった (#325)。
+                // ギルド退出とは区別し、チャンネルキャッシュだけ捨てて利用者に理由を返す
+                self.channels.invalidate(guild_id).await;
+                return Err(DiscordError::UnknownChannel);
+            }
+            SendResponse::NotFound(_) => {
+                // 作成先のギルドが無い = Bot が退出・追放されている (#122)。
+                // 権限のキャッシュが「参加中」のままだと同じ失敗を繰り返すので捨てておく
+                // (次の取得で Bot 未参加になり、チェックボックスは案内つきで無効になる)
+                self.invalidate_guild_permissions(guild_id).await;
+                return Err(DiscordError::GuildGone);
+            }
         };
         let created: ScheduledEventResponse = serde_json::from_str(&text)
             .map_err(|_| DiscordError::Unexpected("unexpected scheduled event response"))?;
@@ -167,7 +285,7 @@ impl DiscordClient {
         payload: &ScheduledEventPayload,
     ) -> Result<bool, DiscordError> {
         let sent = self
-            .send(
+            .send_with_timeout_detailed(
                 reqwest::Method::PATCH,
                 &format!(
                     "/guilds/{}/scheduled-events/{}",
@@ -175,10 +293,20 @@ impl DiscordClient {
                     checked_id(scheduled_event_id)?
                 ),
                 Some(&payload.to_json()),
+                None,
             )
             .await;
         self.invalidate_on_forbidden(guild_id, &sent).await;
-        Ok(sent?.is_some())
+        match sent? {
+            SendResponse::Ok(_) => Ok(true),
+            SendResponse::NotFound(body)
+                if discord_error_code(&body) == Some(DISCORD_ERROR_UNKNOWN_CHANNEL) =>
+            {
+                self.channels.invalidate(guild_id).await;
+                Err(DiscordError::UnknownChannel)
+            }
+            SendResponse::NotFound(_) => Ok(false),
+        }
     }
 
     /// スケジュールイベントのカバー画像だけを変える (#403)。`None` で外す。
@@ -251,7 +379,7 @@ mod tests {
             false,
             "2026-08-22T10:00:00".parse().unwrap(),
             "2026-08-22T11:30:00".parse().unwrap(),
-            None,
+            ScheduledEventTarget::External { location: None },
         )
     }
 
@@ -281,15 +409,16 @@ mod tests {
             false,
             "2026-08-22T10:00:00".parse().unwrap(),
             "2026-08-22T11:30:00".parse().unwrap(),
-            None,
+            ScheduledEventTarget::External { location: None },
         );
         assert_eq!(p.scheduled_start_time, "2026-08-22T10:00:00+09:00");
         assert_eq!(p.scheduled_end_time, "2026-08-22T11:30:00+09:00");
         assert_eq!(p.description.as_deref(), Some("説明"));
         assert_eq!(
-            p.entity_metadata.location,
+            p.entity_metadata.as_ref().unwrap().location,
             "https://discalendar.app/dashboard/123"
         );
+        assert_eq!(p.channel_id, None);
     }
 
     #[test]
@@ -305,7 +434,7 @@ mod tests {
                 false,
                 "2026-08-22T10:00:00".parse().unwrap(),
                 "2026-08-22T11:30:00".parse().unwrap(),
-                None,
+                ScheduledEventTarget::External { location: None },
             );
             assert_eq!(p.description, None, "{description:?}");
         }
@@ -318,7 +447,7 @@ mod tests {
             false,
             "2026-08-22T10:00:00".parse().unwrap(),
             "2026-08-22T11:30:00".parse().unwrap(),
-            None,
+            ScheduledEventTarget::External { location: None },
         );
         assert_eq!(p.description.as_deref(), Some("メモ"));
     }
@@ -334,7 +463,7 @@ mod tests {
             true,
             "2026-08-22T00:00:00".parse().unwrap(),
             "2026-08-23T00:00:00".parse().unwrap(),
-            None,
+            ScheduledEventTarget::External { location: None },
         );
         assert_eq!(p.scheduled_start_time, "2026-08-22T00:00:00+09:00");
         // 排他的な終了時刻なので 8/24 の 0:00
@@ -352,7 +481,7 @@ mod tests {
             true,
             "2026-08-22T09:30:00".parse().unwrap(),
             "2026-08-22T18:00:00".parse().unwrap(),
-            None,
+            ScheduledEventTarget::External { location: None },
         );
         assert_eq!(p.scheduled_start_time, "2026-08-22T00:00:00+09:00");
         assert_eq!(p.scheduled_end_time, "2026-08-23T00:00:00+09:00");
@@ -368,11 +497,12 @@ mod tests {
             false,
             "2026-08-22T10:00:00".parse().unwrap(),
             "2026-08-22T11:00:00".parse().unwrap(),
-            None,
+            ScheduledEventTarget::External { location: None },
         );
         let json = p.to_json();
         // PATCH で説明を消せるように、None でもフィールド自体は送る
         assert!(json.get("description").is_some_and(|v| v.is_null()));
+        assert!(json.get("channel_id").is_some_and(|v| v.is_null()));
         assert_eq!(json["privacy_level"], 2);
         assert_eq!(json["entity_type"], 3);
     }
@@ -388,8 +518,50 @@ mod tests {
             false,
             "2026-08-22T10:00:00".parse().unwrap(),
             "2026-08-22T11:00:00".parse().unwrap(),
-            Some(&location),
+            ScheduledEventTarget::External {
+                location: Some(&location),
+            },
         );
-        assert_eq!(p.entity_metadata.location.chars().count(), 100);
+        assert_eq!(
+            p.entity_metadata.as_ref().unwrap().location.chars().count(),
+            100
+        );
+    }
+
+    #[test]
+    fn voice_and_stage_payloads_send_channel_id_and_null_metadata() {
+        let voice = ScheduledEventPayload::new(
+            "https://discalendar.app",
+            "123",
+            "通話",
+            None,
+            false,
+            "2026-08-22T10:00:00".parse().unwrap(),
+            "2026-08-22T11:00:00".parse().unwrap(),
+            ScheduledEventTarget::Voice {
+                channel_id: "400000000000000004",
+            },
+        )
+        .to_json();
+        assert_eq!(voice["entity_type"], 2);
+        assert_eq!(voice["channel_id"], "400000000000000004");
+        assert!(voice.get("entity_metadata").is_some_and(|v| v.is_null()));
+
+        let stage = ScheduledEventPayload::new(
+            "https://discalendar.app",
+            "123",
+            "発表会",
+            None,
+            false,
+            "2026-08-22T10:00:00".parse().unwrap(),
+            "2026-08-22T11:00:00".parse().unwrap(),
+            ScheduledEventTarget::Stage {
+                channel_id: "400000000000000005",
+            },
+        )
+        .to_json();
+        assert_eq!(stage["entity_type"], 1);
+        assert_eq!(stage["channel_id"], "400000000000000005");
+        assert!(stage.get("entity_metadata").is_some_and(|v| v.is_null()));
     }
 }

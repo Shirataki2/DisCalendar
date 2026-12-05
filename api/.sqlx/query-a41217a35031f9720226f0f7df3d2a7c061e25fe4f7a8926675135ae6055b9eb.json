@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE event_discord_links\n        SET scheduled_event_id = $3, entity_type = $4, channel_id = $5\n        WHERE event_id = $1 AND guild_id = $2\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a41217a35031f9720226f0f7df3d2a7c061e25fe4f7a8926675135ae6055b9eb"
+}

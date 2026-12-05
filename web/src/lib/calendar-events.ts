@@ -169,6 +169,9 @@ export function toApiEventInput(
     color: source.color,
     is_all_day: event.allDay,
     discord_scheduled_event: linked,
+    discord_scheduled_event_channel_id: linked
+      ? (source.discord_scheduled_event_channel_id ?? null)
+      : null,
     ...range,
   };
 }

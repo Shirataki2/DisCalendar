@@ -20,7 +20,11 @@ export function createTutorialEventsSource(
 ): EventsSource {
   let nextId = 1;
   const makeEvent = (input: ApiEventInput, id: number): ApiEvent => {
-    const { discord_scheduled_event: _sync, ...values } = input;
+    const {
+      discord_scheduled_event: _sync,
+      discord_scheduled_event_channel_id: _channelId,
+      ...values
+    } = input;
     const event: ApiEvent = {
       ...values,
       id,
@@ -29,6 +33,8 @@ export function createTutorialEventsSource(
       location: input.location ?? null,
       notification_mentions: [],
       discord_scheduled_event_id: null,
+      discord_scheduled_event_entity_type: null,
+      discord_scheduled_event_channel_id: null,
       created_at: toApiDateTime(now),
       created_by: null,
       updated_by: null,

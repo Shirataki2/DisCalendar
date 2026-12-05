@@ -7,6 +7,16 @@
 use chrono::NaiveDateTime;
 use sqlx::PgExecutor;
 
+use crate::discord::DiscordEventEntityType;
+
+/// `event_discord_links` の 1 行 (#94, #325)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventDiscordLink {
+    pub scheduled_event_id: String,
+    pub entity_type: DiscordEventEntityType,
+    pub channel_id: Option<String>,
+}
+
 /// ギルド単位の勧告ロック (トランザクションの終わりまで保持)。
 /// 対応付けを書き込むトランザクション (作成・更新) と、ギルドの予定を一括で消す
 /// トランザクションが同じ順序で取ることで、一括削除が「消す対応付けの控え」を読んでから
@@ -23,20 +33,25 @@ pub async fn lock_guild<'e>(executor: impl PgExecutor<'e>, guild_id: &str) -> sq
     Ok(())
 }
 
-/// 予定に紐付く scheduled_event_id。未連携なら `None`。他ギルドの予定 ID を指定しても返さない
+/// 予定に紐付く連携情報。未連携なら `None`。他ギルドの予定 ID を指定しても返さない
 pub async fn get<'e>(
     executor: impl PgExecutor<'e>,
     guild_id: &str,
     event_id: i32,
-) -> sqlx::Result<Option<String>> {
+) -> sqlx::Result<Option<EventDiscordLink>> {
     let row = sqlx::query!(
-        "SELECT scheduled_event_id FROM event_discord_links WHERE event_id = $1 AND guild_id = $2",
+        "SELECT scheduled_event_id, entity_type, channel_id FROM event_discord_links WHERE event_id = $1 AND guild_id = $2",
         event_id,
         guild_id
     )
     .fetch_optional(executor)
     .await?;
-    Ok(row.map(|r| r.scheduled_event_id))
+    Ok(row.map(|r| EventDiscordLink {
+        scheduled_event_id: r.scheduled_event_id,
+        entity_type: DiscordEventEntityType::parse_db(&r.entity_type)
+            .unwrap_or(DiscordEventEntityType::External),
+        channel_id: r.channel_id,
+    }))
 }
 
 pub async fn insert<'e>(
@@ -44,16 +59,20 @@ pub async fn insert<'e>(
     guild_id: &str,
     event_id: i32,
     scheduled_event_id: &str,
+    entity_type: DiscordEventEntityType,
+    channel_id: Option<&str>,
     created_at: NaiveDateTime,
 ) -> sqlx::Result<()> {
     sqlx::query!(
         r#"
-        INSERT INTO event_discord_links (event_id, guild_id, scheduled_event_id, created_at)
-        VALUES ($1, $2, $3, $4)
+        INSERT INTO event_discord_links (event_id, guild_id, scheduled_event_id, entity_type, channel_id, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6)
         "#,
         event_id,
         guild_id,
         scheduled_event_id,
+        entity_type.as_str(),
+        channel_id,
         created_at
     )
     .execute(executor)
@@ -83,21 +102,27 @@ pub async fn exists_by_scheduled_event_id<'e>(
     Ok(row.is_some())
 }
 
-/// 対応先を差し替える (Discord 側で手動削除されたイベントを作り直したとき)
-pub async fn set_scheduled_event_id<'e>(
+/// 対応先と開催場所を更新する (Discord 側で手動削除されたイベントを作り直したとき、
+/// または開催場所を外部 ↔ ボイス / ステージで切り替えたとき)
+pub async fn update<'e>(
     executor: impl PgExecutor<'e>,
     guild_id: &str,
     event_id: i32,
     scheduled_event_id: &str,
+    entity_type: DiscordEventEntityType,
+    channel_id: Option<&str>,
 ) -> sqlx::Result<()> {
     sqlx::query!(
         r#"
-        UPDATE event_discord_links SET scheduled_event_id = $3
+        UPDATE event_discord_links
+        SET scheduled_event_id = $3, entity_type = $4, channel_id = $5
         WHERE event_id = $1 AND guild_id = $2
         "#,
         event_id,
         guild_id,
-        scheduled_event_id
+        scheduled_event_id,
+        entity_type.as_str(),
+        channel_id
     )
     .execute(executor)
     .await?;

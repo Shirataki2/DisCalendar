@@ -416,7 +416,10 @@ pub async fn list_rows(
     // 半開区間の重なり。終日の終了日は包含日、時刻が同じ予定は開始時刻の一点として扱う。
     sqlx::query_as::<_, EventRow>(
         r#"
-        SELECT e.*, l.scheduled_event_id AS discord_scheduled_event_id
+        SELECT e.*,
+               l.scheduled_event_id AS discord_scheduled_event_id,
+               l.entity_type AS discord_scheduled_event_entity_type,
+               l.channel_id AS discord_scheduled_event_channel_id
         FROM events e LEFT JOIN event_discord_links l ON l.event_id = e.id
         WHERE e.guild_id = $1 AND e.deleted_at IS NULL
           AND (CASE WHEN e.is_all_day THEN date_trunc('day', e.start_at) ELSE e.start_at END) < $3

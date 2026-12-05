@@ -43,6 +43,7 @@ Event fields and limits match the web calendar. Specify timestamps in JST withou
 - `notifications`: optional, up to 10 items (`{ "num": 30, "unit": "minutes" }`, where `unit` is `minutes` / `hours` / `days` / `weeks` and `num` is 1–100)
 - `notification_mentions`: optional, up to 10 items (`{ "type": "role", "id": "..." }`, `{ "type": "user", "id": "..." }`, IDs as strings. Via API tokens, only mentionable roles and server members are allowed; `@everyone` and non-mentionable roles are rejected)
 - `discord_scheduled_event`: optional boolean (default `false`; setting `true` requires both the token issuer and the Bot to have Discord's “Create Events” permission)
+- `discord_scheduled_event_channel_id`: optional string or `null` (when `discord_scheduled_event` is `true`, set a voice or stage channel ID to host the Discord event in that channel; requires channel-level event creation permissions for both the token issuer and the Bot; set `null` for an external event)
 - `external_id`: optional on `POST`, 1–128 characters using ASCII letters, digits, `.`, `_`, `-`, or `:`
 
 Events created or updated via a token appear in event history as `API token: <name>`, and trigger Discord notifications, Webhooks, and Discord scheduled event sync just like regular events.

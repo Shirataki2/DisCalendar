@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        INSERT INTO events (guild_id, name, description, location, notifications, color, is_all_day, start_at, end_at, created_at, created_by, notification_mentions)\n        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12::jsonb, '[]'::jsonb))\n        RETURNING id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at,\n                  NULL::text AS \"discord_scheduled_event_id?\"\n        ",
+  "query": "\n        INSERT INTO events (guild_id, name, description, location, notifications, color, is_all_day, start_at, end_at, created_at, created_by, notification_mentions)\n        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12::jsonb, '[]'::jsonb))\n        RETURNING id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at,\n                  NULL::text AS \"discord_scheduled_event_id?\",\n                  NULL::text AS \"discord_scheduled_event_entity_type?\",\n                  NULL::text AS \"discord_scheduled_event_channel_id?\"\n        ",
   "describe": {
     "columns": [
       {
@@ -173,6 +173,18 @@
         "name": "discord_scheduled_event_id?",
         "type_info": "Text",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 16,
+        "name": "discord_scheduled_event_entity_type?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 17,
+        "name": "discord_scheduled_event_channel_id?",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -207,8 +219,10 @@
       true,
       true,
       true,
+      null,
+      null,
       null
     ]
   },
-  "hash": "60ec82c36aadcb37492534b6293717472ba1db266129d3dc4fbbb0a88a1c90bc"
+  "hash": "3981e4c4b13e18eeb7a66e26339dc33ac5c97487d0b43dcb7fd628aeb5b4b7ff"
 }

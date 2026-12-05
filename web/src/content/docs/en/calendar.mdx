@@ -103,6 +103,23 @@ Use **Recheck permissions** after permissions change. Otherwise reopen the page 
 Changes made directly in Discord do not update the calendar. Editing the calendar later overwrites or recreates the Discord event.
 </Callout>
 
+<h4 id="discord-event-location">Discord event location (Voice / Stage)</h4>
+
+When sync is enabled, choose **Discord event location** from three options:
+
+- **Enter location (default)** — Uses the **Location / URL** field above for an external Discord event (falls back to the calendar URL if empty).
+- **Voice channel** — Hosts the Discord event in a server voice channel so members can join directly from the event.
+- **Stage** — Hosts the Discord event in a server stage channel.
+
+The selected channel also appears in the event popover, bot reminders, and `/list` (as a clickable channel link in Discord). Switching between **Enter location** and a channel, or changing channels, updates the Discord event accordingly.
+
+Only channels where **both the bot and you have permission to create events** can be selected (including channel permission overwrites):
+
+- **Voice channel**: View Channel, Connect, and Create Events.
+- **Stage**: View Channel, Create Events, Manage Channels, Mute Members, and Move Members (Stage Moderator permissions).
+
+Channels with missing permissions are disabled with an explanation tooltip. If a saved channel is deleted or loses permissions, the editor shows the reason and next steps: update channel permissions in Discord and select **Recheck permissions**, or switch to another channel or **Enter location**.
+
 <h4 id="discord-cover">Discord event cover</h4>
 
 When sync is enabled, images in **Files & sharing** show **Use as Discord cover**. The chosen image (one per event) becomes the cover of the Discord event. **Remove cover**, or deleting that attachment, also removes it in Discord.

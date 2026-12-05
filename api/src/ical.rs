@@ -80,6 +80,15 @@ fn push_vevent(out: &mut String, event: &EventRow, dashboard_url: &str, dtstamp:
     }
     if let Some(location) = event.location.as_deref().filter(|value| !value.is_empty()) {
         push_line(out, &format!("LOCATION:{}", escape_text(location)));
+    } else if let Some(channel_id) = event.discord_scheduled_event_channel_id.as_deref() {
+        // 公開トークン URL 経由の配信なので非公開チャンネル名は載せず、Discord のチャンネル URL にする (#325)
+        push_line(
+            out,
+            &format!(
+                "LOCATION:https://discord.com/channels/{}/{channel_id}",
+                event.guild_id
+            ),
+        );
     }
     let event_url = event
         .location
@@ -199,6 +208,8 @@ mod tests {
             updated_by: None,
             updated_at: None,
             discord_scheduled_event_id: None,
+            discord_scheduled_event_entity_type: None,
+            discord_scheduled_event_channel_id: None,
         }
     }
 
@@ -336,5 +347,25 @@ mod tests {
         assert_eq!(escape_text("a\r\nb\rc\nd"), "a\\nb\\nc\\nd");
         assert_eq!(escape_text("tab\tok\u{7}bell"), "tab\tokbell");
         assert_eq!(escape_text("plain"), "plain");
+    }
+
+    #[test]
+    fn falls_back_to_discord_channel_url_when_location_is_empty() {
+        let mut e = event(false, "2026-08-22T10:00:00", "2026-08-22T11:30:00");
+        e.location = None;
+        e.discord_scheduled_event_id = Some("999".into());
+        e.discord_scheduled_event_entity_type = Some("voice".into());
+        e.discord_scheduled_event_channel_id = Some("400000000000000004".into());
+        let lines = unfold(&render(&[e]));
+        assert!(lines.contains(
+            &"LOCATION:https://discord.com/channels/782502586817314816/400000000000000004".into()
+        ));
+
+        // 明示的な location がある場合はそちらを優先する
+        let mut with_loc = event(false, "2026-08-22T10:00:00", "2026-08-22T11:30:00");
+        with_loc.location = Some("会議室B".into());
+        with_loc.discord_scheduled_event_channel_id = Some("400000000000000004".into());
+        let lines = unfold(&render(&[with_loc]));
+        assert!(lines.contains(&"LOCATION:会議室B".into()));
     }
 }

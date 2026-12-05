@@ -5,7 +5,7 @@ use utoipa::{IntoParams, ToSchema};
 use super::{GuildMember, events::parse_guild_ids, member::is_snowflake};
 use crate::{
     auth::AuthUser,
-    discord::{DiscordError, GuildChannel, GuildRole, Permissions},
+    discord::{DiscordError, EventChannel, GuildChannel, GuildRole, Permissions},
     error::{ApiError, ErrorBody},
     models::{
         events::NOTIFICATIONS_MAX,
@@ -260,6 +260,36 @@ pub async fn channels(
     state: web::Data<AppState>,
 ) -> Result<web::Json<Vec<GuildChannel>>, ApiError> {
     Ok(web::Json(fetch_channels(&state, &member).await?))
+}
+
+/// Discord イベントの開催場所に選べるチャンネル (ボイス / ステージ) の一覧と権限判定 (#325)。
+/// 呼び出した本人が Discord で見られるチャンネルだけを返し、Bot と本人それぞれの不足権限を添える
+#[utoipa::path(
+    tag = "guilds",
+    params(("guild_id" = String, Path, description = "ギルド ID")),
+    responses(
+        (status = 200, body = Vec<EventChannel>),
+        (status = 401, body = ErrorBody),
+        (status = 403, description = "非メンバー / Bot 未参加", body = ErrorBody),
+        (status = 502, description = "Discord に問い合わせられなかった", body = ErrorBody),
+    )
+)]
+#[get("/{guild_id}/event-channels")]
+pub async fn event_channels(
+    member: GuildMember,
+    state: web::Data<AppState>,
+) -> Result<web::Json<Vec<EventChannel>>, ApiError> {
+    let list = state
+        .discord
+        .guild_event_channels(member.guild_id(), &member.access)
+        .await
+        .map_err(|err| match err {
+            DiscordError::GuildGone => {
+                ApiError::Forbidden("the bot has not joined this guild".into())
+            }
+            other => other.into(),
+        })?;
+    Ok(web::Json(list))
 }
 
 /// 呼び出した本人に見えるチャンネルの一覧を取る。Bot が退出済み (キャッシュ上は参加していても

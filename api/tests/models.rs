@@ -35,6 +35,7 @@ fn input(name: &str, start: &str, end: &str) -> EventInput {
         start_at: dt(start),
         end_at: dt(end),
         discord_scheduled_event: None,
+        discord_scheduled_event_channel_id: None,
         notification_mentions: None,
     }
 }
@@ -251,9 +252,17 @@ async fn event_links_are_scoped_and_cascade(pool: PgPool) {
     // 作成直後は未連携
     assert_eq!(event.discord_scheduled_event_id, None);
 
-    event_links::insert(&pool, GUILD, event.id, "9001", now)
-        .await
-        .unwrap();
+    event_links::insert(
+        &pool,
+        GUILD,
+        event.id,
+        "9001",
+        discalendar_api::discord::DiscordEventEntityType::External,
+        None,
+        now,
+    )
+    .await
+    .unwrap();
 
     // 一覧・単体取得に JOIN で載る
     let rows = events::list_between(
@@ -285,27 +294,48 @@ async fn event_links_are_scoped_and_cascade(pool: PgPool) {
             .await
             .unwrap()
     );
-    event_links::set_scheduled_event_id(&pool, OTHER_GUILD, event.id, "9002")
-        .await
-        .unwrap();
+    event_links::update(
+        &pool,
+        OTHER_GUILD,
+        event.id,
+        "9002",
+        discalendar_api::discord::DiscordEventEntityType::External,
+        None,
+    )
+    .await
+    .unwrap();
     assert_eq!(
         event_links::get(&pool, GUILD, event.id)
             .await
             .unwrap()
+            .map(|l| l.scheduled_event_id)
             .as_deref(),
         Some("9001")
     );
 
-    // 差し替え (Discord 側で手動削除されたイベントの作り直し)
-    event_links::set_scheduled_event_id(&pool, GUILD, event.id, "9003")
+    // 差し替え (Discord 側で手動削除されたイベントの作り直し + ボイスチャンネルへ切替)
+    event_links::update(
+        &pool,
+        GUILD,
+        event.id,
+        "9003",
+        discalendar_api::discord::DiscordEventEntityType::Voice,
+        Some("400000000000000004"),
+    )
+    .await
+    .unwrap();
+    let updated_link = event_links::get(&pool, GUILD, event.id)
         .await
-        .unwrap();
+        .unwrap()
+        .expect("link exists");
+    assert_eq!(updated_link.scheduled_event_id, "9003");
     assert_eq!(
-        event_links::get(&pool, GUILD, event.id)
-            .await
-            .unwrap()
-            .as_deref(),
-        Some("9003")
+        updated_link.entity_type,
+        discalendar_api::discord::DiscordEventEntityType::Voice
+    );
+    assert_eq!(
+        updated_link.channel_id.as_deref(),
+        Some("400000000000000004")
     );
 
     // 予定をゴミ箱 (#159) に入れると対応付けも消える (復元後は未連携)
@@ -354,15 +384,39 @@ async fn scheduled_event_ids_are_filtered_by_guild(pool: PgPool) {
     )
     .await
     .unwrap();
-    event_links::insert(&pool, GUILD, future.id, "1", now)
-        .await
-        .unwrap();
-    event_links::insert(&pool, GUILD, past.id, "2", now)
-        .await
-        .unwrap();
-    event_links::insert(&pool, OTHER_GUILD, other.id, "3", now)
-        .await
-        .unwrap();
+    event_links::insert(
+        &pool,
+        GUILD,
+        future.id,
+        "1",
+        discalendar_api::discord::DiscordEventEntityType::External,
+        None,
+        now,
+    )
+    .await
+    .unwrap();
+    event_links::insert(
+        &pool,
+        GUILD,
+        past.id,
+        "2",
+        discalendar_api::discord::DiscordEventEntityType::External,
+        None,
+        now,
+    )
+    .await
+    .unwrap();
+    event_links::insert(
+        &pool,
+        OTHER_GUILD,
+        other.id,
+        "3",
+        discalendar_api::discord::DiscordEventEntityType::External,
+        None,
+        now,
+    )
+    .await
+    .unwrap();
 
     let mut ids = event_links::list_scheduled_event_ids(&pool, GUILD)
         .await

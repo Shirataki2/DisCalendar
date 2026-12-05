@@ -15,12 +15,16 @@ pub struct Permissions(u64);
 
 impl Permissions {
     pub const ADMINISTRATOR: u64 = 1 << 3;
+    pub const MANAGE_CHANNELS: u64 = 1 << 4;
     pub const MANAGE_GUILD: u64 = 1 << 5;
     pub const VIEW_CHANNEL: u64 = 1 << 10;
     pub const SEND_MESSAGES: u64 = 1 << 11;
     pub const MANAGE_MESSAGES: u64 = 1 << 13;
-    pub const MENTION_EVERYONE: u64 = 1 << 17;
     pub const EMBED_LINKS: u64 = 1 << 14;
+    pub const MENTION_EVERYONE: u64 = 1 << 17;
+    pub const CONNECT: u64 = 1 << 20;
+    pub const MUTE_MEMBERS: u64 = 1 << 22;
+    pub const MOVE_MEMBERS: u64 = 1 << 24;
     pub const MANAGE_ROLES: u64 = 1 << 28;
     pub const CREATE_EVENTS: u64 = 1 << 44;
 

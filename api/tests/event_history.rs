@@ -42,6 +42,7 @@ fn input(name: &str) -> EventInput {
         start_at: dt("2026-09-05T21:00:00"),
         end_at: dt("2026-09-05T22:00:00"),
         discord_scheduled_event: None,
+        discord_scheduled_event_channel_id: None,
         notification_mentions: None,
     }
 }
@@ -117,6 +118,8 @@ async fn create_and_update_record_snapshots(pool: PgPool) {
             "notifications": [{"num": 10, "unit": "minutes"}],
             "notification_mentions": [],
             "discord_linked": false,
+            "discord_entity_type": null,
+            "discord_channel_id": null,
             "recurrence": null,
             "description_changed": false,
         }))
@@ -155,9 +158,17 @@ async fn discord_link_is_part_of_the_snapshot(pool: PgPool) {
     // 値は同じでも連携の有無が変われば履歴に残る
     let mut tx = pool.begin().await.unwrap();
     let before = event_history::snapshot(&mut tx, GUILD, id).await.unwrap();
-    event_links::insert(&mut *tx, GUILD, id, "444444444444444444", now_jst())
-        .await
-        .unwrap();
+    event_links::insert(
+        &mut *tx,
+        GUILD,
+        id,
+        "444444444444444444",
+        discalendar_api::discord::DiscordEventEntityType::External,
+        None,
+        now_jst(),
+    )
+    .await
+    .unwrap();
     event_history::record(
         &mut tx,
         GUILD,

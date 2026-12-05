@@ -9,7 +9,9 @@ import {
   HistoryIcon,
   MapPinIcon,
   PencilIcon,
+  RadioIcon,
   Trash2Icon,
+  Volume2Icon,
 } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
@@ -29,6 +31,7 @@ import {
 } from "@/lib/calendar-events";
 import { readableTextColor } from "@/lib/color";
 import { locationUrl } from "@/lib/event-location";
+import { useGuildEventChannelsQuery } from "@/lib/query/guild";
 import { describeRecurrence } from "@/lib/recurrence";
 
 /** ポップオーバーを寄せる先。要素そのもののほか、位置だけを持つ仮想要素も渡せる */
@@ -89,7 +92,18 @@ export function EventPopover({
     eventId: number;
   } | null>(null);
   const shownHistoryTarget = useLastValue(historyTarget);
+  const discordChannelId = shown?.discord_scheduled_event_channel_id ?? null;
+  const eventChannels = useGuildEventChannelsQuery(
+    shown?.guild_id ?? "",
+    event !== null && allowAttachments && discordChannelId !== null,
+  );
   if (!shown) return null;
+  const discordChannel = discordChannelId
+    ? eventChannels.data?.find((c) => c.id === discordChannelId)
+    : undefined;
+  const isStageChannel =
+    shown.discord_scheduled_event_entity_type === "stage" ||
+    discordChannel?.kind === "stage";
   const showActions = canEdit && !!onEdit && !!onDuplicate && !!onDelete;
   const openHistory = () => {
     setHistoryTarget({ guildId: shown.guild_id, eventId: shown.id });
@@ -139,6 +153,33 @@ export function EventPopover({
               <AlarmClockIcon className="size-4 shrink-0 text-muted-foreground" />
               <span>{describeEventRange(shown, language)}</span>
             </div>
+            {discordChannelId && (
+              <div className="flex items-start gap-2">
+                {isStageChannel ? (
+                  <RadioIcon
+                    className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                    aria-hidden
+                  />
+                ) : (
+                  <Volume2Icon
+                    className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                    aria-hidden
+                  />
+                )}
+                <a
+                  href={`https://discord.com/channels/${shown.guild_id}/${discordChannelId}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-w-0 break-words text-primary underline underline-offset-4"
+                >
+                  {discordChannel
+                    ? discordChannel.name
+                    : isStageChannel
+                      ? t("ステージチャンネル")
+                      : t("ボイスチャンネル")}
+                </a>
+              </div>
+            )}
             {shown.location && (
               <div className="flex items-start gap-2">
                 <MapPinIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
