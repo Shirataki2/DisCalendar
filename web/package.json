@@ -10,6 +10,7 @@
     "format": "biome format --write",
     "test": "vitest run",
     "e2e": "playwright test",
+    "e2e:parallel": "node e2e/run-parallel.mjs",
     "shot": "E2E_SCREENSHOT=1 playwright test e2e/screenshots",
     "brand": "node scripts/brand/generate.mjs",
     "holidays": "node scripts/generate-holidays.mjs",

@@ -19,6 +19,8 @@
 
 # next.js
 /.next/
+# pnpm e2e:parallel の分割ごとの next dev の出力先 (e2e/run-parallel.mjs)
+/.next-e2e/
 /out/
 
 # production
