@@ -528,6 +528,23 @@ impl DiscordClient {
             .collect())
     }
 
+    /// キャッシュを使わず最新のロールとチャンネル上書きで `@everyone` 公開イベント開催チャンネル ID の集合を返す (#325)。
+    /// 外部 Webhook の配信時に、非公開化直後のチャンネル ID が外部へ送られるのを防ぐために使う
+    pub async fn public_event_channel_ids_fresh(
+        &self,
+        guild_id: &str,
+    ) -> Result<HashSet<String>, DiscordError> {
+        let (channels, guild) = self.fetch_all_channels_fresh(guild_id).await?;
+        let everyone_base =
+            Permissions::from_bits(guild.role_permissions.get(guild_id).copied().unwrap_or(0));
+        Ok(channels
+            .event
+            .iter()
+            .filter(|c| c.is_public_to_everyone(guild_id, everyone_base))
+            .map(|c| c.id.clone())
+            .collect())
+    }
+
     /// 指定された `channel_id` がイベント開催可能なボイス / ステージチャンネルかを最新情報で検証する (#325)。
     /// 見つからない (削除済み・テキストチャンネル等) 場合は `Ok(None)`。
     /// 権限剥奪直後のキャッシュ残存を防ぐため、ギルド・Bot・チャンネル上書き・操作者ロールのすべてを

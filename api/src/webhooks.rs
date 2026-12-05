@@ -133,7 +133,7 @@ pub async fn deliver_one_with_discord(
         {
             let is_public = match (discord, event.get("guild_id").and_then(Value::as_str)) {
                 (Some(client), Some(guild_id)) => client
-                    .public_event_channel_ids(guild_id)
+                    .public_event_channel_ids_fresh(guild_id)
                     .await
                     .is_ok_and(|ids| ids.contains(&cid)),
                 _ => false,

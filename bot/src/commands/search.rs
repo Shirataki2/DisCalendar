@@ -36,7 +36,7 @@ pub async fn search(
     #[description = "検索する予定の範囲 (省略時は未来)"] range: Option<SearchRange>,
 ) -> Result<(), BotError> {
     let locale = crate::i18n::user_locale(ctx);
-    let Some(guild_id) = ctx.guild_id() else {
+    let Some(guild_id_obj) = ctx.guild_id() else {
         return Err(crate::user_error!(
             "このコマンドはサーバー内でのみ実行できます",
             "This command can only be used in a server."
@@ -45,7 +45,7 @@ pub async fn search(
     // 入力の誤りは defer 前に本人にだけ返す
     let keyword = normalize_keyword(&keyword)?;
     let range = range.unwrap_or_default();
-    let guild_id = guild_id.to_string();
+    let guild_id = guild_id_obj.to_string();
     let pool = &ctx.data().pool;
 
     ctx.defer_ephemeral().await?;
@@ -146,15 +146,40 @@ pub async fn search(
             return Ok(());
         };
 
+        // 権限照会や DB 読み直しで 3 秒の応答期限を過ぎないよう、先に Acknowledge を返す (#325)
+        press.defer(ctx.http()).await?;
+        let press_member = press.member.as_ref();
+
         // 候補がすべて削除されたら、更新後に操作を待たずに終える
         let mut finished = false;
         let (embed, components) = if press.data.custom_id == ids.prev {
             view.page = view.page.saturating_sub(1);
+            crate::checks::redact_inaccessible_event_channels_for_member(
+                ctx.serenity_context(),
+                guild_id_obj,
+                press_member,
+                view.page_items_mut(),
+            )
+            .await;
             (view.list_embed(None), view.list_components(&ids))
         } else if press.data.custom_id == ids.next {
             view.page = (view.page + 1).min(view.total_pages() - 1);
+            crate::checks::redact_inaccessible_event_channels_for_member(
+                ctx.serenity_context(),
+                guild_id_obj,
+                press_member,
+                view.page_items_mut(),
+            )
+            .await;
             (view.list_embed(None), view.list_components(&ids))
         } else if press.data.custom_id == ids.back {
+            crate::checks::redact_inaccessible_event_channels_for_member(
+                ctx.serenity_context(),
+                guild_id_obj,
+                press_member,
+                view.page_items_mut(),
+            )
+            .await;
             (view.list_embed(None), view.list_components(&ids))
         } else {
             let selected = match &press.data.kind {
@@ -171,8 +196,10 @@ pub async fn search(
             };
             match found {
                 Some(mut event) => {
-                    crate::checks::redact_inaccessible_event_channels_for_author(
-                        ctx,
+                    crate::checks::redact_inaccessible_event_channels_for_member(
+                        ctx.serenity_context(),
+                        guild_id_obj,
+                        press_member,
                         std::slice::from_mut(&mut event),
                     )
                     .await;
@@ -193,6 +220,13 @@ pub async fn search(
                         "The selected event has been deleted.",
                     );
                     finished = view.results.is_empty();
+                    crate::checks::redact_inaccessible_event_channels_for_member(
+                        ctx.serenity_context(),
+                        guild_id_obj,
+                        press_member,
+                        view.page_items_mut(),
+                    )
+                    .await;
                     let components = if finished {
                         Vec::new()
                     } else {
@@ -203,13 +237,11 @@ pub async fn search(
             }
         };
         press
-            .create_response(
+            .edit_response(
                 ctx.http(),
-                serenity::CreateInteractionResponse::UpdateMessage(
-                    serenity::CreateInteractionResponseMessage::new()
-                        .embed(embed.clone())
-                        .components(components),
-                ),
+                serenity::EditInteractionResponse::new()
+                    .embed(embed.clone())
+                    .components(components),
             )
             .await?;
         shown = embed;
@@ -293,6 +325,13 @@ impl SearchView {
             .skip(self.page * PER_PAGE)
             .take(PER_PAGE)
             .map(|(i, event)| (i + 1, event))
+    }
+
+    /// 現在のページの予定スライス (ページ遷移時の権限再判定用)
+    fn page_items_mut(&mut self) -> &mut [Event] {
+        let start = (self.page * PER_PAGE).min(self.results.len());
+        let end = (start + PER_PAGE).min(self.results.len());
+        &mut self.results[start..end]
     }
 
     /// 削除された予定を候補から外し、ページが範囲外になったら最後のページに戻す

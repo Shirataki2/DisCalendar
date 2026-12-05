@@ -292,6 +292,30 @@ pub async fn redact_inaccessible_event_channels_for_author(
     ctx: Context<'_>,
     events: &mut [crate::models::events::Event],
 ) {
+    let Some(guild_id) = ctx.guild_id() else {
+        for event in events {
+            event.discord_channel_id = None;
+        }
+        return;
+    };
+    let member = ctx.author_member().await;
+    redact_inaccessible_event_channels_for_member(
+        ctx.serenity_context(),
+        guild_id,
+        member.as_deref(),
+        events,
+    )
+    .await;
+}
+
+/// 指定したメンバー情報 (コンポーネント操作時の最新 `press.member` 等) に基づき、
+/// `VIEW_CHANNEL` がないチャンネルの ID を伏せる (#325)。確認に失敗した場合はフェイルクローズ
+pub async fn redact_inaccessible_event_channels_for_member(
+    ctx: &serenity::Context,
+    guild_id: GuildId,
+    member: Option<&serenity::Member>,
+    events: &mut [crate::models::events::Event],
+) {
     let channel_ids: HashSet<String> = events
         .iter()
         .filter_map(|e| e.discord_channel_id.clone())
@@ -300,7 +324,7 @@ pub async fn redact_inaccessible_event_channels_for_author(
         return;
     }
 
-    let (Some(guild_id), Some(member)) = (ctx.guild_id(), ctx.author_member().await) else {
+    let Some(member) = member else {
         for event in events {
             event.discord_channel_id = None;
         }
@@ -314,27 +338,28 @@ pub async fn redact_inaccessible_event_channels_for_author(
             visibility.insert(raw_id, false);
             continue;
         };
-        let cached_view = ctx.guild().and_then(|g| {
+        let cached_view = ctx.cache.guild(guild_id).and_then(|g| {
             g.channels
                 .get(&cid)
-                .map(|ch| g.user_permissions_in(ch, &member).view_channel())
+                .map(|ch| g.user_permissions_in(ch, member).view_channel())
         });
         let can_view = match cached_view {
             Some(v) => v,
-            None => match cid.to_channel(ctx.http()).await {
+            None => match cid.to_channel(&ctx.http).await {
                 Ok(serenity::Channel::Guild(ch)) if ch.guild_id == guild_id => {
                     if let Some(v) = ctx
-                        .guild()
-                        .map(|g| g.user_permissions_in(&ch, &member).view_channel())
+                        .cache
+                        .guild(guild_id)
+                        .map(|g| g.user_permissions_in(&ch, member).view_channel())
                     {
                         v
                     } else {
                         if partial_guild.is_none() {
-                            partial_guild = guild_id.to_partial_guild(ctx.http()).await.ok();
+                            partial_guild = guild_id.to_partial_guild(&ctx.http).await.ok();
                         }
                         partial_guild
                             .as_ref()
-                            .is_some_and(|g| g.user_permissions_in(&ch, &member).view_channel())
+                            .is_some_and(|g| g.user_permissions_in(&ch, member).view_channel())
                     }
                 }
                 _ => false,
