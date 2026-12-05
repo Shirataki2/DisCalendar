@@ -451,35 +451,34 @@ test("多数の参加者名を逐次取得し、一部失敗でも他の名前�
     },
   });
   const { poll } = await result.json();
-  let active = 0,
-    peak = 0,
-    count = 0;
+  // next dev では React の StrictMode でマウントが 2 回走り、最初の取得が中断されて同じ組を取り直す。
+  // 呼び出し順ではなく ID の組で失敗させ、同時実行の判定は組ごとに最後の取得で行う。
+  const served = new Map<string, { start: number; end: number }>();
   try {
     await db.query(
       "INSERT INTO schedule_poll_votes(option_id,user_id,answer,updated_at) SELECT $1,(500000000000000000+i)::text,'yes',now() FROM generate_series(1,41) AS i",
       [poll.options[0].id],
     );
     await page.route(`**/guilds/${guild}/members?*`, async (route) => {
-      active += 1;
-      peak = Math.max(peak, active);
-      count += 1;
-      const index = count;
+      const start = Date.now();
       const ids =
         new URL(route.request().url()).searchParams.get("ids")?.split(",") ??
         [];
       await new Promise((resolve) => setTimeout(resolve, 100));
+      // 2 組目 (21〜40 人目) だけ失敗させる
+      const fail = ids.includes("500000000000000021");
       await route.fulfill({
-        status: index === 2 ? 503 : 200,
-        json:
-          index === 2
-            ? {}
-            : ids.map((user_id) => ({
-                user_id,
-                display_name: `参加者${user_id.slice(-2)}`,
-                avatar_url: null,
-              })),
+        status: fail ? 503 : 200,
+        json: fail
+          ? {}
+          : ids.map((user_id) => ({
+              user_id,
+              display_name: `参加者${user_id.slice(-2)}`,
+              avatar_url: null,
+            })),
       });
-      active -= 1;
+      // 中断された取得は同じ組の取り直しで上書きする
+      served.set(ids.join(","), { start, end: Date.now() });
     });
     await page.goto(`/dashboard/${guild}/polls/${poll.id}`);
     await expect(page.getByText("参加者41", { exact: true })).toBeVisible();
@@ -487,8 +486,11 @@ test("多数の参加者名を逐次取得し、一部失敗でも他の名前�
     await expect(
       page.getByText("500000000000000021", { exact: true }),
     ).toBeVisible();
-    expect(count).toBe(3);
-    expect(peak).toBe(1);
+    // 3 組を 1 回ずつ、前の応答を待ってから次を取得する
+    const timings = [...served.values()].sort((a, b) => a.start - b.start);
+    expect(timings).toHaveLength(3);
+    for (let i = 1; i < timings.length; i++)
+      expect(timings[i].start).toBeGreaterThanOrEqual(timings[i - 1].end);
   } finally {
     await page.request.delete(`/local/api/polls/${guild}/${poll.id}`);
     await db.end();
