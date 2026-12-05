@@ -120,6 +120,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         tokio::spawn(crate::webhooks::run(
             webhook_pool.clone(),
             state.site_base_url.clone(),
+            state.discord.clone(),
         ));
     }
     if let Some(push) = config.push {

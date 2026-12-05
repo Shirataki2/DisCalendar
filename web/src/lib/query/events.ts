@@ -202,24 +202,41 @@ function refetchPermissions(
   void queryClient.invalidateQueries({
     queryKey: queryKeys.guild.myPermissions(guildId),
   });
+  void queryClient.invalidateQueries({
+    queryKey: queryKeys.guild.eventChannels(guildId),
+  });
 }
 
-/** Bot の権限不足 (403 `bot_permission`) で失敗したときに取り直す */
+/** Bot の権限不足 (403 `bot_permission`) やチャンネル削除で失敗したときに取り直す */
 export function refetchPermissionsOnBotError(
   queryClient: ReturnType<typeof useQueryClient>,
   guildId: string,
   error: unknown,
 ) {
-  if (error instanceof ApiError && error.kind === "bot_permission") {
-    // Bot が操作できないことはこの応答で分かっているので、取り直しを待たずに落としておく。
-    // Bot がサーバーから外れている場合は取り直し自体が 403 になり、そのままでは
-    // 直前に成功した「権限あり」が残ってしまう
-    queryClient.setQueryData<MyPermissions>(
-      queryKeys.guild.myPermissions(guildId),
-      (permissions) =>
-        permissions && { ...permissions, bot_create_events: false },
+  if (!(error instanceof ApiError)) return;
+  if (error.kind === "bot_permission") {
+    // チャンネル固有の権限不足ではギルド全体の bot_create_events まで落とさない (#325)
+    const isChannelPermissionError = error.message.startsWith(
+      "the bot lacks required permissions in the selected channel:",
     );
+    if (!isChannelPermissionError) {
+      // Bot が操作できないことはこの応答で分かっているので、取り直しを待たずに落としておく。
+      // Bot がサーバーから外れている場合は取り直し自体が 403 になり、そのままでは
+      // 直前に成功した「権限あり」が残ってしまう
+      queryClient.setQueryData<MyPermissions>(
+        queryKeys.guild.myPermissions(guildId),
+        (permissions) =>
+          permissions && { ...permissions, bot_create_events: false },
+      );
+    }
     refetchPermissions(queryClient, guildId);
+  } else if (
+    error.kind === "bad_request" &&
+    error.message.startsWith("the selected Discord channel was not found")
+  ) {
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.guild.eventChannels(guildId),
+    });
   }
 }
 
@@ -305,9 +322,12 @@ export function useUpdateEvent(
       const previous: CachedLists = queryClient.getQueriesData<ApiEvent[]>({
         queryKey: listsKey,
       });
-      // discord_scheduled_event はリクエスト専用のフラグで ApiEvent には無いので剥がす
-      // (連携 ID の変化は成功後に onSuccess でレスポンスを反映する)
-      const { discord_scheduled_event: _flag, ...rest } = input;
+      // discord_scheduled_event / discord_scheduled_event_channel_id はサーバー確定後に反映する
+      const {
+        discord_scheduled_event: _flag,
+        discord_scheduled_event_channel_id: _channelId,
+        ...rest
+      } = input;
       queryClient.setQueriesData<ApiEvent[]>({ queryKey: listsKey }, (events) =>
         events?.map((event) =>
           event.id === id

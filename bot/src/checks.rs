@@ -4,7 +4,9 @@
 //! ギルドレベルの基本パーミッション (ロールの OR、オーナーは全権限) を見る。チャンネルごとの上書きは考慮しない
 //! (web の restricted モードの判定と揃えるため)。
 
-use poise::serenity_prelude::{self as serenity, ChannelId, ChannelType, Permissions};
+use std::collections::{HashMap, HashSet};
+
+use poise::serenity_prelude::{self as serenity, ChannelId, ChannelType, GuildId, Permissions};
 
 use crate::{data::Context, error::BotError};
 
@@ -187,6 +189,194 @@ pub async fn bot_permissions_in(
     }))
 }
 
+/// `@everyone` が対象チャンネルを閲覧できるか (公開チャンネルか) の純粋計算 (#325)。
+/// 通知・まとめ投稿・`/list` など複数人が読むメッセージでは非公開チャンネルの ID を出さないために使う
+pub fn everyone_can_view_channel(
+    everyone_base: Permissions,
+    guild_id: GuildId,
+    overwrites: &[serenity::PermissionOverwrite],
+) -> bool {
+    if everyone_base.administrator() {
+        return true;
+    }
+    let mut perms = everyone_base;
+    let everyone_role = serenity::RoleId::new(guild_id.get());
+    if let Some(ow) = overwrites
+        .iter()
+        .find(|o| o.kind == serenity::PermissionOverwriteType::Role(everyone_role))
+    {
+        perms.remove(ow.deny);
+        perms.insert(ow.allow);
+    }
+    perms.view_channel()
+}
+
+/// 共有メッセージ (`/list` / 通知 / まとめ投稿) 用に、`@everyone` が閲覧できない
+/// 非公開チャンネルの `discord_channel_id` を伏せる (#325)。確認に失敗した場合はフェイルクローズ
+pub async fn redact_private_event_channels_for_everyone(
+    cache: Option<&serenity::Cache>,
+    http: &serenity::Http,
+    guild_id: GuildId,
+    events: &mut [crate::models::events::Event],
+) {
+    let channel_ids: HashSet<String> = events
+        .iter()
+        .filter_map(|e| e.discord_channel_id.clone())
+        .collect();
+    if channel_ids.is_empty() {
+        return;
+    }
+
+    let everyone_role = serenity::RoleId::new(guild_id.get());
+    let everyone_base = match cache.and_then(|c| {
+        c.guild(guild_id).map(|g| {
+            g.roles
+                .get(&everyone_role)
+                .map_or(Permissions::empty(), |r| r.permissions)
+        })
+    }) {
+        Some(perms) => perms,
+        None => match guild_id.to_partial_guild(http).await {
+            Ok(guild) => guild
+                .roles
+                .get(&everyone_role)
+                .map_or(Permissions::empty(), |r| r.permissions),
+            Err(error) => {
+                tracing::warn!(%error, guild_id = guild_id.get(), "failed to resolve guild for channel visibility; redacting channel IDs");
+                for event in events {
+                    event.discord_channel_id = None;
+                }
+                return;
+            }
+        },
+    };
+
+    let mut visibility: HashMap<String, bool> = HashMap::new();
+    for raw_id in channel_ids {
+        let Ok(cid) = raw_id.parse::<std::num::NonZeroU64>().map(ChannelId::from) else {
+            visibility.insert(raw_id, false);
+            continue;
+        };
+        let overwrites = match cache.and_then(|c| {
+            c.guild(guild_id).and_then(|g| {
+                g.channels
+                    .get(&cid)
+                    .map(|ch| ch.permission_overwrites.clone())
+            })
+        }) {
+            Some(overwrites) => Some(overwrites),
+            None => match cid.to_channel(http).await {
+                Ok(serenity::Channel::Guild(ch)) if ch.guild_id == guild_id => {
+                    Some(ch.permission_overwrites)
+                }
+                _ => None,
+            },
+        };
+        let is_public =
+            overwrites.is_some_and(|ow| everyone_can_view_channel(everyone_base, guild_id, &ow));
+        visibility.insert(raw_id, is_public);
+    }
+
+    for event in events {
+        if let Some(cid) = event.discord_channel_id.as_deref()
+            && !visibility.get(cid).copied().unwrap_or(false)
+        {
+            event.discord_channel_id = None;
+        }
+    }
+}
+
+/// 本人向け応答 (`/search`) 用に、実行者に `VIEW_CHANNEL` がないチャンネルの ID を伏せる (#325)。
+/// 確認に失敗した場合はフェイルクローズ
+pub async fn redact_inaccessible_event_channels_for_author(
+    ctx: Context<'_>,
+    events: &mut [crate::models::events::Event],
+) {
+    let Some(guild_id) = ctx.guild_id() else {
+        for event in events {
+            event.discord_channel_id = None;
+        }
+        return;
+    };
+    let member = ctx.author_member().await;
+    redact_inaccessible_event_channels_for_member(
+        ctx.serenity_context(),
+        guild_id,
+        member.as_deref(),
+        events,
+    )
+    .await;
+}
+
+/// 指定したメンバー情報 (コンポーネント操作時の最新 `press.member` 等) に基づき、
+/// `VIEW_CHANNEL` がないチャンネルの ID を伏せる (#325)。確認に失敗した場合はフェイルクローズ
+pub async fn redact_inaccessible_event_channels_for_member(
+    ctx: &serenity::Context,
+    guild_id: GuildId,
+    member: Option<&serenity::Member>,
+    events: &mut [crate::models::events::Event],
+) {
+    let channel_ids: HashSet<String> = events
+        .iter()
+        .filter_map(|e| e.discord_channel_id.clone())
+        .collect();
+    if channel_ids.is_empty() {
+        return;
+    }
+
+    let Some(member) = member else {
+        for event in events {
+            event.discord_channel_id = None;
+        }
+        return;
+    };
+
+    let mut partial_guild: Option<serenity::PartialGuild> = None;
+    let mut visibility: HashMap<String, bool> = HashMap::new();
+    for raw_id in channel_ids {
+        let Ok(cid) = raw_id.parse::<std::num::NonZeroU64>().map(ChannelId::from) else {
+            visibility.insert(raw_id, false);
+            continue;
+        };
+        let cached_view = ctx.cache.guild(guild_id).and_then(|g| {
+            g.channels
+                .get(&cid)
+                .map(|ch| g.user_permissions_in(ch, member).view_channel())
+        });
+        let can_view = match cached_view {
+            Some(v) => v,
+            None => match cid.to_channel(&ctx.http).await {
+                Ok(serenity::Channel::Guild(ch)) if ch.guild_id == guild_id => {
+                    if let Some(v) = ctx
+                        .cache
+                        .guild(guild_id)
+                        .map(|g| g.user_permissions_in(&ch, member).view_channel())
+                    {
+                        v
+                    } else {
+                        if partial_guild.is_none() {
+                            partial_guild = guild_id.to_partial_guild(&ctx.http).await.ok();
+                        }
+                        partial_guild
+                            .as_ref()
+                            .is_some_and(|g| g.user_permissions_in(&ch, member).view_channel())
+                    }
+                }
+                _ => false,
+            },
+        };
+        visibility.insert(raw_id, can_view);
+    }
+
+    for event in events {
+        if let Some(cid) = event.discord_channel_id.as_deref()
+            && !visibility.get(cid).copied().unwrap_or(false)
+        {
+            event.discord_channel_id = None;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -249,5 +439,47 @@ mod tests {
         ] {
             assert!(!can_manage_server(p), "{p:?}");
         }
+    }
+
+    #[test]
+    fn everyone_can_view_channel_respects_overwrites() {
+        let guild_id = GuildId::new(100);
+        let everyone = serenity::RoleId::new(100);
+        let other = serenity::RoleId::new(200);
+        // 既定で VIEW_CHANNEL あり、上書きなし → 公開
+        assert!(everyone_can_view_channel(
+            Permissions::VIEW_CHANNEL,
+            guild_id,
+            &[]
+        ));
+        // @everyone で VIEW_CHANNEL 拒否 → 非公開
+        let private = [serenity::PermissionOverwrite {
+            allow: Permissions::empty(),
+            deny: Permissions::VIEW_CHANNEL,
+            kind: serenity::PermissionOverwriteType::Role(everyone),
+        }];
+        assert!(!everyone_can_view_channel(
+            Permissions::VIEW_CHANNEL,
+            guild_id,
+            &private
+        ));
+        // 他ロールの allow だけでは @everyone 公開にならない
+        let role_only = [
+            serenity::PermissionOverwrite {
+                allow: Permissions::empty(),
+                deny: Permissions::VIEW_CHANNEL,
+                kind: serenity::PermissionOverwriteType::Role(everyone),
+            },
+            serenity::PermissionOverwrite {
+                allow: Permissions::VIEW_CHANNEL,
+                deny: Permissions::empty(),
+                kind: serenity::PermissionOverwriteType::Role(other),
+            },
+        ];
+        assert!(!everyone_can_view_channel(
+            Permissions::VIEW_CHANNEL,
+            guild_id,
+            &role_only
+        ));
     }
 }

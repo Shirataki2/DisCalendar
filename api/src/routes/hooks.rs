@@ -13,9 +13,10 @@ use serde_json::{Value, json};
 use utoipa::{IntoParams, ToSchema};
 
 use super::events::{
-    UPDATE_SYNC_ATTEMPTS, cleanup_scheduled_event, cleanup_unsaved_scheduled_event, cover_image,
-    describe_create_error, describe_scheduled_event_error, payload_for,
-    undo_scheduled_event_changes, with_befores,
+    ResolvedDiscordTarget, UPDATE_SYNC_ATTEMPTS, authorize_discord_update, cleanup_scheduled_event,
+    cleanup_unsaved_scheduled_event, cover_image, describe_create_error,
+    describe_scheduled_event_error, ensure_can_modify_channel_event, payload_for,
+    resolve_discord_target, undo_scheduled_event_changes, with_befores,
 };
 use crate::{
     attachments::AttachmentStorage,
@@ -286,7 +287,27 @@ async fn check_idempotency(
             "operation result is unavailable; do not reuse this key".into(),
         ));
     }
-    Ok(Some(no_store_response(status, saved.response_body, true)))
+    let mut response_body = saved.response_body;
+    // 保存済みレスポンスに開催チャンネル ID が含まれる場合は、発行者が現在も閲覧できるかを
+    // 最新情報で確認し、権限を失っていれば伏せる (#325)
+    if let Some(Value::Object(ref mut map)) = response_body
+        && let Some(cid) = map
+            .get("discord_scheduled_event_channel_id")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    {
+        let visible = matches!(
+            state
+                .discord
+                .resolve_event_channel(&token.guild_id, &cid, Some(&token.created_by))
+                .await,
+            Ok(Some(resolved)) if resolved.user_is_member && resolved.user_can_view
+        );
+        if !visible {
+            map.insert("discord_scheduled_event_channel_id".to_owned(), Value::Null);
+        }
+    }
+    Ok(Some(no_store_response(status, response_body, true)))
 }
 
 async fn validate_mentions_for_token(
@@ -327,27 +348,23 @@ fn webhook_actor_id(token: &AuthenticatedToken) -> String {
     format!("api_token:{}", token.id)
 }
 
-/// Discord スケジュールイベントの新規作成・再作成は、トークン発行者がサーバーに在籍し
-/// 「イベントの作成」(`CREATE_EVENTS`) 権限を委譲できる場合に限る。
-async fn ensure_issuer_can_create_events(
+/// Discord スケジュールイベントの開催先解決と、トークン発行者の最新権限確認 (#325)。
+/// 新規連携・再作成のときはトークン発行者がサーバーに在籍し、
+/// 変更先でイベントを作成できる権限 (チャンネル上書き含む) を持つことを最新情報で要求する
+async fn resolve_target_for_token(
     state: &AppState,
     token: &AuthenticatedToken,
-) -> Result<(), ApiError> {
-    let access = state
-        .discord
-        .member_access(&token.guild_id, &token.created_by)
-        .await?
-        .ok_or_else(|| {
-            ApiError::Forbidden(
-                "the Create Events permission is required to link an event to Discord".into(),
-            )
-        })?;
-    if !access.permissions.create_events() {
-        return Err(ApiError::Forbidden(
-            "the Create Events permission is required to link an event to Discord".into(),
-        ));
-    }
-    Ok(())
+    channel_id: Option<&str>,
+    require_issuer_create: bool,
+) -> Result<ResolvedDiscordTarget, ApiError> {
+    resolve_discord_target(
+        &state.discord,
+        &token.guild_id,
+        channel_id,
+        Some(&token.created_by),
+        require_issuer_create,
+    )
+    .await
 }
 
 async fn execute_create(
@@ -380,9 +397,12 @@ async fn execute_create(
 
     let discord_scheduled_event = body.discord_scheduled_event.unwrap_or(false);
     events::validate_discord_flag(body, discord_scheduled_event, now_jst())?;
-    if discord_scheduled_event {
-        ensure_issuer_can_create_events(state, token).await?;
-    }
+    let discord_target = if discord_scheduled_event {
+        let channel_id = body.resolved_discord_channel_id(None);
+        Some(resolve_target_for_token(state, token, channel_id, true).await?)
+    } else {
+        None
+    };
 
     let guild_id = token.guild_id.as_str();
     let actor_id = webhook_actor_id(token);
@@ -430,9 +450,13 @@ async fn execute_create(
         return Ok(response);
     }
 
+    let target = discord_target.expect("discord_target is Some when discord_scheduled_event");
     let scheduled_event_id = state
         .discord
-        .create_scheduled_event(guild_id, &payload_for(&state.site_base_url, guild_id, body))
+        .create_scheduled_event(
+            guild_id,
+            &payload_for(&state.site_base_url, guild_id, body, &target),
+        )
         .await
         .map_err(|err| describe_create_error(guild_id, &body.name, err))?;
 
@@ -440,7 +464,16 @@ async fn execute_create(
         let mut tx = state.pool.begin().await?;
         event_links::lock_guild(&mut *tx, guild_id).await?;
         let mut row = events::create_with_actor(&mut *tx, guild_id, body, now_jst(), None).await?;
-        event_links::insert(&mut *tx, guild_id, row.id, &scheduled_event_id, now_jst()).await?;
+        event_links::insert(
+            &mut *tx,
+            guild_id,
+            row.id,
+            &scheduled_event_id,
+            target.entity_type,
+            target.channel_id.as_deref(),
+            now_jst(),
+        )
+        .await?;
         if let Some(ext) = external_id {
             api_tokens::link_external_id(&mut tx, guild_id, ext, row.id).await?;
         }
@@ -458,6 +491,8 @@ async fn execute_create(
         crate::webhook_outbox::enqueue(&mut tx, guild_id, row.id, "event.created", &actor_id)
             .await?;
         row.discord_scheduled_event_id = Some(scheduled_event_id.clone());
+        row.discord_scheduled_event_entity_type = Some(target.entity_type.as_str().to_owned());
+        row.discord_scheduled_event_channel_id = target.channel_id.clone();
         let response = HookEvent {
             event: Event::from(row),
             external_id: external_id.map(str::to_owned),
@@ -580,9 +615,21 @@ async fn execute_update(
             .discord_scheduled_event
             .unwrap_or(old.discord_scheduled_event_id.is_some());
         events::validate_discord_flag(&body, discord_scheduled_event, now_jst())?;
-        if discord_scheduled_event && old.discord_scheduled_event_id.is_none() {
-            ensure_issuer_can_create_events(state, token).await?;
-        }
+        let effective_channel_id = if discord_scheduled_event {
+            body.resolved_discord_channel_id(old.discord_scheduled_event_channel_id.as_deref())
+        } else {
+            None
+        };
+        let desired_target = authorize_discord_update(
+            &state.discord,
+            guild_id,
+            old.discord_scheduled_event_id.is_some(),
+            old.discord_scheduled_event_channel_id.as_deref(),
+            discord_scheduled_event,
+            effective_channel_id,
+            &token.created_by,
+        )
+        .await?;
 
         if old.discord_scheduled_event_id.is_none() && !discord_scheduled_event {
             let mut tx = state.pool.begin().await?;
@@ -650,9 +697,9 @@ async fn execute_update(
         }
 
         let (desired, created_now): (Option<String>, Option<String>) =
-            match (&old.discord_scheduled_event_id, discord_scheduled_event) {
-                (None, true) => {
-                    let mut payload = payload_for(&state.site_base_url, guild_id, &body);
+            match (&old.discord_scheduled_event_id, &desired_target) {
+                (None, Some(target)) => {
+                    let mut payload = payload_for(&state.site_base_url, guild_id, &body, target);
                     if let Some(storage) = storage {
                         payload = payload
                             .with_image(cover_image(state, storage, guild_id, event_id).await);
@@ -664,8 +711,8 @@ async fn execute_update(
                         .map_err(|err| describe_create_error(guild_id, &body.name, err))?;
                     (Some(id.clone()), Some(id))
                 }
-                (Some(current), true) => {
-                    let payload = payload_for(&state.site_base_url, guild_id, &body);
+                (Some(current), Some(target)) => {
+                    let payload = payload_for(&state.site_base_url, guild_id, &body, target);
                     let modified = match state
                         .discord
                         .modify_scheduled_event(guild_id, current, &payload)
@@ -680,6 +727,7 @@ async fn execute_update(
                                 &body,
                                 &None,
                                 &Some(current.clone()),
+                                desired_target.as_ref(),
                                 &old,
                             )
                             .await;
@@ -689,7 +737,8 @@ async fn execute_update(
                     if modified {
                         (Some(current.clone()), None)
                     } else {
-                        ensure_issuer_can_create_events(state, token).await?;
+                        resolve_target_for_token(state, token, target.channel_id.as_deref(), true)
+                            .await?;
                         let mut payload = payload;
                         if let Some(storage) = storage {
                             payload = payload
@@ -703,8 +752,8 @@ async fn execute_update(
                         (Some(id.clone()), Some(id))
                     }
                 }
-                (Some(_), false) => (None, None),
-                (None, false) => unreachable!("handled above"),
+                (Some(_), None) => (None, None),
+                (None, None) => unreachable!("handled above"),
             };
 
         let tx_result: Result<Option<(HookEvent, Option<String>)>, ApiError> = async {
@@ -713,7 +762,12 @@ async fn execute_update(
             let current = events::find_by_id_for_update(&mut tx, guild_id, event_id)
                 .await?
                 .ok_or_else(|| ApiError::NotFound("event not found".into()))?;
-            if current.discord_scheduled_event_id != old.discord_scheduled_event_id {
+            if current.discord_scheduled_event_id != old.discord_scheduled_event_id
+                || current.discord_scheduled_event_entity_type
+                    != old.discord_scheduled_event_entity_type
+                || current.discord_scheduled_event_channel_id
+                    != old.discord_scheduled_event_channel_id
+            {
                 return Ok(None);
             }
             let before = event_history::snapshot(&mut tx, guild_id, event_id).await?;
@@ -722,15 +776,42 @@ async fn execute_update(
                     .await?
                     .ok_or_else(|| ApiError::NotFound("event not found".into()))?;
             let mut replaced: Option<String> = None;
-            match (&current.discord_scheduled_event_id, &desired) {
-                (None, Some(sid)) => {
-                    event_links::insert(&mut *tx, guild_id, row.id, sid, now_jst()).await?;
+            match (
+                &current.discord_scheduled_event_id,
+                &desired,
+                &desired_target,
+            ) {
+                (None, Some(sid), Some(target)) => {
+                    event_links::insert(
+                        &mut *tx,
+                        guild_id,
+                        row.id,
+                        sid,
+                        target.entity_type,
+                        target.channel_id.as_deref(),
+                        now_jst(),
+                    )
+                    .await?;
                 }
-                (Some(existing), Some(sid)) if existing != sid => {
-                    event_links::set_scheduled_event_id(&mut *tx, guild_id, row.id, sid).await?;
-                    replaced = Some(existing.clone());
+                (Some(existing), Some(sid), Some(target)) => {
+                    let target_changed = current.discord_entity_type() != Some(target.entity_type)
+                        || current.discord_scheduled_event_channel_id != target.channel_id;
+                    if existing != sid || target_changed {
+                        event_links::update(
+                            &mut *tx,
+                            guild_id,
+                            row.id,
+                            sid,
+                            target.entity_type,
+                            target.channel_id.as_deref(),
+                        )
+                        .await?;
+                    }
+                    if existing != sid {
+                        replaced = Some(existing.clone());
+                    }
                 }
-                (Some(existing), None) => {
+                (Some(existing), None, None) => {
                     event_links::delete(&mut *tx, guild_id, row.id).await?;
                     replaced = Some(existing.clone());
                 }
@@ -750,6 +831,11 @@ async fn execute_update(
             crate::webhook_outbox::enqueue(&mut tx, guild_id, row.id, "event.updated", &actor_id)
                 .await?;
             row.discord_scheduled_event_id = desired.clone();
+            row.discord_scheduled_event_entity_type = desired_target
+                .as_ref()
+                .map(|t| t.entity_type.as_str().to_owned());
+            row.discord_scheduled_event_channel_id =
+                desired_target.as_ref().and_then(|t| t.channel_id.clone());
             let external_id =
                 api_tokens::find_external_id_by_event_id(&mut tx, guild_id, row.id).await?;
             let response = HookEvent {
@@ -790,6 +876,7 @@ async fn execute_update(
                     &body,
                     &created_now,
                     &desired,
+                    desired_target.as_ref(),
                     &old,
                 )
                 .await;
@@ -802,6 +889,7 @@ async fn execute_update(
                     &body,
                     &created_now,
                     &desired,
+                    desired_target.as_ref(),
                     &old,
                 )
                 .await;
@@ -825,6 +913,21 @@ async fn execute_delete(
     let guild_id = token.guild_id.as_str();
     crate::mcp::ensure_resolved(&state.pool, guild_id, event_id).await?;
     let actor_id = webhook_actor_id(token);
+
+    // チャンネル連携済みの予定を削除する前に、トークン発行者の変更元チャンネル権限を最新情報で確認する (#325)
+    if let Some(existing) = events::find_by_id(&state.pool, guild_id, event_id).await?
+        && existing.discord_scheduled_event_id.is_some()
+        && let Some(channel_id) = existing.discord_scheduled_event_channel_id.as_deref()
+    {
+        ensure_can_modify_channel_event(
+            &state.discord,
+            guild_id,
+            channel_id,
+            &token.created_by,
+            true,
+        )
+        .await?;
+    }
 
     let mut tx = state.pool.begin().await?;
     let row = events::find_by_id_for_update(&mut tx, guild_id, event_id)

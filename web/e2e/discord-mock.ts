@@ -105,12 +105,31 @@ export async function setGuildEventPermissions(
 export async function scheduledEventImage(
   scheduledEventId: string,
 ): Promise<string | null | undefined> {
+  const state = await scheduledEventState(scheduledEventId);
+  return state ? state.image : undefined;
+}
+
+/** スケジュールイベントに届いている内容 (画像・種別・チャンネル ID・場所) */
+export async function scheduledEventState(scheduledEventId: string): Promise<
+  | {
+      image: string | null;
+      entity_type: number | null;
+      channel_id: string | null;
+      entity_metadata: { location?: string } | null;
+    }
+  | undefined
+> {
   const res = await fetch(
     `${DISCORD_MOCK_URL}/_test/scheduled-events/${scheduledEventId}`,
   );
   if (res.status === 404) return undefined;
-  if (!res.ok) throw new Error(`カバー画像の確認に失敗: ${res.status}`);
-  return ((await res.json()) as { image: string | null }).image;
+  if (!res.ok) throw new Error(`イベント状態の確認に失敗: ${res.status}`);
+  return (await res.json()) as {
+    image: string | null;
+    entity_type: number | null;
+    channel_id: string | null;
+    entity_metadata: { location?: string } | null;
+  };
 }
 
 /** 画像を含む要求 (作成・変更) を 500 で失敗させる (#403)。テストの後始末で false に戻す */
@@ -209,13 +228,27 @@ function botGuild(guild: E2EGuild) {
 
 /**
  * `GET /guilds/{id}/channels` (Bot から見えるチャンネル。スレッドは含まない)。
- * 権限のビットは Discord と同じ: 1024 = チャンネルを見る、2048 = メッセージを送信、16384 = 埋め込みリンク
+ * 権限のビットは Discord と同じ:
+ * 16 = チャンネルの管理、1024 = チャンネルを見る、2048 = メッセージを送信、
+ * 16384 = 埋め込みリンク、1048576 = 接続、4194304 = メンバーをミュート、16777216 = メンバーを移動
  */
 function guildChannels(guild: E2EGuild) {
   const everyoneAllowsPosting = {
     id: guild.id,
     type: 0,
     allow: String(2048 + 16384),
+    deny: "0",
+  };
+  const everyoneAllowsConnect = {
+    id: guild.id,
+    type: 0,
+    allow: String(1048576),
+    deny: "0",
+  };
+  const everyoneAllowsStageMod = {
+    id: guild.id,
+    type: 0,
+    allow: String(16 + 4194304 + 16777216),
     deny: "0",
   };
   return [
@@ -233,7 +266,26 @@ function guildChannels(guild: E2EGuild) {
       name: E2E_CHANNELS.voice.name,
       position: 1,
       parent_id: null,
-      permission_overwrites: [],
+      permission_overwrites: [everyoneAllowsConnect],
+    },
+    {
+      id: E2E_CHANNELS.stage.id,
+      type: 13,
+      name: E2E_CHANNELS.stage.name,
+      position: 2,
+      parent_id: null,
+      permission_overwrites: [everyoneAllowsStageMod],
+    },
+    {
+      id: E2E_CHANNELS.voiceNoPerm.id,
+      type: 2,
+      name: E2E_CHANNELS.voiceNoPerm.name,
+      position: 3,
+      parent_id: null,
+      permission_overwrites: [
+        { id: guild.id, type: 0, allow: "0", deny: String(1048576) },
+        { id: E2E_BOT_ROLE_ID, type: 0, allow: "0", deny: String(1048576) },
+      ],
     },
     {
       id: E2E_CHANNELS.category.id,
@@ -268,6 +320,15 @@ function guildChannels(guild: E2EGuild) {
 const scheduledEvents = new Map<string, string>();
 /** スケジュールイベントのカバー画像 (#403)。キーの無い PATCH では変えない (Discord と同じ) */
 const scheduledImages = new Map<string, string | null>();
+/** スケジュールイベントの開催場所ペイロード (#325) */
+const scheduledLocations = new Map<
+  string,
+  {
+    entity_type: number | null;
+    channel_id: string | null;
+    entity_metadata: { location?: string } | null;
+  }
+>();
 let failImages = false;
 let nextScheduledEventId = 1;
 
@@ -352,7 +413,13 @@ export function startDiscordMock(port: number): Promise<Server> {
     if (imageMatch && req.method === "GET") {
       if (!scheduledEvents.has(imageMatch[1]))
         return notFound("Unknown Guild Scheduled Event", 180000);
-      return json(200, { image: scheduledImages.get(imageMatch[1]) ?? null });
+      const loc = scheduledLocations.get(imageMatch[1]);
+      return json(200, {
+        image: scheduledImages.get(imageMatch[1]) ?? null,
+        entity_type: loc?.entity_type ?? null,
+        channel_id: loc?.channel_id ?? null,
+        entity_metadata: loc?.entity_metadata ?? null,
+      });
     }
 
     // スケジュールイベント (#94)。Bot トークン + 「イベントの作成」権限が必要
@@ -373,7 +440,12 @@ export function startDiscordMock(port: number): Promise<Server> {
       const chunks: Buffer[] = [];
       req.on("data", (chunk: Buffer) => chunks.push(chunk));
       req.on("end", () => {
-        let body: { image?: string | null } = {};
+        let body: {
+          image?: string | null;
+          entity_type?: number;
+          channel_id?: string | null;
+          entity_metadata?: { location?: string } | null;
+        } = {};
         try {
           body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
         } catch {
@@ -386,6 +458,11 @@ export function startDiscordMock(port: number): Promise<Server> {
           const id = `900000000000000${String(nextScheduledEventId++).padStart(3, "0")}`;
           scheduledEvents.set(id, guildId);
           scheduledImages.set(id, body.image ?? null);
+          scheduledLocations.set(id, {
+            entity_type: body.entity_type ?? null,
+            channel_id: body.channel_id ?? null,
+            entity_metadata: body.entity_metadata ?? null,
+          });
           return json(200, { id, guild_id: guildId });
         }
         if (
@@ -398,11 +475,19 @@ export function startDiscordMock(port: number): Promise<Server> {
           if (req.method === "DELETE") {
             scheduledEvents.delete(scheduledEventId);
             scheduledImages.delete(scheduledEventId);
+            scheduledLocations.delete(scheduledEventId);
             res.writeHead(204);
             return res.end();
           }
           if ("image" in body)
             scheduledImages.set(scheduledEventId, body.image ?? null);
+          if ("entity_type" in body) {
+            scheduledLocations.set(scheduledEventId, {
+              entity_type: body.entity_type ?? null,
+              channel_id: body.channel_id ?? null,
+              entity_metadata: body.entity_metadata ?? null,
+            });
+          }
           return json(200, { id: scheduledEventId, guild_id: guildId });
         }
         return json(405, { message: "Method Not Allowed", code: 0 });

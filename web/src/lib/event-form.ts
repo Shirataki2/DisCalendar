@@ -247,8 +247,23 @@ export const eventFormSchema = z
       .refine(isValidLocation, "URL は http または https で入力してください"),
     /** Discord のスケジュールイベントとしても作成・同期する (#94) */
     discordEvent: z.boolean(),
+    /** Discord イベントの開催場所種別 (#325) */
+    discordEventLocationType: z.enum(["external", "voice", "stage"]),
+    /** ボイス / ステージ選択時のチャンネル ID (未選択なら "") */
+    discordEventChannelId: z.string(),
   })
   .superRefine((values, ctx) => {
+    if (
+      values.discordEvent &&
+      values.discordEventLocationType !== "external" &&
+      !values.discordEventChannelId
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["discordEventChannelId"],
+        message: "開催場所のチャンネルを選択してください",
+      });
+    }
     if (!values.isAllDay) {
       let valid = true;
       if (!TIME_PATTERN.test(values.startTime)) {
@@ -326,7 +341,12 @@ export function withCheckedDiscordEvent(
   if (startAt === null || Date.parse(`${startAt}+09:00`) > now.getTime()) {
     return values;
   }
-  return { ...values, discordEvent: false };
+  return {
+    ...values,
+    discordEvent: false,
+    discordEventLocationType: "external",
+    discordEventChannelId: "",
+  };
 }
 
 /**
@@ -369,6 +389,12 @@ export function eventFormToApiInput(values: EventFormValues): ApiEventInput {
     start_at: start,
     end_at: end,
     discord_scheduled_event: values.discordEvent,
+    discord_scheduled_event_channel_id:
+      values.discordEvent &&
+      values.discordEventLocationType !== "external" &&
+      values.discordEventChannelId
+        ? values.discordEventChannelId
+        : null,
   };
 }
 
@@ -398,6 +424,19 @@ export function eventToFormValues(event: ApiEvent): EventFormValues {
       ({ num, unit }) => ({ num, unit }),
     ),
     discordEvent: event.discord_scheduled_event_id !== null,
+    discordEventLocationType:
+      event.discord_scheduled_event_id !== null &&
+      (event.discord_scheduled_event_entity_type === "voice" ||
+        event.discord_scheduled_event_entity_type === "stage")
+        ? event.discord_scheduled_event_entity_type
+        : event.discord_scheduled_event_id !== null &&
+            event.discord_scheduled_event_channel_id
+          ? "voice"
+          : "external",
+    discordEventChannelId:
+      event.discord_scheduled_event_id !== null
+        ? (event.discord_scheduled_event_channel_id ?? "")
+        : "",
   };
 }
 
@@ -426,6 +465,8 @@ export function newEventFormValues(
     ).map(({ num, unit }) => ({ num, unit })),
     isAllDay: allDay,
     discordEvent: false,
+    discordEventLocationType: "external" as const,
+    discordEventChannelId: "",
   };
   if (allDay) {
     const first = startOfDay(start);

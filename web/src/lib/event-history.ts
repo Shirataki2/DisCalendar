@@ -1,4 +1,8 @@
-import type { EventHistoryEntry, EventSnapshot } from "@/lib/api/types";
+import type {
+  DiscordEventEntityType,
+  EventHistoryEntry,
+  EventSnapshot,
+} from "@/lib/api/types";
 import { normalizeRecurrenceRule } from "@/lib/recurrence";
 
 /**
@@ -22,7 +26,14 @@ export type EventHistoryChange =
       after: EventSnapshot["notifications"];
     }
   | { field: "mentions" }
-  | { field: "discord"; after: boolean };
+  | { field: "discord"; after: boolean }
+  | {
+      field: "discord_location";
+      beforeType: DiscordEventEntityType;
+      beforeChannelId: string | null;
+      afterType: DiscordEventEntityType;
+      afterChannelId: string | null;
+    };
 
 /** 古い行や手で書き換えた行で項目が欠けていても比べられるよう、比較用に値を揃える */
 /** 旧形式から変換した条件と保存済みの条件を、キーの並びに関係なく比べるため */
@@ -89,6 +100,22 @@ export function diffEventSnapshots(
   }
   if (Boolean(before.discord_linked) !== Boolean(after.discord_linked)) {
     changes.push({ field: "discord", after: Boolean(after.discord_linked) });
+  } else if (before.discord_linked && after.discord_linked) {
+    const beforeType: DiscordEventEntityType =
+      before.discord_entity_type ?? "external";
+    const afterType: DiscordEventEntityType =
+      after.discord_entity_type ?? "external";
+    const beforeChannelId = before.discord_channel_id ?? null;
+    const afterChannelId = after.discord_channel_id ?? null;
+    if (beforeType !== afterType || beforeChannelId !== afterChannelId) {
+      changes.push({
+        field: "discord_location",
+        beforeType,
+        beforeChannelId,
+        afterType,
+        afterChannelId,
+      });
+    }
   }
   return changes;
 }

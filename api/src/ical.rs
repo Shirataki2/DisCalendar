@@ -7,6 +7,8 @@
 //! そのまま出し、固定オフセットの `VTIMEZONE` を同梱する (TZID を参照するときは VTIMEZONE が必須。Outlook などは無いと読めない)。
 //! 終日予定は `VALUE=DATE` で、`DTEND` は排他的なので終了日の翌日にする (DB の `end_at` は終了日の 0:00)
 
+use std::collections::HashSet;
+
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 
 use crate::models::{events::EventRow, guilds::Guild};
@@ -28,6 +30,7 @@ pub fn render_feed(
     events: &[EventRow],
     site_base_url: &str,
     generated_at: DateTime<Utc>,
+    public_channel_ids: &HashSet<String>,
 ) -> String {
     let mut out = String::new();
     push_line(&mut out, "BEGIN:VCALENDAR");
@@ -47,7 +50,13 @@ pub fn render_feed(
     let dashboard_url = format!("{site_base_url}/dashboard/{}", guild.guild_id);
     let dtstamp = generated_at.format("%Y%m%dT%H%M%SZ").to_string();
     for event in events {
-        push_vevent(&mut out, event, &dashboard_url, &dtstamp);
+        push_vevent(
+            &mut out,
+            event,
+            &dashboard_url,
+            &dtstamp,
+            public_channel_ids,
+        );
     }
     push_line(&mut out, "END:VCALENDAR");
     out
@@ -66,7 +75,13 @@ fn push_vtimezone(out: &mut String) {
     push_line(out, "END:VTIMEZONE");
 }
 
-fn push_vevent(out: &mut String, event: &EventRow, dashboard_url: &str, dtstamp: &str) {
+fn push_vevent(
+    out: &mut String,
+    event: &EventRow,
+    dashboard_url: &str,
+    dtstamp: &str,
+    public_channel_ids: &HashSet<String>,
+) {
     push_line(out, "BEGIN:VEVENT");
     push_line(out, &format!("UID:event-{}@{UID_DOMAIN}", event.id));
     // DTSTAMP (UTC 必須) にはフィードを作った時刻を入れる。予定には更新日時が無く (events は bot とも
@@ -80,6 +95,17 @@ fn push_vevent(out: &mut String, event: &EventRow, dashboard_url: &str, dtstamp:
     }
     if let Some(location) = event.location.as_deref().filter(|value| !value.is_empty()) {
         push_line(out, &format!("LOCATION:{}", escape_text(location)));
+    } else if let Some(channel_id) = event.discord_scheduled_event_channel_id.as_deref()
+        && public_channel_ids.contains(channel_id)
+    {
+        // 閲覧者を特定できない配信なので、@everyone が閲覧できる公開チャンネルだけ URL を出す (#325)
+        push_line(
+            out,
+            &format!(
+                "LOCATION:https://discord.com/channels/{}/{channel_id}",
+                event.guild_id
+            ),
+        );
     }
     let event_url = event
         .location
@@ -199,13 +225,28 @@ mod tests {
             updated_by: None,
             updated_at: None,
             discord_scheduled_event_id: None,
+            discord_scheduled_event_entity_type: None,
+            discord_scheduled_event_channel_id: None,
         }
     }
 
     /// 生成時刻を固定して描画する
     fn render(events: &[EventRow]) -> String {
+        render_with_public_channels(events, &HashSet::new())
+    }
+
+    fn render_with_public_channels(
+        events: &[EventRow],
+        public_channel_ids: &HashSet<String>,
+    ) -> String {
         let generated_at = "2026-09-03T15:00:00Z".parse::<DateTime<Utc>>().unwrap();
-        render_feed(&guild(), events, "https://discalendar.app", generated_at)
+        render_feed(
+            &guild(),
+            events,
+            "https://discalendar.app",
+            generated_at,
+            public_channel_ids,
+        )
     }
 
     /// 折り返しを戻して 1 行ずつにする (検証用)
@@ -336,5 +377,37 @@ mod tests {
         assert_eq!(escape_text("a\r\nb\rc\nd"), "a\\nb\\nc\\nd");
         assert_eq!(escape_text("tab\tok\u{7}bell"), "tab\tokbell");
         assert_eq!(escape_text("plain"), "plain");
+    }
+
+    #[test]
+    fn falls_back_to_discord_channel_url_only_for_public_channels() {
+        let mut e = event(false, "2026-08-22T10:00:00", "2026-08-22T11:30:00");
+        e.location = None;
+        e.discord_scheduled_event_id = Some("999".into());
+        e.discord_scheduled_event_entity_type = Some("voice".into());
+        e.discord_scheduled_event_channel_id = Some("400000000000000004".into());
+
+        // 非公開チャンネル (public_channel_ids に含まれない) は ID を出さない
+        let private_lines = unfold(&render(std::slice::from_ref(&e)));
+        assert!(
+            !private_lines
+                .iter()
+                .any(|line| line.starts_with("LOCATION:")),
+            "private channel ID must not appear in iCal feed: {private_lines:?}"
+        );
+
+        // 公開チャンネル (@everyone が閲覧可能) のみ URL を出す
+        let public = HashSet::from(["400000000000000004".to_owned()]);
+        let lines = unfold(&render_with_public_channels(&[e], &public));
+        assert!(lines.contains(
+            &"LOCATION:https://discord.com/channels/782502586817314816/400000000000000004".into()
+        ));
+
+        // 明示的な location がある場合はそちらを優先する
+        let mut with_loc = event(false, "2026-08-22T10:00:00", "2026-08-22T11:30:00");
+        with_loc.location = Some("会議室B".into());
+        with_loc.discord_scheduled_event_channel_id = Some("400000000000000004".into());
+        let lines = unfold(&render_with_public_channels(&[with_loc], &public));
+        assert!(lines.contains(&"LOCATION:会議室B".into()));
     }
 }

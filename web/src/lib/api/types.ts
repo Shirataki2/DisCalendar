@@ -50,6 +50,9 @@ export interface RecurrenceInfo {
   version: number;
 }
 
+/** Discord スケジュールイベントの開催場所種別 (#325) */
+export type DiscordEventEntityType = "external" | "voice" | "stage";
+
 export interface ApiEvent {
   recurrence?: RecurrenceInfo | null;
   id: number;
@@ -70,6 +73,10 @@ export interface ApiEvent {
   updated_at: string | null;
   /** 連携している Discord スケジュールイベントの ID。未連携なら null */
   discord_scheduled_event_id: string | null;
+  /** 連携している Discord スケジュールイベントの開催場所種別 (#325)。未連携なら null */
+  discord_scheduled_event_entity_type?: DiscordEventEntityType | null;
+  /** 連携している Discord スケジュールイベントの開催チャンネル ID (#325)。外部または未連携なら null */
+  discord_scheduled_event_channel_id?: string | null;
 }
 
 /**
@@ -87,6 +94,10 @@ export interface EventSnapshot {
   notification_mentions: NotificationMention[];
   /** Discord のスケジュールイベントと連携しているか (#94) */
   discord_linked: boolean;
+  /** Discord スケジュールイベントの開催場所種別 (#325) */
+  discord_entity_type?: DiscordEventEntityType | null;
+  /** Discord スケジュールイベントの開催チャンネル ID (#325) */
+  discord_channel_id?: string | null;
   /** 所属する繰り返しの条件 (単発なら null)。回数で終わる条件は回数を含まない */
   recurrence: unknown;
   /**
@@ -156,6 +167,11 @@ export interface ApiEventInput {
    * api 側は省略も受け付ける (更新では現在の連携状態を保持) が、web は常に明示して送る
    */
   discord_scheduled_event: boolean;
+  /**
+   * Discord スケジュールイベントの開催チャンネル ID (#325)。
+   * 外部イベント (場所を入力) または未連携時は null
+   */
+  discord_scheduled_event_channel_id?: string | null;
 }
 
 /** ICS から正規化された、一括取り込み専用の予定入力 */
@@ -277,6 +293,33 @@ export interface GuildChannel {
   can_post: boolean;
   /** can_post が false のときに足りない権限 */
   missing_permissions: NotificationPermission[];
+}
+
+export type EventChannelKind = "voice" | "stage";
+
+export type EventChannelPermission =
+  | "view_channel"
+  | "connect"
+  | "create_events"
+  | "manage_channels"
+  | "mute_members"
+  | "move_members";
+
+/**
+ * Discord イベントの開催場所に選べるチャンネル (`GET /guilds/{guild_id}/event-channels`、#325)。
+ * ボイス / ステージチャンネルのうち呼び出し元に見えるものだけで、Discord の表示順に並ぶ
+ */
+export interface EventChannel {
+  id: string;
+  name: string;
+  kind: EventChannelKind;
+  category: string | null;
+  /** Bot と操作者の両方がこのチャンネルでイベントを作成できるか */
+  can_create_event: boolean;
+  /** Bot に足りない権限 */
+  bot_missing_permissions: EventChannelPermission[];
+  /** 操作者本人に足りない権限 */
+  user_missing_permissions: EventChannelPermission[];
 }
 
 /**

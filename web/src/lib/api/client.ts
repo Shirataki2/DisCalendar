@@ -1,3 +1,4 @@
+import { describePermissionCodes } from "@/lib/channel-permissions";
 import { type Language, type MessageValues, translate } from "@/lib/i18n";
 import type { ApiErrorBody, ApiErrorKind } from "./types";
 
@@ -133,15 +134,63 @@ export function describeApiError(
   switch (error.kind) {
     case "unauthorized":
       return t("ログインの有効期限が切れました。再度ログインしてください");
-    case "forbidden":
+    case "forbidden": {
+      if (
+        error.message ===
+        "missing Discord channel permissions to modify this linked Discord event"
+      ) {
+        return t(
+          "連携先の Discord チャンネルでイベントを変更・削除する権限がないため保存できませんでした",
+        );
+      }
+      const channelPermPrefix = "missing Discord channel permissions: ";
+      if (error.message.startsWith(channelPermPrefix)) {
+        const permissions = describePermissionCodes(
+          error.message.slice(channelPermPrefix.length),
+          language,
+        );
+        return t(
+          "選択したチャンネルであなたに{permissions}の権限がないため保存できませんでした。チャンネルの権限設定を確認するか、別のチャンネル・場所を選んでください",
+          { permissions },
+        );
+      }
       return t("この操作を行う権限がありません");
-    case "bot_permission":
+    }
+    case "bot_permission": {
+      const channelPermPrefix =
+        "the bot lacks required permissions in the selected channel: ";
+      if (error.message.startsWith(channelPermPrefix)) {
+        const permissions = describePermissionCodes(
+          error.message.slice(channelPermPrefix.length),
+          language,
+        );
+        return t(
+          "選択したチャンネルで Bot に{permissions}の権限がないため Discord に反映できませんでした。チャンネルの権限設定で Bot に権限を与えるか、別のチャンネル・場所を選んでください",
+          { permissions },
+        );
+      }
       return t(
         "Bot に「イベントの作成」権限がないため Discord に反映できませんでした。Bot を招待し直すと利用できます (使い方の「サーバーに導入する」)",
       );
+    }
     case "not_found":
       return t("対象が見つかりません (他のユーザーが削除した可能性があります)");
     case "bad_request":
+      if (
+        error.message.startsWith("the selected Discord channel was not found")
+      ) {
+        return t(
+          "選択した Discord チャンネルが見つかりません (削除されたか、権限が変わった可能性があります)。別のチャンネルを選ぶか「場所を入力」に切り替えてください",
+        );
+      }
+      if (
+        error.message ===
+        "Discord does not allow editing an active or finished scheduled event"
+      ) {
+        return t(
+          "開始済みまたは終了済みの Discord イベントは変更できません。日時や場所を変える場合は連携を解除してください",
+        );
+      }
       return t("入力内容が正しくありません ({detail})", {
         detail: detail(),
       });

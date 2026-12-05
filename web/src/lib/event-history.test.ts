@@ -84,6 +84,30 @@ describe("diffEventSnapshots", () => {
       { field: "mentions" },
     ]);
   });
+
+  test("Discord イベントの開催場所変更を拾う (#325)", () => {
+    const before: EventSnapshot = {
+      ...base,
+      discord_linked: true,
+      discord_entity_type: "voice",
+      discord_channel_id: "400000000000000004",
+    };
+    const after: EventSnapshot = {
+      ...base,
+      discord_linked: true,
+      discord_entity_type: "external",
+      discord_channel_id: null,
+    };
+    expect(diffEventSnapshots(before, after)).toEqual([
+      {
+        field: "discord_location",
+        beforeType: "voice",
+        beforeChannelId: "400000000000000004",
+        afterType: "external",
+        afterChannelId: null,
+      },
+    ]);
+  });
 });
 
 describe("diffEventSnapshots (繰り返し)", () => {

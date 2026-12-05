@@ -332,6 +332,8 @@ async fn create_records_history_from_the_bot(pool: PgPool) {
                 "notifications": [],
                 "notification_mentions": [],
                 "discord_linked": false,
+                "discord_entity_type": null,
+                "discord_channel_id": null,
                 "recurrence": null,
                 "description_changed": false,
             })),

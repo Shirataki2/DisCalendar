@@ -15,13 +15,18 @@ pub struct Permissions(u64);
 
 impl Permissions {
     pub const ADMINISTRATOR: u64 = 1 << 3;
+    pub const MANAGE_CHANNELS: u64 = 1 << 4;
     pub const MANAGE_GUILD: u64 = 1 << 5;
     pub const VIEW_CHANNEL: u64 = 1 << 10;
     pub const SEND_MESSAGES: u64 = 1 << 11;
     pub const MANAGE_MESSAGES: u64 = 1 << 13;
-    pub const MENTION_EVERYONE: u64 = 1 << 17;
     pub const EMBED_LINKS: u64 = 1 << 14;
+    pub const MENTION_EVERYONE: u64 = 1 << 17;
+    pub const CONNECT: u64 = 1 << 20;
+    pub const MUTE_MEMBERS: u64 = 1 << 22;
+    pub const MOVE_MEMBERS: u64 = 1 << 24;
     pub const MANAGE_ROLES: u64 = 1 << 28;
+    pub const MANAGE_EVENTS: u64 = 1 << 33;
     pub const CREATE_EVENTS: u64 = 1 << 44;
 
     pub const fn from_bits(bits: u64) -> Self {
@@ -58,6 +63,11 @@ impl Permissions {
     /// 他人が作ったイベントの操作用で、この用途には要らない)
     pub const fn create_events(self) -> bool {
         self.has(Self::CREATE_EVENTS)
+    }
+
+    /// 他人が作ったイベントを含む Discord スケジュールイベントの変更・削除権限 (`1 << 33`)
+    pub const fn manage_events(self) -> bool {
+        self.has(Self::MANAGE_EVENTS)
     }
 
     /// 旧実装と同じ「サーバー管理」判定: 管理者 / サーバー管理 / メッセージの管理 / ロールの管理 のいずれか。

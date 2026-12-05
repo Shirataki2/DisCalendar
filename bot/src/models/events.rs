@@ -31,11 +31,46 @@ pub struct Event {
     pub created_by: Option<String>,
     pub updated_by: Option<String>,
     pub updated_at: Option<NaiveDateTime>,
+    /// Discord スケジュールイベント連携の開催場所種別 (`external` / `voice` / `stage`、#325)
+    pub discord_entity_type: Option<String>,
+    /// Discord スケジュールイベント連携の開催チャンネル ID (#325)
+    pub discord_channel_id: Option<String>,
 }
 
 impl Event {
     pub fn notifications(&self) -> Vec<Notification> {
         Notification::decode_all(&self.notifications)
+    }
+
+    /// Discord の通知・詳細 Embed 用の場所表示 (#325)。
+    /// チャンネル指定があるときは `<#channel_id>` のリンクにする
+    pub fn location_field(&self) -> Option<String> {
+        let channel = self
+            .discord_channel_id
+            .as_deref()
+            .map(|id| format!("<#{id}>"));
+        let location = self.location.as_deref().filter(|s| !s.is_empty());
+        match (channel, location) {
+            (Some(ch), Some(loc)) => Some(format!("{ch}\n{loc}")),
+            (Some(ch), None) => Some(ch),
+            (None, Some(loc)) => Some(loc.to_owned()),
+            (None, None) => None,
+        }
+    }
+
+    /// `/list` やまとめ投稿の 1 行表示用の場所 (#325)
+    pub fn location_inline(&self) -> Option<String> {
+        let channel = self
+            .discord_channel_id
+            .as_deref()
+            .map(|id| format!("<#{id}>"));
+        let location = self.location.as_deref().filter(|s| !s.is_empty());
+        match (channel, location) {
+            (Some(ch), Some(loc)) => Some(format!("{ch} / {loc}")),
+            (Some(ch), None) => Some(ch),
+            (None, Some(loc)) => Some(loc.to_owned()),
+            (None, None) => None,
+        }
     }
 }
 
@@ -65,7 +100,8 @@ pub async fn create(pool: &PgPool, event: &NewEvent<'_>) -> sqlx::Result<Event> 
         r#"
         INSERT INTO events (guild_id, name, description, location, notifications, color, is_all_day, start_at, end_at, created_at, created_by)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-        RETURNING id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at
+        RETURNING id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at,
+                  NULL::text AS "discord_entity_type?", NULL::text AS "discord_channel_id?"
         "#,
         event.guild_id,
         event.name,
@@ -108,8 +144,11 @@ pub async fn list_all(pool: &PgPool, guild_id: &str) -> sqlx::Result<Vec<Event>>
     sqlx::query_as!(
         Event,
         r#"
-        SELECT id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at
-        FROM events WHERE guild_id = $1 AND deleted_at IS NULL AND (series_id IS NULL OR (start_at < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Tokyo') + INTERVAL '730 days' AND end_at >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Tokyo') - INTERVAL '366 days')) ORDER BY start_at, id
+        SELECT e.id, e.guild_id, e.name, e.description, e.location, e.notifications, e.notification_mentions, e.color, e.is_all_day, e.start_at, e.end_at, e.created_at, e.created_by, e.updated_by, e.updated_at,
+               l.entity_type AS "discord_entity_type?", l.channel_id AS "discord_channel_id?"
+        FROM events e
+        LEFT JOIN event_discord_links l ON l.event_id = e.id
+        WHERE e.guild_id = $1 AND e.deleted_at IS NULL AND (e.series_id IS NULL OR (e.start_at < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Tokyo') + INTERVAL '730 days' AND e.end_at >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Tokyo') - INTERVAL '366 days')) ORDER BY e.start_at, e.id
         "#,
         guild_id
     )
@@ -126,8 +165,11 @@ pub async fn list_past(
     sqlx::query_as!(
         Event,
         r#"
-        SELECT id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at
-        FROM events WHERE guild_id = $1 AND deleted_at IS NULL AND start_at <= $2 AND (series_id IS NULL OR end_at >= $2::timestamp - INTERVAL '366 days') ORDER BY start_at, id
+        SELECT e.id, e.guild_id, e.name, e.description, e.location, e.notifications, e.notification_mentions, e.color, e.is_all_day, e.start_at, e.end_at, e.created_at, e.created_by, e.updated_by, e.updated_at,
+               l.entity_type AS "discord_entity_type?", l.channel_id AS "discord_channel_id?"
+        FROM events e
+        LEFT JOIN event_discord_links l ON l.event_id = e.id
+        WHERE e.guild_id = $1 AND e.deleted_at IS NULL AND e.start_at <= $2 AND (e.series_id IS NULL OR e.end_at >= $2::timestamp - INTERVAL '366 days') ORDER BY e.start_at, e.id
         "#,
         guild_id,
         now
@@ -145,8 +187,11 @@ pub async fn list_future(
     sqlx::query_as!(
         Event,
         r#"
-        SELECT id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at
-        FROM events WHERE guild_id = $1 AND deleted_at IS NULL AND start_at >= $2 AND (series_id IS NULL OR start_at < $2::timestamp + INTERVAL '730 days') ORDER BY start_at, id
+        SELECT e.id, e.guild_id, e.name, e.description, e.location, e.notifications, e.notification_mentions, e.color, e.is_all_day, e.start_at, e.end_at, e.created_at, e.created_by, e.updated_by, e.updated_at,
+               l.entity_type AS "discord_entity_type?", l.channel_id AS "discord_channel_id?"
+        FROM events e
+        LEFT JOIN event_discord_links l ON l.event_id = e.id
+        WHERE e.guild_id = $1 AND e.deleted_at IS NULL AND e.start_at >= $2 AND (e.series_id IS NULL OR e.start_at < $2::timestamp + INTERVAL '730 days') ORDER BY e.start_at, e.id
         "#,
         guild_id,
         now
@@ -161,8 +206,11 @@ pub async fn list_all_future(pool: &PgPool, now: NaiveDateTime) -> sqlx::Result<
     sqlx::query_as!(
         Event,
         r#"
-        SELECT id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at
-        FROM events WHERE deleted_at IS NULL AND start_at >= $1 ORDER BY start_at, id
+        SELECT e.id, e.guild_id, e.name, e.description, e.location, e.notifications, e.notification_mentions, e.color, e.is_all_day, e.start_at, e.end_at, e.created_at, e.created_by, e.updated_by, e.updated_at,
+               l.entity_type AS "discord_entity_type?", l.channel_id AS "discord_channel_id?"
+        FROM events e
+        LEFT JOIN event_discord_links l ON l.event_id = e.id
+        WHERE e.deleted_at IS NULL AND e.start_at >= $1 ORDER BY e.start_at, e.id
         "#,
         now
     )
@@ -178,10 +226,13 @@ pub async fn list_period(
     end: NaiveDateTime,
 ) -> sqlx::Result<Vec<Event>> {
     sqlx::query_as!(Event, r#"
-        SELECT id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at
-        FROM events WHERE guild_id = $1 AND deleted_at IS NULL AND start_at < $3
-          AND (end_at > $2 OR (end_at = $2 AND (is_all_day OR start_at = end_at)))
-        ORDER BY start_at, id
+        SELECT e.id, e.guild_id, e.name, e.description, e.location, e.notifications, e.notification_mentions, e.color, e.is_all_day, e.start_at, e.end_at, e.created_at, e.created_by, e.updated_by, e.updated_at,
+               l.entity_type AS "discord_entity_type?", l.channel_id AS "discord_channel_id?"
+        FROM events e
+        LEFT JOIN event_discord_links l ON l.event_id = e.id
+        WHERE e.guild_id = $1 AND e.deleted_at IS NULL AND e.start_at < $3
+          AND (e.end_at > $2 OR (e.end_at = $2 AND (e.is_all_day OR e.start_at = e.end_at)))
+        ORDER BY e.start_at, e.id
     "#, guild_id, start, end).fetch_all(pool).await
 }
 
@@ -192,11 +243,14 @@ pub async fn list_next(
     now: NaiveDateTime,
 ) -> sqlx::Result<Vec<Event>> {
     sqlx::query_as!(Event, r#"
-        SELECT id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at
-        FROM events WHERE guild_id = $1 AND deleted_at IS NULL
-          AND (series_id IS NULL OR start_at < $2::timestamp + INTERVAL '730 days')
-          AND start_at = (SELECT MIN(start_at) FROM events WHERE guild_id = $1 AND deleted_at IS NULL AND start_at >= $2 AND (series_id IS NULL OR start_at < $2::timestamp + INTERVAL '730 days'))
-        ORDER BY start_at, id
+        SELECT e.id, e.guild_id, e.name, e.description, e.location, e.notifications, e.notification_mentions, e.color, e.is_all_day, e.start_at, e.end_at, e.created_at, e.created_by, e.updated_by, e.updated_at,
+               l.entity_type AS "discord_entity_type?", l.channel_id AS "discord_channel_id?"
+        FROM events e
+        LEFT JOIN event_discord_links l ON l.event_id = e.id
+        WHERE e.guild_id = $1 AND e.deleted_at IS NULL
+          AND (e.series_id IS NULL OR e.start_at < $2::timestamp + INTERVAL '730 days')
+          AND e.start_at = (SELECT MIN(start_at) FROM events WHERE guild_id = $1 AND deleted_at IS NULL AND start_at >= $2 AND (series_id IS NULL OR start_at < $2::timestamp + INTERVAL '730 days'))
+        ORDER BY e.start_at, e.id
     "#, guild_id, now).fetch_all(pool).await
 }
 
@@ -257,11 +311,14 @@ pub async fn search(
             sqlx::query_as!(
                 Event,
                 r#"
-                SELECT id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at
-                FROM events WHERE guild_id = $1 AND deleted_at IS NULL
-                  AND (name ILIKE $2 ESCAPE '\' OR description ILIKE $2 ESCAPE '\')
-                  AND start_at <= $3 AND (series_id IS NULL OR end_at >= $3::timestamp - INTERVAL '366 days')
-                ORDER BY start_at DESC, id DESC LIMIT $4
+                SELECT e.id, e.guild_id, e.name, e.description, e.location, e.notifications, e.notification_mentions, e.color, e.is_all_day, e.start_at, e.end_at, e.created_at, e.created_by, e.updated_by, e.updated_at,
+                       l.entity_type AS "discord_entity_type?", l.channel_id AS "discord_channel_id?"
+                FROM events e
+                LEFT JOIN event_discord_links l ON l.event_id = e.id
+                WHERE e.guild_id = $1 AND e.deleted_at IS NULL
+                  AND (e.name ILIKE $2 ESCAPE '\' OR e.description ILIKE $2 ESCAPE '\')
+                  AND e.start_at <= $3 AND (e.series_id IS NULL OR e.end_at >= $3::timestamp - INTERVAL '366 days')
+                ORDER BY e.start_at DESC, e.id DESC LIMIT $4
                 "#,
                 guild_id,
                 pattern,
@@ -275,11 +332,14 @@ pub async fn search(
             sqlx::query_as!(
                 Event,
                 r#"
-                SELECT id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at
-                FROM events WHERE guild_id = $1 AND deleted_at IS NULL
-                  AND (name ILIKE $2 ESCAPE '\' OR description ILIKE $2 ESCAPE '\')
-                  AND start_at >= $3 AND (series_id IS NULL OR start_at < $3::timestamp + INTERVAL '730 days')
-                ORDER BY start_at, id LIMIT $4
+                SELECT e.id, e.guild_id, e.name, e.description, e.location, e.notifications, e.notification_mentions, e.color, e.is_all_day, e.start_at, e.end_at, e.created_at, e.created_by, e.updated_by, e.updated_at,
+                       l.entity_type AS "discord_entity_type?", l.channel_id AS "discord_channel_id?"
+                FROM events e
+                LEFT JOIN event_discord_links l ON l.event_id = e.id
+                WHERE e.guild_id = $1 AND e.deleted_at IS NULL
+                  AND (e.name ILIKE $2 ESCAPE '\' OR e.description ILIKE $2 ESCAPE '\')
+                  AND e.start_at >= $3 AND (e.series_id IS NULL OR e.start_at < $3::timestamp + INTERVAL '730 days')
+                ORDER BY e.start_at, e.id LIMIT $4
                 "#,
                 guild_id,
                 pattern,
@@ -293,11 +353,14 @@ pub async fn search(
             sqlx::query_as!(
                 Event,
                 r#"
-                SELECT id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at
-                FROM events WHERE guild_id = $1 AND deleted_at IS NULL
-                  AND (name ILIKE $2 ESCAPE '\' OR description ILIKE $2 ESCAPE '\')
-                  AND (series_id IS NULL OR (start_at < $3::timestamp + INTERVAL '730 days' AND end_at >= $3::timestamp - INTERVAL '366 days'))
-                ORDER BY start_at, id LIMIT $4
+                SELECT e.id, e.guild_id, e.name, e.description, e.location, e.notifications, e.notification_mentions, e.color, e.is_all_day, e.start_at, e.end_at, e.created_at, e.created_by, e.updated_by, e.updated_at,
+                       l.entity_type AS "discord_entity_type?", l.channel_id AS "discord_channel_id?"
+                FROM events e
+                LEFT JOIN event_discord_links l ON l.event_id = e.id
+                WHERE e.guild_id = $1 AND e.deleted_at IS NULL
+                  AND (e.name ILIKE $2 ESCAPE '\' OR e.description ILIKE $2 ESCAPE '\')
+                  AND (e.series_id IS NULL OR (e.start_at < $3::timestamp + INTERVAL '730 days' AND e.end_at >= $3::timestamp - INTERVAL '366 days'))
+                ORDER BY e.start_at, e.id LIMIT $4
                 "#,
                 guild_id,
                 pattern,
@@ -315,8 +378,11 @@ pub async fn find(pool: &PgPool, guild_id: &str, id: i32) -> sqlx::Result<Option
     sqlx::query_as!(
         Event,
         r#"
-        SELECT id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at
-        FROM events WHERE guild_id = $1 AND id = $2 AND deleted_at IS NULL
+        SELECT e.id, e.guild_id, e.name, e.description, e.location, e.notifications, e.notification_mentions, e.color, e.is_all_day, e.start_at, e.end_at, e.created_at, e.created_by, e.updated_by, e.updated_at,
+               l.entity_type AS "discord_entity_type?", l.channel_id AS "discord_channel_id?"
+        FROM events e
+        LEFT JOIN event_discord_links l ON l.event_id = e.id
+        WHERE e.guild_id = $1 AND e.id = $2 AND e.deleted_at IS NULL
         "#,
         guild_id,
         id

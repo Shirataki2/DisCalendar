@@ -175,7 +175,7 @@ async fn post(
     // 展開は自身でトランザクションを開くため、投稿用の接続を確保する前に終える。
     // プール上限が 1 でも接続の取り合いで停止しない。
     crate::recurring_events::ensure_range(pool, guild, start, end).await?;
-    let events = events::list_period(pool, guild, start, end).await?;
+    let mut events = events::list_period(pool, guild, start, end).await?;
     let mut tx = pool.begin().await?;
     // 送信から履歴の確定まで排他する。別プロセスは待たずにこのギルドを飛ばす。
     let Some(settings) = sqlx::query_as!(
@@ -235,6 +235,32 @@ async fn post(
                 .fetch_one(&mut *tx)
                 .await?;
             let locale = crate::i18n::Locale::resolve(&locale);
+            // まとめ投稿に表示するのは先頭 25 件のみ。表示対象だけを短い制限時間内で照会し、
+            // 間に合わなければフェイルクローズでチャンネル ID を伏せて投稿を完了させる (#325)
+            let visible_count = events.len().min(25);
+            if let Some(guild_id_nz) = std::num::NonZeroU64::new(guild_id) {
+                let target = &mut events[..visible_count];
+                if tokio::time::timeout(
+                    std::time::Duration::from_secs(5),
+                    crate::checks::redact_private_event_channels_for_everyone(
+                        None,
+                        http,
+                        serenity::GuildId::from(guild_id_nz),
+                        target,
+                    ),
+                )
+                .await
+                .is_err()
+                {
+                    tracing::warn!(
+                        guild_id = guild,
+                        "timed out resolving Discord channel visibility for digest; redacting channel IDs"
+                    );
+                    for event in target {
+                        event.discord_channel_id = None;
+                    }
+                }
+            }
             let message = serenity::CreateMessage::new()
                 .embed(build_embed_localized(
                     locale,
@@ -799,6 +825,8 @@ mod tests {
             created_by: None,
             updated_by: None,
             updated_at: None,
+            discord_entity_type: None,
+            discord_channel_id: None,
         };
         for location in [None, Some("😀".repeat(1000))] {
             let mut event = event.clone();

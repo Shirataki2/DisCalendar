@@ -24,13 +24,13 @@ pub async fn list(
 ) -> Result<(), BotError> {
     let locale = crate::i18n::user_locale(ctx);
     let range = range.unwrap_or_default();
-    let Some(guild_id) = ctx.guild_id() else {
+    let Some(guild_id_obj) = ctx.guild_id() else {
         return Err(crate::user_error!(
             "このコマンドはサーバー内でのみ実行できます",
             "This command can only be used in a server."
         ));
     };
-    let guild_id = guild_id.to_string();
+    let guild_id = guild_id_obj.to_string();
     let pool = &ctx.data().pool;
 
     // DB を読む前に「処理中」を返し、3 秒の初回応答期限を過ぎて interaction が失敗扱いになるのを防ぐ
@@ -44,7 +44,7 @@ pub async fn list(
         now + Duration::days(730),
     )
     .await?;
-    let events = match range {
+    let mut events = match range {
         EventRange::Past => events::list_past(pool, &guild_id, now).await?,
         EventRange::Future => events::list_future(pool, &guild_id, now).await?,
         EventRange::Today | EventRange::Week => {
@@ -59,6 +59,13 @@ pub async fn list(
             .await?;
         return Ok(());
     }
+    crate::checks::redact_private_event_channels_for_everyone(
+        Some(ctx.cache()),
+        ctx.http(),
+        guild_id_obj,
+        &mut events,
+    )
+    .await;
 
     let template = CreateEmbed::new()
         .title(crate::messages::message(locale, "予定一覧"))
@@ -84,8 +91,7 @@ pub(crate) fn describe_localized(event: &Event, locale: crate::i18n::Locale) -> 
         format_datetime_localized(event.start_at, event.is_all_day, locale),
         format_datetime_localized(event.end_at, event.is_all_day, locale),
         event
-            .location
-            .as_deref()
+            .location_inline()
             .map(|location| crate::tr!(
                 locale,
                 "\n`　場所　`: {location}",
@@ -194,6 +200,8 @@ mod tests {
             created_by: None,
             updated_by: None,
             updated_at: None,
+            discord_entity_type: None,
+            discord_channel_id: None,
         }
     }
 
@@ -237,6 +245,22 @@ mod tests {
         assert_eq!(
             describe(&e),
             "`開始時刻`: 2026/08/23\n`終了時刻`: 2026/08/24\n`　通知　`: なし"
+        );
+    }
+
+    #[test]
+    fn describes_discord_channel_link_in_list() {
+        let mut e = event(json!([]), true);
+        e.discord_entity_type = Some("voice".into());
+        e.discord_channel_id = Some("400000000000000004".into());
+        assert_eq!(
+            describe(&e),
+            "`開始時刻`: 2026/08/23\n`終了時刻`: 2026/08/24\n`　場所　`: <#400000000000000004>\n`　通知　`: なし"
+        );
+        e.location = Some("補足メモ".into());
+        assert_eq!(
+            describe(&e),
+            "`開始時刻`: 2026/08/23\n`終了時刻`: 2026/08/24\n`　場所　`: <#400000000000000004> / 補足メモ\n`　通知　`: なし"
         );
     }
 }

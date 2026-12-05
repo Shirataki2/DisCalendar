@@ -427,6 +427,28 @@ async fn send_notification(
     end: NaiveDateTime,
     links: &NotificationLinks,
 ) -> bool {
+    let mut sanitized;
+    let event = if event.discord_channel_id.is_some() {
+        sanitized = event.clone();
+        if let Ok(guild_id) = event
+            .guild_id
+            .parse::<std::num::NonZeroU64>()
+            .map(serenity::GuildId::from)
+        {
+            crate::checks::redact_private_event_channels_for_everyone(
+                None,
+                http,
+                guild_id,
+                std::slice::from_mut(&mut sanitized),
+            )
+            .await;
+        } else {
+            sanitized.discord_channel_id = None;
+        }
+        &sanitized
+    } else {
+        event
+    };
     let embed = build_embed(event, notification, start, end, links);
     let (mentions, allowed) =
         crate::models::notification_mentions::message_mentions(&event.notification_mentions);
@@ -596,7 +618,7 @@ fn build_embed(
     if let Some(description) = &event.description {
         embed = embed.description(description);
     }
-    if let Some(location) = &event.location {
+    if let Some(location) = event.location_field() {
         embed = embed.field(links.locale.text("場所", "Location"), location, false);
     }
     embed
@@ -622,12 +644,13 @@ fn build_plain_text(
     if let Some(description) = &event.description {
         let _ = writeln!(content, "{}\n", description);
     }
-    if let Some(location) = &event.location {
+    if let Some(location) = event.location_field() {
+        let indented = location.replace('\n', "\n　");
         let _ = writeln!(
             content,
             "**{}**\n　{}",
             links.locale.text("場所", "Location"),
-            location
+            indented
         );
     }
     let _ = writeln!(
@@ -1115,6 +1138,8 @@ mod tests {
             created_by: None,
             updated_by: None,
             updated_at: None,
+            discord_entity_type: None,
+            discord_channel_id: None,
         };
         assert_eq!(
             effective_range(&event),
@@ -1140,6 +1165,8 @@ mod tests {
             created_by: None,
             updated_by: None,
             updated_at: None,
+            discord_entity_type: None,
+            discord_channel_id: None,
         };
         assert_eq!(
             effective_range(&event),
@@ -1271,6 +1298,8 @@ mod tests {
             created_by: None,
             updated_by: None,
             updated_at: None,
+            discord_entity_type: None,
+            discord_channel_id: None,
         };
         let notification = Notification::new(30, NotificationUnit::Minutes);
         for token in [None, Some("published-token")] {

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use actix_web::{HttpResponse, delete, get, post, put, web};
 use chrono::{Duration, NaiveDateTime};
@@ -11,7 +11,11 @@ use super::GuildMember;
 use crate::{
     attachments::AttachmentStorage,
     auth::AuthUser,
-    discord::{DiscordClient, DiscordError, is_snowflake, scheduled_events::ScheduledEventPayload},
+    discord::{
+        DiscordClient, DiscordError, DiscordEventEntityType, EventChannelPermission, MemberAccess,
+        discord_error_code, is_snowflake,
+        scheduled_events::{ScheduledEventPayload, ScheduledEventTarget},
+    },
     error::{ApiError, ErrorBody},
     event_history::{self, Action, Source},
     models::{
@@ -155,18 +159,18 @@ pub async fn list_joined(
     // メンバー確認を並列に行う (結果の順序は問わない。予定の並びは SQL 側で決まっている)
     let discord = &state.discord;
     let user_id = &user.discord_user_id;
-    let checked: Vec<Option<String>> = stream::iter(candidates)
+    let checked: Vec<Option<(String, MemberAccess)>> = stream::iter(candidates)
         .map(|guild_id| async move {
             discord
                 .member_access(&guild_id, user_id)
                 .await
-                .map(|access| access.map(|_| guild_id))
+                .map(|access| access.map(|a| (guild_id, a)))
         })
         .buffer_unordered(MEMBER_ACCESS_CONCURRENCY)
         .try_collect()
         .await?;
     let skipped = checked.iter().filter(|id| id.is_none()).count();
-    let allowed: HashSet<String> = checked.into_iter().flatten().collect();
+    let allowed_access: HashMap<String, MemberAccess> = checked.into_iter().flatten().collect();
     if skipped > 0 {
         tracing::debug!(
             user_id = %user.discord_user_id,
@@ -175,12 +179,12 @@ pub async fn list_joined(
         );
     }
 
-    let allowed: Vec<String> = allowed.into_iter().collect();
+    let allowed: Vec<String> = allowed_access.keys().cloned().collect();
     crate::recurring_events::ensure_ranges(&state.pool, &allowed, query.start, query.end).await?;
     let rows = events::list_between_guilds(&state.pool, &allowed, query.start, query.end).await?;
-    Ok(web::Json(
-        crate::recurring::decorate_all(&state.pool, rows).await?,
-    ))
+    let mut events = crate::recurring::decorate_all(&state.pool, rows).await?;
+    redact_joined_event_channels(&state.discord, &allowed_access, &mut events).await;
+    Ok(web::Json(events))
 }
 
 /// 期間に重なる予定の一覧
@@ -204,9 +208,15 @@ pub async fn list(
     crate::recurring_events::ensure_range(&state.pool, member.guild_id(), query.start, query.end)
         .await?;
     let rows = events::list_between(&state.pool, member.guild_id(), query.start, query.end).await?;
-    Ok(web::Json(
-        crate::recurring::decorate_all(&state.pool, rows).await?,
-    ))
+    let mut events = crate::recurring::decorate_all(&state.pool, rows).await?;
+    redact_event_channels(
+        &state.discord,
+        member.guild_id(),
+        &member.access,
+        &mut events,
+    )
+    .await;
+    Ok(web::Json(events))
 }
 
 /// 予定の作成
@@ -251,10 +261,22 @@ pub(crate) async fn create_for_member(
     // 作成では省略 (フラグを知らない古いクライアント) は「作らない」として扱う
     let discord_scheduled_event = body.discord_scheduled_event.unwrap_or(false);
     events::validate_discord_flag(body, discord_scheduled_event, now_jst())?;
-    if discord_scheduled_event {
-        ensure_can_create_events(member)?;
-    }
     let guild_id = member.guild_id();
+    let discord_target = if discord_scheduled_event {
+        let channel_id = body.resolved_discord_channel_id(None);
+        Some(
+            resolve_discord_target(
+                &state.discord,
+                guild_id,
+                channel_id,
+                Some(&member.user.discord_user_id),
+                true,
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
     if let Some(confirmation) = confirmation {
         let mut tx = state.pool.begin().await?;
         crate::models::polls::validate_confirmation(&mut tx, guild_id, confirmation, body).await?;
@@ -310,9 +332,13 @@ pub(crate) async fn create_for_member(
     // 予定と対応付けを保存する (DB 接続を握ったまま最大 10 秒の外部呼び出しを待つと、Discord の
     // 遅延時に少ないプールが埋まってしまう)。Discord 側が失敗したら予定も作らず全体を失敗にし、
     // DB 側が失敗したら作ってしまったイベントを後始末する
+    let target = discord_target.expect("discord_target is Some when discord_scheduled_event");
     let scheduled_event_id = state
         .discord
-        .create_scheduled_event(guild_id, &payload_for(&state.site_base_url, guild_id, body))
+        .create_scheduled_event(
+            guild_id,
+            &payload_for(&state.site_base_url, guild_id, body, &target),
+        )
         .await
         .map_err(|err| describe_create_error(guild_id, &body.name, err))?;
     let result: Result<events::EventRow, ApiError> = async {
@@ -328,7 +354,16 @@ pub(crate) async fn create_for_member(
             &member.user.discord_user_id,
         )
         .await?;
-        event_links::insert(&mut *tx, guild_id, row.id, &scheduled_event_id, now_jst()).await?;
+        event_links::insert(
+            &mut *tx,
+            guild_id,
+            row.id,
+            &scheduled_event_id,
+            target.entity_type,
+            target.channel_id.as_deref(),
+            now_jst(),
+        )
+        .await?;
         event_history::record(
             &mut tx,
             guild_id,
@@ -363,6 +398,8 @@ pub(crate) async fn create_for_member(
         }
     };
     row.discord_scheduled_event_id = Some(scheduled_event_id);
+    row.discord_scheduled_event_entity_type = Some(target.entity_type.as_str().to_owned());
+    row.discord_scheduled_event_channel_id = target.channel_id;
     tracing::info!(guild_id, event_id = row.id, user_id = %member.user.discord_user_id, "event created with a discord scheduled event");
     Ok(Event::from(row))
 }
@@ -482,11 +519,23 @@ pub async fn update(
             .discord_scheduled_event
             .unwrap_or(old.discord_scheduled_event_id.is_some());
         events::validate_discord_flag(&body, discord_scheduled_event, now_jst())?;
-        // 連携を**増やす**操作だけ本人の権限を要求する (既存の連携予定の値の編集や
-        // 連携の解除は、共有カレンダーとして誰でも編集できるという方針のまま制限しない)
-        if discord_scheduled_event && old.discord_scheduled_event_id.is_none() {
-            ensure_can_create_events(&member)?;
-        }
+        // 連携を**増やす**操作・**開催場所を切り替える**操作には変更先の作成権限を要求し、
+        // チャンネル連携済み予定の変更・移動・解除には変更元チャンネルの変更権限も要求する (#94, #325)
+        let effective_channel_id = if discord_scheduled_event {
+            body.resolved_discord_channel_id(old.discord_scheduled_event_channel_id.as_deref())
+        } else {
+            None
+        };
+        let desired_target = authorize_discord_update(
+            &state.discord,
+            guild_id,
+            old.discord_scheduled_event_id.is_some(),
+            old.discord_scheduled_event_channel_id.as_deref(),
+            discord_scheduled_event,
+            effective_channel_id,
+            &member.user.discord_user_id,
+        )
+        .await?;
 
         // 連携なしの通常更新 (最頻パス) は 1 文で済ませる。読んでから書くまでに別リクエストが
         // 連携を足していたら更新は起きない (`update_if_unlinked` が `None`) ので、
@@ -546,10 +595,10 @@ pub async fn update(
         // desired = この更新後に紐付いているべき scheduled_event_id (None = 連携なし)、
         // created_now = この更新で新しく作った Discord イベント (DB 失敗・やり直し時の後始末対象)
         let (desired, created_now): (Option<String>, Option<String>) =
-            match (&old.discord_scheduled_event_id, discord_scheduled_event) {
-                (None, true) => {
+            match (&old.discord_scheduled_event_id, &desired_target) {
+                (None, Some(target)) => {
                     // 連携を外していた間もカバーの選択は残っているので、作るときに付ける (#403)
-                    let payload = payload_for(&state.site_base_url, guild_id, &body)
+                    let payload = payload_for(&state.site_base_url, guild_id, &body, target)
                         .with_image(cover_image(&state, &storage, guild_id, path.event_id).await);
                     let id = state
                         .discord
@@ -558,8 +607,8 @@ pub async fn update(
                         .map_err(|err| describe_create_error(guild_id, &body.name, err))?;
                     (Some(id.clone()), Some(id))
                 }
-                (Some(current), true) => {
-                    let payload = payload_for(&state.site_base_url, guild_id, &body);
+                (Some(current), Some(target)) => {
+                    let payload = payload_for(&state.site_base_url, guild_id, &body, target);
                     let modified = match state
                         .discord
                         .modify_scheduled_event(guild_id, current, &payload)
@@ -576,6 +625,7 @@ pub async fn update(
                                 &body,
                                 &None,
                                 &Some(current.clone()),
+                                desired_target.as_ref(),
                                 &old,
                             )
                             .await;
@@ -588,7 +638,14 @@ pub async fn update(
                         // Discord 側で手動削除されていた: フラグが有効 = あるべき状態なので作り直す。
                         // 作り直しも Discord にイベントを作る操作なので、新規連携と同じ権限を要る
                         // (対応付けが残っているだけで権限チェックを免れると、Bot 経由で作れてしまう)
-                        ensure_can_create_events(&member)?;
+                        resolve_discord_target(
+                            &state.discord,
+                            guild_id,
+                            target.channel_id.as_deref(),
+                            Some(&member.user.discord_user_id),
+                            true,
+                        )
+                        .await?;
                         let payload = payload.with_image(
                             cover_image(&state, &storage, guild_id, path.event_id).await,
                         );
@@ -601,8 +658,8 @@ pub async fn update(
                     }
                 }
                 // 連携を外す。Discord 側の削除は commit 後にベストエフォートで行う
-                (Some(_), false) => (None, None),
-                (None, false) => unreachable!("handled above"),
+                (Some(_), None) => (None, None),
+                (None, None) => unreachable!("handled above"),
             };
 
         // 短いトランザクションで、対応付けが分岐の起点から変わっていないことを確かめてから
@@ -614,7 +671,12 @@ pub async fn update(
             let current = events::find_by_id_for_update(&mut tx, guild_id, path.event_id)
                 .await?
                 .ok_or_else(|| ApiError::NotFound("event not found".into()))?;
-            if current.discord_scheduled_event_id != old.discord_scheduled_event_id {
+            if current.discord_scheduled_event_id != old.discord_scheduled_event_id
+                || current.discord_scheduled_event_entity_type
+                    != old.discord_scheduled_event_entity_type
+                || current.discord_scheduled_event_channel_id
+                    != old.discord_scheduled_event_channel_id
+            {
                 return Ok(None);
             }
             let before = event_history::snapshot(&mut tx, guild_id, path.event_id).await?;
@@ -630,15 +692,42 @@ pub async fn update(
             .ok_or_else(|| ApiError::NotFound("event not found".into()))?;
             // 突き合わせ済みなので current の対応付けは old と同じ。desired との差分だけ書く
             let mut replaced: Option<String> = None;
-            match (&current.discord_scheduled_event_id, &desired) {
-                (None, Some(sid)) => {
-                    event_links::insert(&mut *tx, guild_id, row.id, sid, now_jst()).await?;
+            match (
+                &current.discord_scheduled_event_id,
+                &desired,
+                &desired_target,
+            ) {
+                (None, Some(sid), Some(target)) => {
+                    event_links::insert(
+                        &mut *tx,
+                        guild_id,
+                        row.id,
+                        sid,
+                        target.entity_type,
+                        target.channel_id.as_deref(),
+                        now_jst(),
+                    )
+                    .await?;
                 }
-                (Some(existing), Some(sid)) if existing != sid => {
-                    event_links::set_scheduled_event_id(&mut *tx, guild_id, row.id, sid).await?;
-                    replaced = Some(existing.clone());
+                (Some(existing), Some(sid), Some(target)) => {
+                    let target_changed = current.discord_entity_type() != Some(target.entity_type)
+                        || current.discord_scheduled_event_channel_id != target.channel_id;
+                    if existing != sid || target_changed {
+                        event_links::update(
+                            &mut *tx,
+                            guild_id,
+                            row.id,
+                            sid,
+                            target.entity_type,
+                            target.channel_id.as_deref(),
+                        )
+                        .await?;
+                    }
+                    if existing != sid {
+                        replaced = Some(existing.clone());
+                    }
                 }
-                (Some(existing), None) => {
+                (Some(existing), None, None) => {
                     event_links::delete(&mut *tx, guild_id, row.id).await?;
                     // Discord 側も消す。開始済みかどうかでは分けない: DB の start_at は
                     // Discord に同期していない変更 (管理コンソールの編集) でずれることがあり、
@@ -667,6 +756,11 @@ pub async fn update(
             .await?;
             tx.commit().await?;
             row.discord_scheduled_event_id = desired.clone();
+            row.discord_scheduled_event_entity_type = desired_target
+                .as_ref()
+                .map(|t| t.entity_type.as_str().to_owned());
+            row.discord_scheduled_event_channel_id =
+                desired_target.as_ref().and_then(|t| t.channel_id.clone());
             Ok(Some((row, replaced)))
         }
         .await;
@@ -689,6 +783,7 @@ pub async fn update(
                     &body,
                     &created_now,
                     &desired,
+                    desired_target.as_ref(),
                     &old,
                 )
                 .await;
@@ -706,6 +801,7 @@ pub async fn update(
                     &body,
                     &created_now,
                     &desired,
+                    desired_target.as_ref(),
                     &old,
                 )
                 .await;
@@ -743,6 +839,21 @@ pub async fn delete(
     ensure_can_edit(&state.pool, &member).await?;
     crate::mcp::ensure_resolved(&state.pool, member.guild_id(), path.event_id).await?;
     let guild_id = member.guild_id();
+
+    // チャンネル連携済みの予定を削除する前に、変更元チャンネルでの変更権限を最新情報で確認する (#325)
+    if let Some(existing) = events::find_by_id(&state.pool, guild_id, path.event_id).await?
+        && existing.discord_scheduled_event_id.is_some()
+        && let Some(channel_id) = existing.discord_scheduled_event_channel_id.as_deref()
+    {
+        ensure_can_modify_channel_event(
+            &state.discord,
+            guild_id,
+            channel_id,
+            &member.user.discord_user_id,
+            true,
+        )
+        .await?;
+    }
 
     // 対応付け (#94) を読んでから消すため、行をロックして削除する
     let mut tx = state.pool.begin().await?;
@@ -1010,9 +1121,9 @@ pub async fn history(
     {
         return Err(ApiError::NotFound("event not found".into()));
     }
-    Ok(web::Json(
-        history_model::list(&state.pool, guild_id, path.event_id).await?,
-    ))
+    let mut entries = history_model::list(&state.pool, guild_id, path.event_id).await?;
+    redact_history_channels(&state.discord, guild_id, &member.access, &mut entries).await;
+    Ok(web::Json(entries))
 }
 
 /// restricted モードのギルドでは管理権限または編集ロールを持つユーザーが予定を編集できる。
@@ -1030,26 +1141,357 @@ pub(crate) async fn ensure_can_edit(pool: &PgPool, member: &GuildMember) -> Resu
     Ok(())
 }
 
-/// 予定を Discord のスケジュールイベントと連携させるには、**操作するユーザー自身**が
-/// Discord の「イベントの作成」権限を持っていることを要求する (#94)。
-/// 連携の実行は Bot が代行するため、これを見ないと本人の権限では作れないイベントを
-/// web 経由で作れてしまう (権限昇格)。restricted モードとは独立した判定で、
-/// restricted が off のギルドでも Discord 側の権限設定はそのまま効く。
-/// 既存の連携予定の編集や連携の解除には要求しない (共有カレンダーとしての編集は誰でもできる方針)
-fn ensure_can_create_events(member: &GuildMember) -> Result<(), ApiError> {
-    if !member.permissions().create_events() {
+/// Discord スケジュールイベントの検証済み開催先 (#325)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ResolvedDiscordTarget {
+    pub entity_type: DiscordEventEntityType,
+    pub channel_id: Option<String>,
+}
+
+impl ResolvedDiscordTarget {
+    pub fn as_target<'a>(&'a self, location: Option<&'a str>) -> ScheduledEventTarget<'a> {
+        match (self.entity_type, self.channel_id.as_deref()) {
+            (DiscordEventEntityType::Voice, Some(channel_id)) => {
+                ScheduledEventTarget::Voice { channel_id }
+            }
+            (DiscordEventEntityType::Stage, Some(channel_id)) => {
+                ScheduledEventTarget::Stage { channel_id }
+            }
+            _ => ScheduledEventTarget::External { location },
+        }
+    }
+}
+
+fn format_missing_channel_permissions(perms: &[EventChannelPermission]) -> String {
+    perms
+        .iter()
+        .map(|p| p.as_str())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn map_resolve_channel_error(err: DiscordError) -> ApiError {
+    match err {
+        DiscordError::GuildGone => {
+            ApiError::BotPermission("the bot is no longer in this guild".into())
+        }
+        other => other.into(),
+    }
+}
+
+fn check_create_channel_permissions(
+    resolved: &crate::discord::ResolvedEventChannel,
+    require_actor_create: bool,
+    require_bot_create: bool,
+) -> Result<ResolvedDiscordTarget, ApiError> {
+    if require_actor_create {
+        if !resolved.user_is_member {
+            return Err(ApiError::Forbidden(
+                "the Create Events permission is required to link an event to Discord".into(),
+            ));
+        }
+        if !resolved.user_can_view {
+            return Err(ApiError::BadRequest(
+                "the selected Discord channel was not found or is not a voice/stage channel".into(),
+            ));
+        }
+        if !resolved.user_missing_permissions.is_empty() {
+            return Err(ApiError::Forbidden(format!(
+                "missing Discord channel permissions: {}",
+                format_missing_channel_permissions(&resolved.user_missing_permissions)
+            )));
+        }
+    }
+    if require_bot_create {
+        if !resolved.bot_missing_permissions.is_empty() {
+            return Err(ApiError::BotPermission(format!(
+                "the bot lacks required permissions in the selected channel: {}",
+                format_missing_channel_permissions(&resolved.bot_missing_permissions)
+            )));
+        }
+    } else if !resolved.bot_can_modify {
+        return Err(ApiError::BotPermission(format!(
+            "the bot lacks required permissions in the selected channel: {}",
+            format_missing_channel_permissions(&resolved.bot_missing_permissions)
+        )));
+    }
+    Ok(ResolvedDiscordTarget {
+        entity_type: DiscordEventEntityType::from_channel_kind(resolved.kind),
+        channel_id: Some(resolved.id.clone()),
+    })
+}
+
+/// 予定の Discord イベント開催先を最新情報で解決し、操作者と Bot の権限を検証する (#94, #325)。
+///
+/// - 外部イベント (`channel_id == None`): `require_actor_create` が真なら操作者の最新ギルド `CREATE_EVENTS` を検証。
+/// - チャンネルイベント (`channel_id == Some(id)`): キャッシュを使わず最新のチャンネル・上書き・ロールを取得し、
+///   種別 (ボイス/ステージ) と Bot 権限を検証。`require_actor_create` が真なら操作者のチャンネル作成権限も検証する
+///   (操作者に見えないチャンネルは存在確認オラクルを避けるため不在と同じ 400 にする)
+pub(crate) async fn resolve_discord_target(
+    discord: &DiscordClient,
+    guild_id: &str,
+    channel_id: Option<&str>,
+    actor_user_id: Option<&str>,
+    require_actor_create: bool,
+) -> Result<ResolvedDiscordTarget, ApiError> {
+    let Some(channel_id) = channel_id else {
+        if require_actor_create && let Some(user_id) = actor_user_id {
+            let access = discord
+                .fresh_member_access(guild_id, user_id)
+                .await
+                .map_err(map_resolve_channel_error)?
+                .ok_or_else(|| {
+                    ApiError::Forbidden(
+                        "the Create Events permission is required to link an event to Discord"
+                            .into(),
+                    )
+                })?;
+            if !access.permissions.create_events() {
+                return Err(ApiError::Forbidden(
+                    "the Create Events permission is required to link an event to Discord".into(),
+                ));
+            }
+        }
+        return Ok(ResolvedDiscordTarget {
+            entity_type: DiscordEventEntityType::External,
+            channel_id: None,
+        });
+    };
+    let viewer = if require_actor_create {
+        actor_user_id
+    } else {
+        None
+    };
+    let resolved = discord
+        .resolve_event_channel(guild_id, channel_id, viewer)
+        .await
+        .map_err(map_resolve_channel_error)?;
+    let Some(resolved) = resolved else {
+        return Err(ApiError::BadRequest(
+            "the selected Discord channel was not found or is not a voice/stage channel".into(),
+        ));
+    };
+    check_create_channel_permissions(&resolved, require_actor_create, require_actor_create)
+}
+
+/// 既存のチャンネル連携済み Discord イベントを変更・移動・解除・削除する前に、
+/// 操作者が変更元チャンネルで必要な権限を持つことを最新情報で確認する (#325)。
+/// チャンネルが Discord 上で既に削除されている場合は通す (移動・解除・削除で詰まらないため)。
+/// `allow_guild_gone` は連携解除・削除用で、Bot が既にギルドに居ない場合に通す
+pub(crate) async fn ensure_can_modify_channel_event(
+    discord: &DiscordClient,
+    guild_id: &str,
+    channel_id: &str,
+    actor_user_id: &str,
+    allow_guild_gone: bool,
+) -> Result<(), ApiError> {
+    let resolved = match discord
+        .resolve_event_channel(guild_id, channel_id, Some(actor_user_id))
+        .await
+    {
+        Ok(resolved) => resolved,
+        Err(DiscordError::GuildGone) if allow_guild_gone => return Ok(()),
+        Err(err) => return Err(map_resolve_channel_error(err)),
+    };
+    if let Some(resolved) = resolved
+        && !resolved.user_can_modify
+    {
         return Err(ApiError::Forbidden(
-            "the Create Events permission is required to link an event to Discord".into(),
+            "missing Discord channel permissions to modify this linked Discord event".into(),
         ));
     }
     Ok(())
 }
 
-/// 予定の値から Discord スケジュールイベントのボディを組み立てる (#94)
+/// 予定更新における Discord イベント連携の認可と開催先解決を一括で行う (#94, #325)。
+///
+/// - 変更元がチャンネル連携済みのときは、同じチャンネルでの編集・別場所への移動・連携解除の
+///   いずれでも変更元チャンネルでの操作者権限を最新情報で確認する
+/// - 変更先が新規連携・移動のときは、変更先の作成権限と Bot 権限も最新情報で確認する
+/// - 変更元と変更先がともにチャンネルのときは 1 回の最新取得でまとめて確認する
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn authorize_discord_update(
+    discord: &DiscordClient,
+    guild_id: &str,
+    old_linked: bool,
+    old_channel_id: Option<&str>,
+    desired: bool,
+    desired_channel_id: Option<&str>,
+    actor_user_id: &str,
+) -> Result<Option<ResolvedDiscordTarget>, ApiError> {
+    if !desired {
+        if old_linked && let Some(old_cid) = old_channel_id {
+            ensure_can_modify_channel_event(discord, guild_id, old_cid, actor_user_id, true)
+                .await?;
+        }
+        return Ok(None);
+    }
+
+    match (old_linked, old_channel_id, desired_channel_id) {
+        (true, Some(old_cid), Some(new_cid)) => {
+            let map = discord
+                .resolve_event_channels_fresh(guild_id, &[old_cid, new_cid], Some(actor_user_id))
+                .await
+                .map_err(map_resolve_channel_error)?;
+            if let Some(src) = map.get(old_cid)
+                && !src.user_can_modify
+            {
+                return Err(ApiError::Forbidden(
+                    "missing Discord channel permissions to modify this linked Discord event"
+                        .into(),
+                ));
+            }
+            let Some(dst) = map.get(new_cid) else {
+                return Err(ApiError::BadRequest(
+                    "the selected Discord channel was not found or is not a voice/stage channel"
+                        .into(),
+                ));
+            };
+            let target_changed = old_cid != new_cid;
+            Ok(Some(check_create_channel_permissions(
+                dst,
+                target_changed,
+                target_changed,
+            )?))
+        }
+        (true, Some(old_cid), None) => {
+            ensure_can_modify_channel_event(discord, guild_id, old_cid, actor_user_id, false)
+                .await?;
+            Ok(Some(
+                resolve_discord_target(discord, guild_id, None, Some(actor_user_id), true).await?,
+            ))
+        }
+        _ => {
+            let target_changed = !old_linked || desired_channel_id != old_channel_id;
+            Ok(Some(
+                resolve_discord_target(
+                    discord,
+                    guild_id,
+                    desired_channel_id,
+                    Some(actor_user_id),
+                    target_changed,
+                )
+                .await?,
+            ))
+        }
+    }
+}
+
+/// 予定一覧のレスポンスから、閲覧者に `VIEW_CHANNEL` のない非公開チャンネル ID を伏せる (#325)。
+/// 確認に失敗した場合はフェイルクローズでチャンネル ID を伏せる
+pub(crate) async fn redact_event_channels(
+    discord: &DiscordClient,
+    guild_id: &str,
+    viewer: &MemberAccess,
+    events: &mut [Event],
+) {
+    if !events
+        .iter()
+        .any(|e| e.discord_scheduled_event_channel_id.is_some())
+    {
+        return;
+    }
+    let visible = fetch_visible_channel_ids_or_empty(discord, guild_id, viewer).await;
+    for event in events {
+        if let Some(cid) = event.discord_scheduled_event_channel_id.as_deref()
+            && !visible.contains(cid)
+        {
+            event.discord_scheduled_event_channel_id = None;
+        }
+    }
+}
+
+async fn redact_joined_event_channels(
+    discord: &DiscordClient,
+    allowed_access: &HashMap<String, MemberAccess>,
+    events: &mut [Event],
+) {
+    let guilds_needing_check: HashSet<String> = events
+        .iter()
+        .filter(|e| e.discord_scheduled_event_channel_id.is_some())
+        .map(|e| e.guild_id.clone())
+        .collect();
+    if guilds_needing_check.is_empty() {
+        return;
+    }
+    let mut visible_by_guild: HashMap<String, HashSet<String>> = HashMap::new();
+    for guild_id in guilds_needing_check {
+        let visible = match allowed_access.get(&guild_id) {
+            Some(access) => fetch_visible_channel_ids_or_empty(discord, &guild_id, access).await,
+            None => HashSet::new(),
+        };
+        visible_by_guild.insert(guild_id, visible);
+    }
+    for event in events {
+        if let Some(cid) = event.discord_scheduled_event_channel_id.as_deref() {
+            let visible = visible_by_guild
+                .get(&event.guild_id)
+                .is_some_and(|set| set.contains(cid));
+            if !visible {
+                event.discord_scheduled_event_channel_id = None;
+            }
+        }
+    }
+}
+
+/// 変更履歴スナップショットの `discord_channel_id` から、閲覧できない非公開チャンネル ID を伏せる (#325)
+async fn redact_history_channels(
+    discord: &DiscordClient,
+    guild_id: &str,
+    viewer: &MemberAccess,
+    entries: &mut [EventHistoryEntry],
+) {
+    let has_channel = |v: &Option<serde_json::Value>| {
+        v.as_ref()
+            .and_then(|obj| obj.get("discord_channel_id"))
+            .and_then(serde_json::Value::as_str)
+            .is_some()
+    };
+    if !entries
+        .iter()
+        .any(|e| has_channel(&e.before) || has_channel(&e.after))
+    {
+        return;
+    }
+    let visible = fetch_visible_channel_ids_or_empty(discord, guild_id, viewer).await;
+    let redact_snapshot = |v: &mut Option<serde_json::Value>| {
+        if let Some(serde_json::Value::Object(map)) = v
+            && let Some(serde_json::Value::String(cid)) = map.get("discord_channel_id")
+            && !visible.contains(cid.as_str())
+        {
+            map.insert("discord_channel_id".to_owned(), serde_json::Value::Null);
+        }
+    };
+    for entry in entries {
+        redact_snapshot(&mut entry.before);
+        redact_snapshot(&mut entry.after);
+    }
+}
+
+pub(crate) async fn fetch_visible_channel_ids_or_empty(
+    discord: &DiscordClient,
+    guild_id: &str,
+    viewer: &MemberAccess,
+) -> HashSet<String> {
+    match discord.visible_event_channel_ids(guild_id, viewer).await {
+        Ok(ids) => ids,
+        Err(err) => {
+            tracing::warn!(
+                guild_id,
+                error = %err,
+                "could not resolve visible Discord channels; redacting channel IDs"
+            );
+            HashSet::new()
+        }
+    }
+}
+
+/// 予定の値から Discord スケジュールイベントのボディを組み立てる (#94, #325)
 pub(crate) fn payload_for(
     site_base_url: &str,
     guild_id: &str,
     input: &EventInput,
+    target: &ResolvedDiscordTarget,
 ) -> ScheduledEventPayload {
     ScheduledEventPayload::new(
         site_base_url,
@@ -1059,7 +1501,7 @@ pub(crate) fn payload_for(
         input.is_all_day,
         input.start_at,
         input.end_at,
-        input.normalized_location(),
+        target.as_target(input.normalized_location()),
     )
 }
 
@@ -1101,15 +1543,25 @@ pub(crate) fn describe_scheduled_event_error(err: DiscordError) -> ApiError {
         DiscordError::GuildGone => {
             ApiError::BotPermission("the bot is no longer in this guild".into())
         }
+        // 指定したチャンネルが削除された・Bot から見えなくなった (#325)
+        DiscordError::UnknownChannel => ApiError::BadRequest(
+            "the selected Discord channel was not found or has been deleted".into(),
+        ),
         DiscordError::Status { status, .. } if *status == reqwest::StatusCode::FORBIDDEN => {
-            // 利用者自身の権限不足 (Forbidden) と区別する: 直すには Bot の再招待が要る。
+            // 利用者自身の権限不足 (Forbidden) と区別する: 直すには Bot の再招待またはチャンネル権限が要る。
             // 権限のキャッシュが古いと、UI で有効なまま保存時にここへ来ることがある
             ApiError::BotPermission(
                 "the bot lacks the Create Events permission in this guild".into(),
             )
         }
-        DiscordError::Status { status, .. } if *status == reqwest::StatusCode::BAD_REQUEST => {
-            ApiError::BadRequest("Discord did not accept the scheduled event".into())
+        DiscordError::Status { status, body } if *status == reqwest::StatusCode::BAD_REQUEST => {
+            if discord_error_code(body) == Some(180000) {
+                ApiError::BadRequest(
+                    "Discord does not allow editing an active or finished scheduled event".into(),
+                )
+            } else {
+                ApiError::BadRequest("Discord did not accept the scheduled event".into())
+            }
         }
         _ => err.into(),
     }
@@ -1164,6 +1616,7 @@ async fn update_was_applied(
     event_id: i32,
     input: &EventInput,
     desired: &Option<String>,
+    desired_target: Option<&ResolvedDiscordTarget>,
 ) -> sqlx::Result<bool> {
     let Some(row) = events::find_by_id(&state.pool, guild_id, event_id).await? else {
         return Ok(false);
@@ -1175,7 +1628,10 @@ async fn update_was_applied(
         && row.is_all_day == input.is_all_day
         && row.start_at == input.start_at
         && row.end_at == input.end_at
-        && row.discord_scheduled_event_id == *desired)
+        && row.discord_scheduled_event_id == *desired
+        && row.discord_entity_type() == desired_target.map(|t| t.entity_type)
+        && row.discord_scheduled_event_channel_id.as_deref()
+            == desired_target.and_then(|t| t.channel_id.as_deref()))
 }
 
 /// 予定を保存できなかったときに、先に済ませた Discord への反映を取り消す (#94。すべてベストエフォート)。
@@ -1187,6 +1643,7 @@ async fn update_was_applied(
 /// どちらも、`COMMIT` の応答だけ失われて実際には保存されている場合があるので、
 /// **別の接続で保存されていないことを確かめてから**行う (確かめられないときは触らない)。
 /// 取り消し自体が失敗したときは warn ログだけ残す (次の編集で改めて反映される)
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn undo_scheduled_event_changes(
     state: &AppState,
     guild_id: &str,
@@ -1194,6 +1651,7 @@ pub(crate) async fn undo_scheduled_event_changes(
     input: &EventInput,
     created_now: &Option<String>,
     desired: &Option<String>,
+    desired_target: Option<&ResolvedDiscordTarget>,
     before: &events::EventRow,
 ) {
     if let Some(sid) = created_now {
@@ -1203,7 +1661,7 @@ pub(crate) async fn undo_scheduled_event_changes(
     // 作っていないのに desired があるのは、既存のイベントを変更 (PATCH) した場合だけ
     let Some(sid) = desired else { return };
     // 実は保存されていたなら、戻すと DB (新しい内容) と Discord (古い内容) が食い違う
-    match update_was_applied(state, guild_id, event_id, input, desired).await {
+    match update_was_applied(state, guild_id, event_id, input, desired, desired_target).await {
         Ok(true) => {
             tracing::warn!(guild_id, event_id, scheduled_event_id = %sid, "the event was updated after all (the commit result was lost): keeping the scheduled event as is");
             return;
@@ -1228,7 +1686,11 @@ pub(crate) async fn undo_scheduled_event_changes(
         before.is_all_day,
         before.start_at,
         before.end_at,
-        before.location.as_deref(),
+        ScheduledEventTarget::from_stored(
+            before.discord_entity_type(),
+            before.discord_scheduled_event_channel_id.as_deref(),
+            before.location.as_deref(),
+        ),
     );
     if let Err(err) = state
         .discord

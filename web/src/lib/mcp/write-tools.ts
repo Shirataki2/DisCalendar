@@ -63,6 +63,7 @@ const fields = z
     start_at: z.union([z.iso.date(), z.iso.datetime({ offset: true })]),
     end_at: z.union([z.iso.date(), z.iso.datetime({ offset: true })]),
     discord_scheduled_event: z.boolean().nullable(),
+    discord_scheduled_event_channel_id: guildId.nullable(),
   })
   .strict();
 const partial = fields.partial();

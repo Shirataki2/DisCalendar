@@ -38,6 +38,8 @@ const valid: EventFormValues = {
   description: "",
   location: "",
   discordEvent: false,
+  discordEventLocationType: "external",
+  discordEventChannelId: "",
 };
 
 /** 検証エラーを path ("a.b") → message の一覧にする */
@@ -355,6 +357,7 @@ describe("eventFormToApiInput", () => {
       start_at: "2026-08-23T10:00:00",
       end_at: "2026-08-23T11:30:00",
       discord_scheduled_event: false,
+      discord_scheduled_event_channel_id: null,
     });
   });
 
@@ -416,6 +419,8 @@ describe("eventToFormValues", () => {
       notifications: [{ num: 30, unit: "minutes" }],
       notificationMentions: undefined,
       discordEvent: false,
+      discordEventLocationType: "external",
+      discordEventChannelId: "",
     });
   });
 
@@ -655,4 +660,58 @@ it("繰り返しの開始にはタイムゾーン変換せずJSTの曜日を保�
       startTime: "01:00",
     }),
   ).toBe("2026-01-02T01:00:00");
+});
+
+describe("Discord イベントの開催場所 (#325)", () => {
+  it("ボイス・ステージ選択時はチャンネル未選択を弾く", () => {
+    const voiceEmpty = eventFormSchema.safeParse({
+      ...valid,
+      discordEvent: true,
+      discordEventLocationType: "voice",
+      discordEventChannelId: "",
+    });
+    expect(voiceEmpty.success).toBe(false);
+
+    const voiceSelected = eventFormSchema.safeParse({
+      ...valid,
+      discordEvent: true,
+      discordEventLocationType: "voice",
+      discordEventChannelId: "400000000000000004",
+    });
+    expect(voiceSelected.success).toBe(true);
+    expect(
+      eventFormToApiInput({
+        ...valid,
+        discordEvent: true,
+        discordEventLocationType: "voice",
+        discordEventChannelId: "400000000000000004",
+      }).discord_scheduled_event_channel_id,
+    ).toBe("400000000000000004");
+  });
+
+  it("ApiEvent の種別とチャンネル ID をフォーム初期値へ復元する", () => {
+    const baseEvent: ApiEvent = {
+      id: 1,
+      guild_id: "111",
+      name: "定例",
+      description: null,
+      location: "メモ",
+      notifications: [],
+      color: "#5865F2",
+      is_all_day: false,
+      start_at: "2026-08-23T10:00:00",
+      end_at: "2026-08-23T11:00:00",
+      created_at: "2026-08-01T00:00:00",
+      created_by: null,
+      updated_by: null,
+      updated_at: null,
+      discord_scheduled_event_id: "999",
+      discord_scheduled_event_entity_type: "stage",
+      discord_scheduled_event_channel_id: "400000000000000005",
+    };
+    const loaded = eventToFormValues(baseEvent);
+    expect(loaded.discordEvent).toBe(true);
+    expect(loaded.discordEventLocationType).toBe("stage");
+    expect(loaded.discordEventChannelId).toBe("400000000000000005");
+  });
 });

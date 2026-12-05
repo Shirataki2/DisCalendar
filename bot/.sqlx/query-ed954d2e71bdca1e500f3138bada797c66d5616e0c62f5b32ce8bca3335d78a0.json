@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at\n        FROM events WHERE guild_id = $1 AND deleted_at IS NULL AND start_at >= $2 AND (series_id IS NULL OR start_at < $2::timestamp + INTERVAL '730 days') ORDER BY start_at, id\n        ",
+  "query": "\n        SELECT e.id, e.guild_id, e.name, e.description, e.location, e.notifications, e.notification_mentions, e.color, e.is_all_day, e.start_at, e.end_at, e.created_at, e.created_by, e.updated_by, e.updated_at,\n               l.entity_type AS \"discord_entity_type?\", l.channel_id AS \"discord_channel_id?\"\n        FROM events e\n        LEFT JOIN event_discord_links l ON l.event_id = e.id\n        WHERE e.guild_id = $1 AND e.deleted_at IS NULL AND e.start_at >= $2 AND (e.series_id IS NULL OR e.start_at < $2::timestamp + INTERVAL '730 days') ORDER BY e.start_at, e.id\n        ",
   "describe": {
     "columns": [
       {
@@ -167,6 +167,28 @@
             "name": "updated_at"
           }
         }
+      },
+      {
+        "ordinal": 15,
+        "name": "discord_entity_type?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "event_discord_links",
+            "name": "entity_type"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "discord_channel_id?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "event_discord_links",
+            "name": "channel_id"
+          }
+        }
       }
     ],
     "parameters": {
@@ -190,8 +212,10 @@
       false,
       true,
       true,
+      true,
+      false,
       true
     ]
   },
-  "hash": "6c9a906362331c1e42771140ef7ac2e5c28e2f0f4cf6a782f7397288726736f1"
+  "hash": "ed954d2e71bdca1e500f3138bada797c66d5616e0c62f5b32ce8bca3335d78a0"
 }

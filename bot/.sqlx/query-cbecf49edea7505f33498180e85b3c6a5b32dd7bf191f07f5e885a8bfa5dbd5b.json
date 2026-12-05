@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT e.id, e.guild_id, e.name, e.description, e.location, e.notifications, e.notification_mentions, e.color, e.is_all_day,\n               e.start_at, e.end_at, e.created_at, e.created_by, e.updated_by, e.updated_at,\n               l.scheduled_event_id AS \"discord_scheduled_event_id?\"\n        FROM events e\n        LEFT JOIN event_discord_links l ON l.event_id = e.id\n        WHERE e.guild_id = $1 AND e.deleted_at IS NULL\n          AND (e.series_id IS NULL OR e.start_at < $2::timestamp + INTERVAL '1095 days')\n          AND e.end_at >= $2::timestamp - CASE WHEN e.is_all_day THEN INTERVAL '1 day' ELSE INTERVAL '0 days' END\n        ORDER BY e.start_at, e.id\n        ",
+  "query": "\n                SELECT e.id, e.guild_id, e.name, e.description, e.location, e.notifications, e.notification_mentions, e.color, e.is_all_day, e.start_at, e.end_at, e.created_at, e.created_by, e.updated_by, e.updated_at,\n                       l.entity_type AS \"discord_entity_type?\", l.channel_id AS \"discord_channel_id?\"\n                FROM events e\n                LEFT JOIN event_discord_links l ON l.event_id = e.id\n                WHERE e.guild_id = $1 AND e.deleted_at IS NULL\n                  AND (e.name ILIKE $2 ESCAPE '\\' OR e.description ILIKE $2 ESCAPE '\\')\n                  AND e.start_at <= $3 AND (e.series_id IS NULL OR e.end_at >= $3::timestamp - INTERVAL '366 days')\n                ORDER BY e.start_at DESC, e.id DESC LIMIT $4\n                ",
   "describe": {
     "columns": [
       {
@@ -170,12 +170,23 @@
       },
       {
         "ordinal": 15,
-        "name": "discord_scheduled_event_id?",
+        "name": "discord_entity_type?",
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "event_discord_links",
-            "name": "scheduled_event_id"
+            "name": "entity_type"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "discord_channel_id?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "event_discord_links",
+            "name": "channel_id"
           }
         }
       }
@@ -183,7 +194,9 @@
     "parameters": {
       "Left": [
         "Text",
-        "Timestamp"
+        "Text",
+        "Timestamp",
+        "Int8"
       ]
     },
     "nullable": [
@@ -202,8 +215,9 @@
       true,
       true,
       true,
-      false
+      false,
+      true
     ]
   },
-  "hash": "affd3fd22d63b40ddfb60ea633781517e4a6b1ecd72e7ac628d66bdf027aa355"
+  "hash": "cbecf49edea7505f33498180e85b3c6a5b32dd7bf191f07f5e885a8bfa5dbd5b"
 }

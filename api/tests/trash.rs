@@ -39,6 +39,7 @@ fn input(name: &str) -> EventInput {
         start_at: dt("2026-10-05T19:00:00"),
         end_at: dt("2026-10-05T20:00:00"),
         discord_scheduled_event: None,
+        discord_scheduled_event_channel_id: None,
     }
 }
 
@@ -91,9 +92,17 @@ async fn trashed_events_do_not_appear_anywhere(pool: PgPool) {
     let kept = create(&pool, "残す予定").await;
     let gone = create(&pool, "消す予定").await;
     let link = shares::issue(&pool, GUILD, gone).await.unwrap().unwrap();
-    event_links::insert(&pool, GUILD, gone, "9001", dt("2026-10-01T00:00:00"))
-        .await
-        .unwrap();
+    event_links::insert(
+        &pool,
+        GUILD,
+        gone,
+        "9001",
+        discalendar_api::discord::DiscordEventEntityType::External,
+        None,
+        dt("2026-10-01T00:00:00"),
+    )
+    .await
+    .unwrap();
     sqlx::query(
         "INSERT INTO push_outbox (event_id, fire_at, start_at) SELECT id, start_at, start_at FROM events",
     )
@@ -411,6 +420,12 @@ async fn rollback_purges_the_trash_before_dropping_the_columns(pool: PgPool) {
     assert!(trash(&pool, gone, "2026-10-02T09:00:00").await);
 
     // 後から入ったマイグレーションは新しい順に戻す
+    sqlx::raw_sql(include_str!(
+        "../rollback/20261205000000_drop_discord_event_channel.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
     sqlx::raw_sql(include_str!(
         "../rollback/20261128000000_drop_guild_api_tokens.sql"
     ))

@@ -54,6 +54,8 @@ export const E2E_CHANNELS = {
   staffOnly: { id: "400000000000000003", name: "staff-only" },
   voice: { id: "400000000000000004", name: "雑談" },
   category: { id: "400000000000000005", name: "予定" },
+  stage: { id: "400000000000000006", name: "発表会ステージ" },
+  voiceNoPerm: { id: "400000000000000007", name: "制限ボイス" },
 } as const;
 
 /** テストに出てくるギルド (Discord モックの応答と guilds テーブルの行のもと) */

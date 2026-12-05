@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        UPDATE events\n        SET name = $3, description = $4, location = $5, notifications = $6, color = $7, is_all_day = $8, start_at = $9, end_at = $10, updated_by = $11, updated_at = $12, notification_mentions = COALESCE($13::jsonb, notification_mentions)\n        WHERE id = $1 AND guild_id = $2 AND deleted_at IS NULL\n        RETURNING id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at,\n                  NULL::text AS \"discord_scheduled_event_id?\"\n        ",
+  "query": "\n        UPDATE events\n        SET name = $3, description = $4, location = $5, notifications = $6, color = $7, is_all_day = $8, start_at = $9, end_at = $10, updated_by = $11, updated_at = $12, notification_mentions = COALESCE($13::jsonb, notification_mentions)\n        WHERE id = $1 AND guild_id = $2 AND deleted_at IS NULL\n        RETURNING id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at,\n                  NULL::text AS \"discord_scheduled_event_id?\",\n                  NULL::text AS \"discord_scheduled_event_entity_type?\",\n                  NULL::text AS \"discord_scheduled_event_channel_id?\"\n        ",
   "describe": {
     "columns": [
       {
@@ -173,6 +173,18 @@
         "name": "discord_scheduled_event_id?",
         "type_info": "Text",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 16,
+        "name": "discord_scheduled_event_entity_type?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 17,
+        "name": "discord_scheduled_event_channel_id?",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -208,8 +220,10 @@
       true,
       true,
       true,
+      null,
+      null,
       null
     ]
   },
-  "hash": "8fd421d976c9736c4012f66cb72b7129f84699c3a1afa25a634b9268678b5d0d"
+  "hash": "7cd832e7d4d3f9cc7691b66c40f1b6b3c93c08a944f79d94a9bdbfd5b7fb113f"
 }

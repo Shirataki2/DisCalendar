@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at\n        FROM events WHERE guild_id = $1 AND deleted_at IS NULL AND (series_id IS NULL OR (start_at < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Tokyo') + INTERVAL '730 days' AND end_at >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Tokyo') - INTERVAL '366 days')) ORDER BY start_at, id\n        ",
+  "query": "\n        SELECT e.id, e.guild_id, e.name, e.description, e.location, e.notifications, e.notification_mentions, e.color, e.is_all_day,\n               e.start_at, e.end_at, e.created_at, e.created_by, e.updated_by, e.updated_at,\n               l.scheduled_event_id AS \"discord_scheduled_event_id?\",\n               l.entity_type AS \"discord_scheduled_event_entity_type?\",\n               l.channel_id AS \"discord_scheduled_event_channel_id?\"\n        FROM events e\n        LEFT JOIN event_discord_links l ON l.event_id = e.id\n        WHERE e.guild_id = ANY($1) AND e.deleted_at IS NULL AND e.start_at < $3 AND e.end_at >= $2\n        ORDER BY e.start_at, e.id\n        ",
   "describe": {
     "columns": [
       {
@@ -167,11 +167,46 @@
             "name": "updated_at"
           }
         }
+      },
+      {
+        "ordinal": 15,
+        "name": "discord_scheduled_event_id?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "event_discord_links",
+            "name": "scheduled_event_id"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "discord_scheduled_event_entity_type?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "event_discord_links",
+            "name": "entity_type"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "discord_scheduled_event_channel_id?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "event_discord_links",
+            "name": "channel_id"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
-        "Text"
+        "TextArray",
+        "Timestamp",
+        "Timestamp"
       ]
     },
     "nullable": [
@@ -189,8 +224,11 @@
       false,
       true,
       true,
+      true,
+      false,
+      false,
       true
     ]
   },
-  "hash": "19b5fd6735d6383b9681b937eb70950489872faf1a04fdac4886044212d59aec"
+  "hash": "5fa4d5533553c982c31cbaf400b65eab011bac799bbc6a4752f0a200f8a58eb8"
 }

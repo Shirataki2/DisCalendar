@@ -323,6 +323,8 @@ pub async fn update_event(
     // 変更前の値を引き継ぐ (`events::update` の戻り値は常に None のため、そのままだと
     // レスポンスと監査ログの after が「連携解除」に見えてしまう)
     after.discord_scheduled_event_id = before.discord_scheduled_event_id.clone();
+    after.discord_scheduled_event_entity_type = before.discord_scheduled_event_entity_type;
+    after.discord_scheduled_event_channel_id = before.discord_scheduled_event_channel_id.clone();
     crate::event_history::record_many(
         &mut tx,
         guild_id,

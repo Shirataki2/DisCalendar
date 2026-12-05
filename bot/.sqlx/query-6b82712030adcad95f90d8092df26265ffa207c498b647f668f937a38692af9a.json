@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at\n        FROM events WHERE guild_id = $1 AND deleted_at IS NULL AND start_at < $3\n          AND (end_at > $2 OR (end_at = $2 AND (is_all_day OR start_at = end_at)))\n        ORDER BY start_at, id\n    ",
+  "query": "\n                SELECT e.id, e.guild_id, e.name, e.description, e.location, e.notifications, e.notification_mentions, e.color, e.is_all_day, e.start_at, e.end_at, e.created_at, e.created_by, e.updated_by, e.updated_at,\n                       l.entity_type AS \"discord_entity_type?\", l.channel_id AS \"discord_channel_id?\"\n                FROM events e\n                LEFT JOIN event_discord_links l ON l.event_id = e.id\n                WHERE e.guild_id = $1 AND e.deleted_at IS NULL\n                  AND (e.name ILIKE $2 ESCAPE '\\' OR e.description ILIKE $2 ESCAPE '\\')\n                  AND (e.series_id IS NULL OR (e.start_at < $3::timestamp + INTERVAL '730 days' AND e.end_at >= $3::timestamp - INTERVAL '366 days'))\n                ORDER BY e.start_at, e.id LIMIT $4\n                ",
   "describe": {
     "columns": [
       {
@@ -167,13 +167,36 @@
             "name": "updated_at"
           }
         }
+      },
+      {
+        "ordinal": 15,
+        "name": "discord_entity_type?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "event_discord_links",
+            "name": "entity_type"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "discord_channel_id?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "event_discord_links",
+            "name": "channel_id"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
         "Text",
+        "Text",
         "Timestamp",
-        "Timestamp"
+        "Int8"
       ]
     },
     "nullable": [
@@ -191,8 +214,10 @@
       false,
       true,
       true,
+      true,
+      false,
       true
     ]
   },
-  "hash": "01e5d0c9eaf3ba8d5bc935154fc03e34134105a4eaf1ef1248e4e9c0d91b252f"
+  "hash": "6b82712030adcad95f90d8092df26265ffa207c498b647f668f937a38692af9a"
 }

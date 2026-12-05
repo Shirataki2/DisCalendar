@@ -219,20 +219,25 @@ describe("toApiEventInput", () => {
     });
   });
 
-  it("Discord 連携済みの予定はドラッグしても連携を引き継ぐ", () => {
+  it("Discord 連携済みの予定はドラッグ時に連携を維持し、開催チャンネル ID は省略してサーバー側の設定を保つ", () => {
     const moved = fakeEventApi({
       start: day(24, 13),
       end: day(24, 14, 30),
       allDay: false,
     });
     // 移動先 (8/24 13:00 JST) より前を「今」として渡す
-    expect(
-      toApiEventInput(
-        moved,
-        { ...event, discord_scheduled_event_id: "9001" },
-        new Date(Date.UTC(2026, 7, 24, 3, 0)),
-      ).discord_scheduled_event,
-    ).toBe(true);
+    const input = toApiEventInput(
+      moved,
+      {
+        ...event,
+        discord_scheduled_event_id: "9001",
+        discord_scheduled_event_entity_type: "voice",
+        discord_scheduled_event_channel_id: "400000000000000004",
+      },
+      new Date(Date.UTC(2026, 7, 24, 3, 0)),
+    );
+    expect(input.discord_scheduled_event).toBe(true);
+    expect("discord_scheduled_event_channel_id" in input).toBe(false);
   });
 
   it("過去へドラッグしたら連携を落とす (api が拒否して移動ごと取り消されるのを防ぐ)", () => {

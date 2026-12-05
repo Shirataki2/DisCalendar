@@ -43,7 +43,9 @@ pub async fn delete_guild_events(
         r#"
         SELECT e.id, e.guild_id, e.name, e.description, e.location, e.notifications, e.notification_mentions, e.color, e.is_all_day,
                e.start_at, e.end_at, e.created_at, e.created_by, e.updated_by, e.updated_at,
-               l.scheduled_event_id AS "discord_scheduled_event_id?"
+               l.scheduled_event_id AS "discord_scheduled_event_id?",
+               l.entity_type AS "discord_scheduled_event_entity_type?",
+               l.channel_id AS "discord_scheduled_event_channel_id?"
         FROM events e
         LEFT JOIN event_discord_links l ON l.event_id = e.id
         WHERE e.guild_id = $1
@@ -68,7 +70,10 @@ pub async fn delete_guild_events(
     let deleted: i64 = sqlx::query_scalar(
         "WITH deleted AS (
             DELETE FROM events e WHERE guild_id=$1
-            RETURNING e.*, (SELECT scheduled_event_id FROM event_discord_links WHERE event_id=e.id) AS discord_scheduled_event_id,
+            RETURNING e.*,
+                (SELECT scheduled_event_id FROM event_discord_links WHERE event_id=e.id) AS discord_scheduled_event_id,
+                (SELECT entity_type FROM event_discord_links WHERE event_id=e.id) AS discord_scheduled_event_entity_type,
+                (SELECT channel_id FROM event_discord_links WHERE event_id=e.id) AS discord_scheduled_event_channel_id,
                 (SELECT jsonb_build_object('series_id',s.id,'original_start_at',e.original_start_at,'rule',s.recurrence,'version',s.version,'is_exception',EXISTS(SELECT 1 FROM event_series_exceptions x WHERE x.event_id=e.id)) FROM event_series s WHERE s.id=e.series_id) AS recurrence
         ), queued AS (
             INSERT INTO guild_webhook_outbox (webhook_id,event_id,kind,payload,actor_id,generation)

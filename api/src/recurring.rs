@@ -46,7 +46,9 @@ pub fn validate_recurring_fields(input: &EventInput) -> Result<(), ApiError> {
             "終日の繰り返し予定は開始・終了を0時で指定してください".into(),
         ));
     }
-    if input.discord_scheduled_event == Some(true) {
+    if input.discord_scheduled_event == Some(true)
+        || matches!(input.discord_scheduled_event_channel_id, Some(Some(_)))
+    {
         return Err(ApiError::BadRequest(
             "繰り返し予定はDiscordイベントと連携できません".into(),
         ));
@@ -92,6 +94,7 @@ fn template(input: &EventInput) -> Result<serde_json::Value, ApiError> {
         "scope",
         "expected_series_version",
         "discord_scheduled_event",
+        "discord_scheduled_event_channel_id",
     ] {
         value.as_object_mut().unwrap().remove(key);
     }

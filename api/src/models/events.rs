@@ -8,7 +8,10 @@ use super::{
     notification_mentions::{self, NotificationMention},
     notifications::{NOTIFICATION_NUM_MAX, NOTIFICATION_NUM_MIN, Notification},
 };
-use crate::error::ApiError;
+use crate::{
+    discord::{DiscordEventEntityType, is_snowflake},
+    error::ApiError,
+};
 
 /// タイトルの最大文字数 (旧 Web のフォームと同じ)
 pub const NAME_MAX_CHARS: usize = 32;
@@ -37,6 +40,23 @@ pub struct EventRow {
     pub updated_at: Option<NaiveDateTime>,
     /// 連携している Discord スケジュールイベントの ID (`event_discord_links`、#94)。未連携なら `None`
     pub discord_scheduled_event_id: Option<String>,
+    /// 連携している Discord スケジュールイベントの種別 (`external` / `voice` / `stage`、#325)。未連携なら `None`
+    pub discord_scheduled_event_entity_type: Option<String>,
+    /// 連携している Discord スケジュールイベントの開催チャンネル ID (#325)。外部イベントまたは未連携なら `None`
+    pub discord_scheduled_event_channel_id: Option<String>,
+}
+
+impl EventRow {
+    pub fn discord_entity_type(&self) -> Option<DiscordEventEntityType> {
+        self.discord_scheduled_event_entity_type
+            .as_deref()
+            .and_then(DiscordEventEntityType::parse_db)
+            .or_else(|| {
+                self.discord_scheduled_event_id
+                    .as_ref()
+                    .map(|_| DiscordEventEntityType::External)
+            })
+    }
 }
 
 /// API レスポンスの予定。日時はタイムゾーンなしの JST (`YYYY-MM-DDTHH:MM:SS`)
@@ -68,10 +88,16 @@ pub struct Event {
     /// 連携している Discord スケジュールイベントの ID。未連携なら `null`
     #[schema(example = "1024667289529835550")]
     pub discord_scheduled_event_id: Option<String>,
+    /// 連携している Discord スケジュールイベントの開催場所種別 (`external` / `voice` / `stage`、#325)。未連携なら `null`
+    pub discord_scheduled_event_entity_type: Option<DiscordEventEntityType>,
+    /// 連携している Discord スケジュールイベントの開催チャンネル ID (#325)。外部イベントまたは未連携なら `null`
+    #[schema(example = "782502586817314821")]
+    pub discord_scheduled_event_channel_id: Option<String>,
 }
 
 impl From<EventRow> for Event {
     fn from(row: EventRow) -> Self {
+        let discord_scheduled_event_entity_type = row.discord_entity_type();
         Self {
             recurrence: None,
             id: row.id,
@@ -91,8 +117,20 @@ impl From<EventRow> for Event {
             updated_by: row.updated_by,
             updated_at: row.updated_at,
             discord_scheduled_event_id: row.discord_scheduled_event_id,
+            discord_scheduled_event_entity_type,
+            discord_scheduled_event_channel_id: row.discord_scheduled_event_channel_id,
         }
     }
+}
+
+/// JSON でキー省略 (`None`) と明示的な `null` (`Some(None)`) を区別するデシリアライザ
+fn deserialize_optional_nullable_string<'de, D>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<String>::deserialize(deserializer).map(Some)
 }
 
 /// 予定の作成・更新リクエスト
@@ -135,9 +173,27 @@ pub struct EventInput {
     /// (このフラグを知らない古いクライアントからの更新で、既存の連携が意図せず外れないため)
     #[serde(default)]
     pub discord_scheduled_event: Option<bool>,
+    /// Discord スケジュールイベントの開催チャンネル ID (ボイス / ステージ、#325)。
+    /// `None` (省略) は作成時は外部イベント、更新時は現在の設定を維持。
+    /// `Some(None)` (明示 `null`) は外部イベント (場所を入力) を指定。
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_optional_nullable_string"
+    )]
+    #[schema(value_type = Option<String>)]
+    pub discord_scheduled_event_channel_id: Option<Option<String>>,
 }
 
 impl EventInput {
+    /// 省略時を補完した実効チャンネル ID (連携 OFF のときは呼び出し側で `None` として扱う)
+    pub fn resolved_discord_channel_id<'a>(&'a self, existing: Option<&'a str>) -> Option<&'a str> {
+        match &self.discord_scheduled_event_channel_id {
+            None => existing,
+            Some(None) => None,
+            Some(Some(id)) => Some(id.as_str()),
+        }
+    }
     pub fn normalized_location(&self) -> Option<&str> {
         self.location
             .as_deref()
@@ -247,7 +303,20 @@ pub fn validate_discord_flag(
     now: NaiveDateTime,
 ) -> Result<(), ApiError> {
     if !discord_scheduled_event {
+        if matches!(input.discord_scheduled_event_channel_id, Some(Some(_))) {
+            return Err(ApiError::BadRequest(
+                "discord_scheduled_event_channel_id requires discord_scheduled_event to be true"
+                    .into(),
+            ));
+        }
         return Ok(());
+    }
+    if let Some(Some(channel_id)) = &input.discord_scheduled_event_channel_id
+        && !is_snowflake(channel_id)
+    {
+        return Err(ApiError::BadRequest(
+            "discord_scheduled_event_channel_id must be a valid Discord channel ID".into(),
+        ));
     }
     // Discord へ実際に送る開始時刻で判定する。終日予定は時刻を切り捨てた開始日の 0:00 を
     // 送るので (`ScheduledEventPayload::new`)、未正規化の `start_at` で見ると、
@@ -311,7 +380,9 @@ pub async fn list_between(
         r#"
         SELECT e.id, e.guild_id, e.name, e.description, e.location, e.notifications, e.notification_mentions, e.color, e.is_all_day,
                e.start_at, e.end_at, e.created_at, e.created_by, e.updated_by, e.updated_at,
-               l.scheduled_event_id AS "discord_scheduled_event_id?"
+               l.scheduled_event_id AS "discord_scheduled_event_id?",
+               l.entity_type AS "discord_scheduled_event_entity_type?",
+               l.channel_id AS "discord_scheduled_event_channel_id?"
         FROM events e
         LEFT JOIN event_discord_links l ON l.event_id = e.id
         WHERE e.guild_id = $1 AND e.deleted_at IS NULL AND e.start_at < $3 AND e.end_at >= $2
@@ -339,7 +410,9 @@ pub async fn list_between_guilds(
         r#"
         SELECT e.id, e.guild_id, e.name, e.description, e.location, e.notifications, e.notification_mentions, e.color, e.is_all_day,
                e.start_at, e.end_at, e.created_at, e.created_by, e.updated_by, e.updated_at,
-               l.scheduled_event_id AS "discord_scheduled_event_id?"
+               l.scheduled_event_id AS "discord_scheduled_event_id?",
+               l.entity_type AS "discord_scheduled_event_entity_type?",
+               l.channel_id AS "discord_scheduled_event_channel_id?"
         FROM events e
         LEFT JOIN event_discord_links l ON l.event_id = e.id
         WHERE e.guild_id = ANY($1) AND e.deleted_at IS NULL AND e.start_at < $3 AND e.end_at >= $2
@@ -368,7 +441,9 @@ pub async fn list_for_feed(
         r#"
         SELECT e.id, e.guild_id, e.name, e.description, e.location, e.notifications, e.notification_mentions, e.color, e.is_all_day,
                e.start_at, e.end_at, e.created_at, e.created_by, e.updated_by, e.updated_at,
-               l.scheduled_event_id AS "discord_scheduled_event_id?"
+               l.scheduled_event_id AS "discord_scheduled_event_id?",
+               l.entity_type AS "discord_scheduled_event_entity_type?",
+               l.channel_id AS "discord_scheduled_event_channel_id?"
         FROM events e
         LEFT JOIN event_discord_links l ON l.event_id = e.id
         WHERE e.guild_id = $1 AND e.deleted_at IS NULL
@@ -436,7 +511,9 @@ pub async fn create_with_actor<'e>(
         INSERT INTO events (guild_id, name, description, location, notifications, color, is_all_day, start_at, end_at, created_at, created_by, notification_mentions)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12::jsonb, '[]'::jsonb))
         RETURNING id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at,
-                  NULL::text AS "discord_scheduled_event_id?"
+                  NULL::text AS "discord_scheduled_event_id?",
+                  NULL::text AS "discord_scheduled_event_entity_type?",
+                  NULL::text AS "discord_scheduled_event_channel_id?"
         "#,
         guild_id,
         input.name,
@@ -465,7 +542,9 @@ pub async fn find_by_id(pool: &PgPool, guild_id: &str, id: i32) -> sqlx::Result<
         r#"
         SELECT e.id, e.guild_id, e.name, e.description, e.location, e.notifications, e.notification_mentions, e.color, e.is_all_day,
                e.start_at, e.end_at, e.created_at, e.created_by, e.updated_by, e.updated_at,
-               l.scheduled_event_id AS "discord_scheduled_event_id?"
+               l.scheduled_event_id AS "discord_scheduled_event_id?",
+               l.entity_type AS "discord_scheduled_event_entity_type?",
+               l.channel_id AS "discord_scheduled_event_channel_id?"
         FROM events e
         LEFT JOIN event_discord_links l ON l.event_id = e.id
         WHERE e.id = $1 AND e.guild_id = $2 AND e.deleted_at IS NULL
@@ -496,7 +575,9 @@ pub async fn find_by_id_for_update(
         r#"
         SELECT id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day,
                start_at, end_at, created_at, created_by, updated_by, updated_at,
-               NULL::text AS "discord_scheduled_event_id?"
+               NULL::text AS "discord_scheduled_event_id?",
+               NULL::text AS "discord_scheduled_event_entity_type?",
+               NULL::text AS "discord_scheduled_event_channel_id?"
         FROM events
         WHERE id = $1 AND guild_id = $2 AND deleted_at IS NULL
         FOR UPDATE
@@ -509,7 +590,11 @@ pub async fn find_by_id_for_update(
     let Some(mut row) = row else {
         return Ok(None);
     };
-    row.discord_scheduled_event_id = super::event_links::get(&mut *conn, guild_id, id).await?;
+    if let Some(link) = super::event_links::get(&mut *conn, guild_id, id).await? {
+        row.discord_scheduled_event_id = Some(link.scheduled_event_id);
+        row.discord_scheduled_event_entity_type = Some(link.entity_type.as_str().to_owned());
+        row.discord_scheduled_event_channel_id = link.channel_id;
+    }
     Ok(Some(row))
 }
 
@@ -551,7 +636,9 @@ pub async fn update_if_unlinked_with_actor<'e>(
         WHERE id = $1 AND guild_id = $2 AND deleted_at IS NULL
           AND NOT EXISTS (SELECT 1 FROM event_discord_links l WHERE l.event_id = events.id)
         RETURNING id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at,
-                  NULL::text AS "discord_scheduled_event_id?"
+                  NULL::text AS "discord_scheduled_event_id?",
+                  NULL::text AS "discord_scheduled_event_entity_type?",
+                  NULL::text AS "discord_scheduled_event_channel_id?"
         "#,
         id,
         guild_id,
@@ -606,7 +693,9 @@ pub async fn update_with_actor<'e>(
         SET name = $3, description = $4, location = $5, notifications = $6, color = $7, is_all_day = $8, start_at = $9, end_at = $10, updated_by = $11, updated_at = $12, notification_mentions = COALESCE($13::jsonb, notification_mentions)
         WHERE id = $1 AND guild_id = $2 AND deleted_at IS NULL
         RETURNING id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at,
-                  NULL::text AS "discord_scheduled_event_id?"
+                  NULL::text AS "discord_scheduled_event_id?",
+                  NULL::text AS "discord_scheduled_event_entity_type?",
+                  NULL::text AS "discord_scheduled_event_channel_id?"
         "#,
         id,
         guild_id,
@@ -702,7 +791,9 @@ pub async fn restore<'e>(
         SET deleted_at = NULL, deleted_by = NULL
         WHERE id = $1 AND guild_id = $2 AND deleted_at IS NOT NULL
         RETURNING id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at,
-                  NULL::text AS "discord_scheduled_event_id?"
+                  NULL::text AS "discord_scheduled_event_id?",
+                  NULL::text AS "discord_scheduled_event_entity_type?",
+                  NULL::text AS "discord_scheduled_event_channel_id?"
         "#,
         id,
         guild_id
@@ -857,6 +948,7 @@ mod tests {
             start_at: "2026-08-22T10:00:00".parse().unwrap(),
             end_at: "2026-08-22T11:00:00".parse().unwrap(),
             discord_scheduled_event: None,
+            discord_scheduled_event_channel_id: None,
         }
     }
 
@@ -1039,5 +1131,64 @@ mod tests {
             unit: NotificationUnit::Minutes,
         }];
         assert!(i.validate_update(&previous).is_err());
+    }
+
+    #[test]
+    fn validates_discord_channel_id_flag_and_format() {
+        let now = "2026-08-22T09:00:00".parse().unwrap();
+        // 連携 OFF のときに channel_id を指定するとエラー
+        let mut i = input();
+        i.discord_scheduled_event = Some(false);
+        i.discord_scheduled_event_channel_id = Some(Some("400000000000000004".into()));
+        assert!(validate_discord_flag(&i, false, now).is_err());
+
+        // 連携 ON でも非 Snowflake はエラー
+        i.discord_scheduled_event = Some(true);
+        i.discord_scheduled_event_channel_id = Some(Some("not-a-snowflake".into()));
+        assert!(validate_discord_flag(&i, true, now).is_err());
+
+        // 正常な Snowflake は通る
+        i.discord_scheduled_event_channel_id = Some(Some("400000000000000004".into()));
+        assert!(validate_discord_flag(&i, true, now).is_ok());
+
+        // JSON 省略 (None) vs 明示 null (Some(None)) の区別
+        let omitted: EventInput = serde_json::from_value(serde_json::json!({
+            "name": "a", "color": "#2196F3",
+            "start_at": "2026-08-22T10:00:00", "end_at": "2026-08-22T11:00:00"
+        }))
+        .unwrap();
+        assert_eq!(omitted.discord_scheduled_event_channel_id, None);
+        assert_eq!(
+            omitted.resolved_discord_channel_id(Some("123")),
+            Some("123")
+        );
+
+        let explicit_null: EventInput = serde_json::from_value(serde_json::json!({
+            "name": "a", "color": "#2196F3",
+            "start_at": "2026-08-22T10:00:00", "end_at": "2026-08-22T11:00:00",
+            "discord_scheduled_event_channel_id": null
+        }))
+        .unwrap();
+        assert_eq!(explicit_null.discord_scheduled_event_channel_id, Some(None));
+        assert_eq!(explicit_null.resolved_discord_channel_id(Some("123")), None);
+
+        // API トークンの冪等性ハッシュで「省略」と「明示 null」を区別できること
+        let omitted_json = serde_json::to_value(&omitted).unwrap();
+        let explicit_null_json = serde_json::to_value(&explicit_null).unwrap();
+        assert!(
+            omitted_json
+                .as_object()
+                .unwrap()
+                .get("discord_scheduled_event_channel_id")
+                .is_none()
+        );
+        assert_eq!(
+            explicit_null_json
+                .as_object()
+                .unwrap()
+                .get("discord_scheduled_event_channel_id"),
+            Some(&serde_json::Value::Null)
+        );
+        assert_ne!(omitted_json, explicit_null_json);
     }
 }

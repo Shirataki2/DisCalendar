@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n                SELECT id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at\n                FROM events WHERE guild_id = $1 AND deleted_at IS NULL\n                  AND (name ILIKE $2 ESCAPE '\\' OR description ILIKE $2 ESCAPE '\\')\n                  AND (series_id IS NULL OR (start_at < $3::timestamp + INTERVAL '730 days' AND end_at >= $3::timestamp - INTERVAL '366 days'))\n                ORDER BY start_at, id LIMIT $4\n                ",
+  "query": "\n        SELECT id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day,\n               start_at, end_at, created_at, created_by, updated_by, updated_at,\n               NULL::text AS \"discord_scheduled_event_id?\",\n               NULL::text AS \"discord_scheduled_event_entity_type?\",\n               NULL::text AS \"discord_scheduled_event_channel_id?\"\n        FROM events\n        WHERE id = $1 AND guild_id = $2 AND deleted_at IS NULL\n        FOR UPDATE\n        ",
   "describe": {
     "columns": [
       {
@@ -167,14 +167,30 @@
             "name": "updated_at"
           }
         }
+      },
+      {
+        "ordinal": 15,
+        "name": "discord_scheduled_event_id?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 16,
+        "name": "discord_scheduled_event_entity_type?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 17,
+        "name": "discord_scheduled_event_channel_id?",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Text",
-        "Text",
-        "Timestamp",
-        "Int8"
+        "Int4",
+        "Text"
       ]
     },
     "nullable": [
@@ -192,8 +208,11 @@
       false,
       true,
       true,
-      true
+      true,
+      null,
+      null,
+      null
     ]
   },
-  "hash": "23075d212c94ccb3ef53d590c844e062bb8bcc3e8394729075546a2cddeeff82"
+  "hash": "6ffdcf0597e639fe6c49a35dba198d0697cdffe40284430ae6abc9965d6b7857"
 }

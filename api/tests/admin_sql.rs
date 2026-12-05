@@ -42,6 +42,7 @@ fn input(name: &str) -> EventInput {
         start_at: dt("2026-08-22T10:00:00"),
         end_at: dt("2026-08-22T11:00:00"),
         discord_scheduled_event: None,
+        discord_scheduled_event_channel_id: None,
     }
 }
 

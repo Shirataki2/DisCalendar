@@ -145,7 +145,36 @@ pub async fn download_feed(
     )
     .await?;
     let rows = events::list_for_feed(&state.pool, &guild.guild_id, since).await?;
-    let body = ical::render_feed(&guild, &rows, &state.site_base_url, chrono::Utc::now());
+    let needs_public_channels = rows.iter().any(|row| {
+        row.location.as_deref().is_none_or(|v| v.is_empty())
+            && row.discord_scheduled_event_channel_id.is_some()
+    });
+    let public_channel_ids = if needs_public_channels {
+        match state
+            .discord
+            .public_event_channel_ids(&guild.guild_id)
+            .await
+        {
+            Ok(ids) => ids,
+            Err(err) => {
+                tracing::warn!(
+                    guild_id = %guild.guild_id,
+                    error = %err,
+                    "could not resolve public Discord channels for iCal feed; omitting channel URLs"
+                );
+                std::collections::HashSet::new()
+            }
+        }
+    } else {
+        std::collections::HashSet::new()
+    };
+    let body = ical::render_feed(
+        &guild,
+        &rows,
+        &state.site_base_url,
+        chrono::Utc::now(),
+        &public_channel_ids,
+    );
     Ok(HttpResponse::Ok()
         .content_type("text/calendar; charset=utf-8")
         .insert_header((header::CACHE_CONTROL, CACHE_CONTROL))

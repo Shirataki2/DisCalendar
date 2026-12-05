@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n                SELECT id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at\n                FROM events WHERE guild_id = $1 AND deleted_at IS NULL\n                  AND (name ILIKE $2 ESCAPE '\\' OR description ILIKE $2 ESCAPE '\\')\n                  AND start_at <= $3 AND (series_id IS NULL OR end_at >= $3::timestamp - INTERVAL '366 days')\n                ORDER BY start_at DESC, id DESC LIMIT $4\n                ",
+  "query": "\n        INSERT INTO events (guild_id, name, description, location, notifications, color, is_all_day, start_at, end_at, created_at, created_by)\n        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)\n        RETURNING id, guild_id, name, description, location, notifications, notification_mentions, color, is_all_day, start_at, end_at, created_at, created_by, updated_by, updated_at,\n                  NULL::text AS \"discord_entity_type?\", NULL::text AS \"discord_channel_id?\"\n        ",
   "describe": {
     "columns": [
       {
@@ -167,14 +167,33 @@
             "name": "updated_at"
           }
         }
+      },
+      {
+        "ordinal": 15,
+        "name": "discord_entity_type?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 16,
+        "name": "discord_channel_id?",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
         "Text",
         "Text",
+        "Text",
+        "Text",
+        "Jsonb",
+        "Text",
+        "Bool",
         "Timestamp",
-        "Int8"
+        "Timestamp",
+        "Timestamp",
+        "Text"
       ]
     },
     "nullable": [
@@ -192,8 +211,10 @@
       false,
       true,
       true,
-      true
+      true,
+      null,
+      null
     ]
   },
-  "hash": "6500aacfdd62d027f6b075fefce44ca0a827d052569c3484cf0fa468d0fd769f"
+  "hash": "26ff66284d6dede260f3eaf513966c8fa5ec958334135b92f907b8cede02c35d"
 }
