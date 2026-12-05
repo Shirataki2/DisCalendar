@@ -7,8 +7,14 @@ import { parseEnv } from "node:util";
 
 export const WEB_DIR = path.resolve(__dirname, "..");
 export const REPO_ROOT = path.resolve(WEB_DIR, "..");
-/** ログイン済みブラウザの storageState (global-setup.ts が書き、use.storageState で読む)。git 管理外 */
-export const STORAGE_STATE = path.join(WEB_DIR, "e2e/.auth/user.json");
+/**
+ * ログイン済みブラウザの storageState (global-setup.ts が書き、use.storageState で読む)。git 管理外。
+ * 並列実行 (run-parallel.mjs) では分割ごとに別のファイルにする
+ */
+export const STORAGE_STATE = path.resolve(
+  WEB_DIR,
+  process.env.E2E_STORAGE_STATE ?? "e2e/.auth/user.json",
+);
 
 export const WEB_PORT = portFromEnv("E2E_WEB_PORT", 3100);
 export const API_PORT = portFromEnv("E2E_API_PORT", 8180);

@@ -1,3 +1,4 @@
+import path from "node:path";
 import createMDX from "@next/mdx";
 import { withSentryConfig } from "@sentry/nextjs";
 import { withSerwist } from "@serwist/turbopack";
@@ -6,7 +7,19 @@ import type { NextConfig } from "next";
 // Rust API (api/) の URL。rewrites はサーバー側で解決されるので、この値がブラウザに出ることはない
 const API_URL = process.env.API_URL ?? "http://127.0.0.1:8080";
 
+// E2E の並列実行 (pnpm e2e:parallel、e2e/run-parallel.mjs) では分割ごとに next dev を立てるので、
+// 出力先を分けないと .next/ のロックで 2 つ目以降が起動できない。出力先を変えると Next は
+// tsconfig.json の include に `<distDir>/types/**/*.ts` を書き足すため、tsconfig も分割ごとの
+// 使い捨てのもの (出力先の 1 つ上。run-parallel.mjs が作る。git 管理外) に向ける。未設定なら通常どおり
+const E2E_DIST_DIR = process.env.E2E_NEXT_DIST_DIR;
+
 const nextConfig: NextConfig = {
+  ...(E2E_DIST_DIR && {
+    distDir: E2E_DIST_DIR,
+    typescript: {
+      tsconfigPath: path.join(E2E_DIST_DIR, "..", "tsconfig.json"),
+    },
+  }),
   // Docker 用に .next/standalone/ へ実行に必要なファイルだけを出力する (web/Dockerfile)
   output: "standalone",
   // Node 22.12+ の require() は @swc/helpers の exports の "module-sync" 条件で ESM 側 (esm/*.js) を選ぶが、

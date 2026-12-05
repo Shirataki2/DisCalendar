@@ -12,6 +12,7 @@ web のユニットテスト (Vitest) と E2E (Playwright) がある。api / bot
 cd web
 pnpm test     # Vitest: src/**/*.test.ts (純粋ロジック: 予定フォームのスキーマ・API との変換・終日予定の 1 日ずらし・エラー整形)
 pnpm e2e      # Playwright: e2e/*.spec.ts (初回は pnpm exec playwright install chromium でブラウザを入れる)
+pnpm e2e:parallel  # 同じテストを 4 分割して同時に流す (手元で全件を流すならこちらが速い。後述)
 pnpm shot     # 同じ環境で LP / 使い方のスクリーンショット (src/assets/) を撮り直す (後述)
 ```
 
@@ -29,6 +30,11 @@ E2E は api (Rust) + Postgres + Next.js を自動で立ち上げ、ログイン 
 - テストは DB と admin ギルドを共有しているので 1 ワーカーで順に動く。CI ではファイル単位で 4 つに分け (`--shard`)、
   分割ごとに別のランナーで Postgres・api・web を立てて並べて流す。手元で一部だけ流すなら `pnpm e2e --shard=1/4` も使える
   (ファイルの組み合わせが変わるので、別のファイルが残した状態に頼るテストを書かない)
+- 手元で全件を流すときは `pnpm e2e:parallel` (`web/e2e/run-parallel.mjs`) を使うと、CI と同じ分割を 1 台の上で同時に動かせる。
+  api を 1 回だけビルドしてから、分割 i (1 始まり) ごとに web `3110+i` / api `8280+i` / Discord モック `8300+i` / 添付ストレージのモック `8320+i`、
+  DB は通常の E2E 用 DB 名に `_i` を付けたもの、`next dev` の出力先は `web/.next-e2e/i/dist/` を使う (どれも通常の `pnpm e2e` や dev とぶつからない)。
+  分割数は `--shards=6` (または `E2E_SHARDS`) で変えられ、それ以外の引数 (ファイル名や `-g`) は各分割の `playwright test` に渡る。
+  失敗時の成果物は `web/test-results/shard-<i>/`。分割ごとに `next dev` と api が立つので、4 分割でメモリを数 GB 使う
 - 失敗時のスクリーンショットは `web/test-results/`、CI では分割ごとの `playwright-report-<番号>` アーティファクト (`pnpm exec playwright show-report` で見られる)
 
 設定は [web/playwright.config.ts](../web/playwright.config.ts) と [web/vitest.config.mts](../web/vitest.config.mts)。

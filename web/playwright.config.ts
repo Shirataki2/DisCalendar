@@ -40,6 +40,10 @@ const sharedEnv = {
   DISCORD_API_BASE_URL: DISCORD_MOCK_URL,
   // MCP有効の画面テストでも実資格情報は使用しない。
   MCP_INTROSPECTION_SECRET: "e2e-mcp-introspection-secret-not-for-production",
+  // MCP の有効・無効はこのプロセス (テストの skip 判定と ensure-db.mjs の DDL) と揃える。
+  // 渡さないと web は web/.env.local の MCP_ENABLED=true を読み、専用テーブルの無い DB で
+  // Better Auth が schema mismatch を出して全ページが落ちる (新しく作った E2E 用 DB で起きる)
+  MCP_ENABLED: process.env.MCP_ENABLED === "true" ? "true" : "false",
 };
 
 const apiCommand =
@@ -58,6 +62,8 @@ export default defineConfig({
   // 撮影用のテストは重い (画像を書き出すだけでアプリの検証はしない) ので、pnpm e2e / CI では動かさない
   testIgnore: SCREENSHOT ? [] : ["**/screenshots/**"],
   globalSetup: "./e2e/global-setup.ts",
+  // 並列実行 (run-parallel.mjs) では分割ごとに分ける
+  outputDir: process.env.E2E_OUTPUT_DIR ?? "test-results",
   // DB を共有するので並列にしない (テストごとに予定名を変えているが、ドラッグなどで他の予定が邪魔にならないように)。
   // CI は --shard でファイル単位に分け、分割ごとに別の環境で並べて流す (.github/workflows/ci.yml の e2e)
   fullyParallel: false,
@@ -156,6 +162,10 @@ export default defineConfig({
         // next dev で出る TanStack Query devtools のボタンがモバイル相当のテストでタップを遮るので消す
         NEXT_PUBLIC_E2E: "1",
         NEXT_PUBLIC_VAPID_PUBLIC_KEY: pushPublicKey,
+        // 並列実行 (run-parallel.mjs) のときだけ、分割ごとの出力先を next.config.ts に渡す
+        ...(process.env.E2E_NEXT_DIST_DIR && {
+          E2E_NEXT_DIST_DIR: process.env.E2E_NEXT_DIST_DIR,
+        }),
       },
     },
   ],
