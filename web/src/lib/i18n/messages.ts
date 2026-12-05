@@ -1477,4 +1477,8 @@ export const english: Readonly<
     "Cannot edit a Discord event that has already started or ended. Unlink the event to change its date, time, or location.",
   "Discord の開催場所: {before} → {after}":
     "Discord event location: {before} → {after}",
+  "サーバー全体の権限がないため、権限のあるボイス / ステージチャンネルのみ開催場所として選択できます":
+    "Server-wide permission is missing, so only voice or stage channels where you and the bot have permission can be selected.",
+  "連携先の Discord チャンネルでイベントを変更・削除する権限がないため保存できませんでした":
+    "Could not save because you do not have permission to edit or delete events in the linked Discord channel.",
 };

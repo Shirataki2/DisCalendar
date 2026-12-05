@@ -6,7 +6,9 @@ use utoipa::{IntoParams, ToSchema};
 
 use super::{
     GuildMember,
-    events::{EventPath, describe_scheduled_event_error, ensure_can_edit},
+    events::{
+        EventPath, describe_scheduled_event_error, ensure_can_edit, ensure_can_modify_channel_event,
+    },
 };
 use crate::{
     attachments::{AttachmentStorage, SignedUrl},
@@ -189,7 +191,14 @@ pub async fn remove(
     // カバーだった添付を消したら Discord 側の画像も外す (#403)。連携の解除後の削除と同じく
     // ベストエフォートで、失敗しても添付の削除は取り消さない
     if was_cover == Some(true)
-        && let Err(err) = sync_cover(&state, &storage, guild_id, path.event_id).await
+        && let Err(err) = sync_cover(
+            &state,
+            &storage,
+            guild_id,
+            path.event_id,
+            &member.user.discord_user_id,
+        )
+        .await
     {
         tracing::warn!(
             guild_id,
@@ -273,7 +282,15 @@ pub async fn set_cover(
     .await?;
     tx.commit().await?;
 
-    let status = match sync_cover(&state, &storage, guild_id, path.event_id).await {
+    let status = match sync_cover(
+        &state,
+        &storage,
+        guild_id,
+        path.event_id,
+        &member.user.discord_user_id,
+    )
+    .await
+    {
         Ok(true) => CoverSync {
             status: CoverSyncStatus::Synced,
             error: None,
@@ -310,10 +327,15 @@ async fn sync_cover(
     storage: &AttachmentStorage,
     guild_id: &str,
     event_id: i32,
+    actor_user_id: &str,
 ) -> Result<bool, ApiError> {
     let Some(link) = event_links::get(&state.pool, guild_id, event_id).await? else {
         return Ok(false);
     };
+    if let Some(channel_id) = link.channel_id.as_deref() {
+        ensure_can_modify_channel_event(&state.discord, guild_id, channel_id, actor_user_id, false)
+            .await?;
+    }
     let image = match attachments::find_cover(&state.pool, guild_id, event_id).await? {
         Some(row) => Some(storage.get()?.cover_data_uri(&row).await?),
         None => None,

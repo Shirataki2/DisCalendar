@@ -172,6 +172,8 @@ struct Operation {
     expired: bool,
     requires_discord_create: bool,
     requires_bot_create: bool,
+    discord_channel_id: Option<String>,
+    source_discord_channel_id: Option<String>,
 }
 
 async fn lookup(
@@ -180,7 +182,7 @@ async fn lookup(
     guild: &str,
     key: &str,
 ) -> Result<Option<Operation>, ApiError> {
-    Ok(sqlx::query_as("SELECT request_hash, action, result, requires_discord_create, requires_bot_create, created_at < now() - interval '24 hours' AS expired FROM mcp_event_operations WHERE user_id=$1 AND client_id=$2 AND guild_id=$3 AND key_hash=$4")
+    Ok(sqlx::query_as("SELECT request_hash, action, result, requires_discord_create, requires_bot_create, discord_channel_id, source_discord_channel_id, created_at < now() - interval '24 hours' AS expired FROM mcp_event_operations WHERE user_id=$1 AND client_id=$2 AND guild_id=$3 AND key_hash=$4")
         .bind(&user.sub).bind(&user.client_id).bind(guild).bind(key).fetch_optional(pool).await?)
 }
 
@@ -237,12 +239,8 @@ async fn status(
         .await?
         .ok_or_else(|| ApiError::NotFound("operation not found".into()))?;
     let (access, bot) = authorize(&user, &state, &input.guild_id, &op.action).await?;
-    check_discord_permissions(
-        &access,
-        bot,
-        op.requires_discord_create,
-        op.requires_bot_create,
-    )?;
+    recheck_operation_discord_permissions(&state, &user, &input.guild_id, &access, bot, &op)
+        .await?;
     Ok(HttpResponse::Ok().json(replay(op)?))
 }
 
@@ -262,12 +260,15 @@ async fn write(
                 "idempotency key was used with different content".into(),
             ));
         }
-        check_discord_permissions(
+        recheck_operation_discord_permissions(
+            &state,
+            &user,
+            &input.guild_id,
             &access,
             bot_can_create,
-            op.requires_discord_create,
-            op.requires_bot_create,
-        )?;
+            &op,
+        )
+        .await?;
         return Ok(HttpResponse::Ok().json(replay(op)?));
     }
     let mut tx = state.pool.begin().await?;
@@ -362,30 +363,37 @@ async fn write(
         .filter(|_| desired)
         .and_then(|b| b.resolved_discord_channel_id(old_channel_id.as_deref()))
         .map(str::to_owned);
+    let source_channel_id = linked.as_ref().and_then(|_| old_channel_id.clone());
     let target_changed =
         desired && (linked.is_none() || desired_channel_id.as_deref() != old_channel_id.as_deref());
-    let desired_target = if desired {
-        if let Some(cid) = desired_channel_id.as_deref() {
-            Some(
-                crate::routes::events::resolve_discord_target(
-                    &state.discord,
-                    &input.guild_id,
-                    Some(cid),
-                    Some(&access),
-                    target_changed,
-                    true,
-                )
-                .await?,
+    let desired_target = if desired && desired_channel_id.is_none() {
+        // チャンネルイベントから外部イベントへ切り替えるときは変更元チャンネルの権限も確認する (#325)
+        if let Some(src_cid) = source_channel_id.as_deref() {
+            crate::routes::events::ensure_can_modify_channel_event(
+                &state.discord,
+                &input.guild_id,
+                src_cid,
+                &user.discord_user_id,
+                false,
             )
-        } else {
-            check_discord_permissions(&access, bot_can_create, target_changed, true)?;
-            Some(crate::routes::events::ResolvedDiscordTarget {
-                entity_type: crate::discord::DiscordEventEntityType::External,
-                channel_id: None,
-            })
+            .await?;
         }
+        check_discord_permissions(&access, bot_can_create, target_changed, true)?;
+        Some(crate::routes::events::ResolvedDiscordTarget {
+            entity_type: crate::discord::DiscordEventEntityType::External,
+            channel_id: None,
+        })
     } else {
-        None
+        crate::routes::events::authorize_discord_update(
+            &state.discord,
+            &input.guild_id,
+            linked.is_some(),
+            old_channel_id.as_deref(),
+            desired,
+            desired_channel_id.as_deref(),
+            &user.discord_user_id,
+        )
+        .await?
     };
     let row = match (action, &body) {
         ("create", Some(body)) => {
@@ -483,8 +491,8 @@ async fn write(
         .map_err(anyhow::Error::from)?;
     }
     // 外部呼び出しの前にunknownを永続化。プロセス停止・応答喪失後の再送は呼び出さない。
-    sqlx::query("INSERT INTO mcp_event_operations (user_id,client_id,guild_id,key_hash,request_hash,action,event_id,result,discord_state,requires_discord_create,requires_bot_create,discord_event_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)")
-        .bind(&user.sub).bind(&user.client_id).bind(&input.guild_id).bind(&key).bind(fingerprint).bind(action).bind(event_id).bind(&result).bind(result["discord"].as_str().unwrap()).bind(target_changed).bind(desired).bind(&linked).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO mcp_event_operations (user_id,client_id,guild_id,key_hash,request_hash,action,event_id,result,discord_state,requires_discord_create,requires_bot_create,discord_event_id,discord_channel_id,source_discord_channel_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)")
+        .bind(&user.sub).bind(&user.client_id).bind(&input.guild_id).bind(&key).bind(fingerprint).bind(action).bind(event_id).bind(&result).bind(result["discord"].as_str().unwrap()).bind(target_changed).bind(desired).bind(&linked).bind(&desired_channel_id).bind(&source_channel_id).execute(&mut *tx).await?;
     audit(&mut tx, &user, &input.guild_id, event_id, action, &result).await?;
     tx.commit().await?;
     if desired || linked.is_some() {
@@ -532,6 +540,47 @@ fn check_discord_permissions(
         ));
     }
     Ok(())
+}
+
+/// 冪等再送・操作状態照会でも初回書き込みと同じ基準 (外部イベントはギルド権限、
+/// チャンネル指定時は対象・変更元チャンネルの権限上書き含む) で再検証する (#325)
+async fn recheck_operation_discord_permissions(
+    state: &AppState,
+    user: &McpUser,
+    guild_id: &str,
+    access: &crate::discord::MemberAccess,
+    bot_can_create: bool,
+    op: &Operation,
+) -> Result<(), ApiError> {
+    if let Some(src_cid) = op.source_discord_channel_id.as_deref() {
+        crate::routes::events::ensure_can_modify_channel_event(
+            &state.discord,
+            guild_id,
+            src_cid,
+            &user.discord_user_id,
+            !op.requires_bot_create,
+        )
+        .await?;
+    }
+    if let Some(dst_cid) = op.discord_channel_id.as_deref() {
+        if op.requires_discord_create || op.requires_bot_create {
+            crate::routes::events::resolve_discord_target(
+                &state.discord,
+                guild_id,
+                Some(dst_cid),
+                Some(&user.discord_user_id),
+                op.requires_discord_create,
+            )
+            .await?;
+        }
+        return Ok(());
+    }
+    check_discord_permissions(
+        access,
+        bot_can_create,
+        op.requires_discord_create,
+        op.requires_bot_create,
+    )
 }
 
 /// 不明な外部操作を、新しいキーやWeb編集で作り直して重複させない。
@@ -679,8 +728,7 @@ async fn reflect(
                 &state.discord,
                 guild,
                 target.channel_id.as_deref(),
-                Some(access),
-                true,
+                Some(&user.discord_user_id),
                 true,
             )
             .await?;
@@ -1675,6 +1723,172 @@ mod tests {
                 .unwrap(),
             task,
         )
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn channel_overwrite_create_replay_and_status_succeed_without_guild_create_events(
+        pool: PgPool,
+    ) {
+        use crate::discord::Permissions;
+        use std::sync::atomic::AtomicBool;
+
+        let channel_allowed = Arc::new(AtomicBool::new(true));
+        let channel_allowed_srv = channel_allowed.clone();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = HttpServer::new(move || {
+            let channel_allowed = channel_allowed_srv.clone();
+            App::new()
+                .route(
+                    "/users/@me",
+                    web::get().to(|| async { HttpResponse::Ok().json(json!({"id":"999"})) }),
+                )
+                .route(
+                    "/guilds/111",
+                    web::get().to(|| async {
+                        // ギルド全体には CREATE_EVENTS を付けない (チャンネル上書きのみ)
+                        HttpResponse::Ok().json(json!({
+                            "id": "111",
+                            "name": "ギルド",
+                            "icon": null,
+                            "owner_id": "1",
+                            "roles": [{
+                                "id": "111",
+                                "name": "@everyone",
+                                "color": 0,
+                                "position": 0,
+                                "managed": false,
+                                "mentionable": false,
+                                "permissions": Permissions::VIEW_CHANNEL.to_string()
+                            }]
+                        }))
+                    }),
+                )
+                .route(
+                    "/guilds/111/members/{uid}",
+                    web::get().to(|| async { HttpResponse::Ok().json(json!({"roles":[]})) }),
+                )
+                .route(
+                    "/guilds/111/channels",
+                    web::get().to({
+                        let channel_allowed = channel_allowed.clone();
+                        move || {
+                            let channel_allowed = channel_allowed.clone();
+                            async move {
+                                let allow = if channel_allowed.load(Ordering::SeqCst) {
+                                    (Permissions::VIEW_CHANNEL
+                                        | Permissions::CONNECT
+                                        | Permissions::CREATE_EVENTS)
+                                        .to_string()
+                                } else {
+                                    "0".to_owned()
+                                };
+                                HttpResponse::Ok().json(json!([
+                                    {
+                                        "id": "500000000000000001",
+                                        "type": 2,
+                                        "name": "限定VC",
+                                        "position": 0,
+                                        "permission_overwrites": [
+                                            {"id": "333", "type": 1, "allow": allow, "deny": "0"},
+                                            {"id": "999", "type": 1, "allow": (Permissions::VIEW_CHANNEL | Permissions::CONNECT | Permissions::CREATE_EVENTS).to_string(), "deny": "0"}
+                                        ]
+                                    }
+                                ]))
+                            }
+                        }
+                    }),
+                )
+                .route(
+                    "/guilds/111/scheduled-events",
+                    web::post().to(|| async { HttpResponse::Ok().json(json!({"id":"888"})) }),
+                )
+        })
+        .workers(1)
+        .listen(listener)
+        .unwrap()
+        .run();
+        let handle = server.handle();
+        tokio::spawn(server);
+
+        sqlx::query("INSERT INTO guilds (guild_id, name, avatar_url) VALUES ('111','ギルド',NULL)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let state = test_state(pool.clone(), &format!("http://{address}"));
+        let changes = json!({
+            "name": "チャンネル権限のみ作成",
+            "color": "#5865F2",
+            "is_all_day": false,
+            "start_at": "2099-09-13T10:00:00+09:00",
+            "end_at": "2099-09-13T11:00:00+09:00",
+            "discord_scheduled_event": true,
+            "discord_scheduled_event_channel_id": "500000000000000001"
+        });
+
+        // 1. 初回作成が成功
+        let created = result(
+            write(
+                user(),
+                input("ch-overwrite-1", changes.clone()),
+                state.clone(),
+                "create",
+            )
+            .await
+            .unwrap(),
+        )
+        .await;
+        assert_eq!(created["discord"], "succeeded");
+        assert_eq!(
+            created["event"]["discord_scheduled_event_channel_id"],
+            "500000000000000001"
+        );
+
+        // 2. 同じ冪等キーでの再送も 403 にならず成功
+        let replayed = result(
+            write(
+                user(),
+                input("ch-overwrite-1", changes.clone()),
+                state.clone(),
+                "create",
+            )
+            .await
+            .unwrap(),
+        )
+        .await;
+        assert_eq!(replayed, created);
+
+        // 3. /events/operation 状態照会も 403 にならず成功
+        let checked = result(
+            status(
+                user(),
+                web::Json(input("ch-overwrite-1", json!({}))),
+                state.clone(),
+            )
+            .await
+            .unwrap(),
+        )
+        .await;
+        assert_eq!(checked, created);
+
+        // 4. チャンネル権限を剥奪すると再送・照会ともに 403 になる
+        channel_allowed.store(false, Ordering::SeqCst);
+        assert!(matches!(
+            write(
+                user(),
+                input("ch-overwrite-1", changes),
+                state.clone(),
+                "create"
+            )
+            .await,
+            Err(ApiError::Forbidden(_))
+        ));
+        assert!(matches!(
+            status(user(), web::Json(input("ch-overwrite-1", json!({}))), state).await,
+            Err(ApiError::Forbidden(_))
+        ));
+
+        handle.stop(false).await;
     }
 
     #[test]

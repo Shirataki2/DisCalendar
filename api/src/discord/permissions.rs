@@ -26,6 +26,7 @@ impl Permissions {
     pub const MUTE_MEMBERS: u64 = 1 << 22;
     pub const MOVE_MEMBERS: u64 = 1 << 24;
     pub const MANAGE_ROLES: u64 = 1 << 28;
+    pub const MANAGE_EVENTS: u64 = 1 << 33;
     pub const CREATE_EVENTS: u64 = 1 << 44;
 
     pub const fn from_bits(bits: u64) -> Self {
@@ -62,6 +63,11 @@ impl Permissions {
     /// 他人が作ったイベントの操作用で、この用途には要らない)
     pub const fn create_events(self) -> bool {
         self.has(Self::CREATE_EVENTS)
+    }
+
+    /// 他人が作ったイベントを含む Discord スケジュールイベントの変更・削除権限 (`1 << 33`)
+    pub const fn manage_events(self) -> bool {
+        self.has(Self::MANAGE_EVENTS)
     }
 
     /// 旧実装と同じ「サーバー管理」判定: 管理者 / サーバー管理 / メッセージの管理 / ロールの管理 のいずれか。

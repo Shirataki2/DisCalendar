@@ -565,3 +565,56 @@ test("ボイスチャンネル・ステージで開催場所を選んで作成�
     );
   }
 });
+
+test("ギルド全体の作成権限がなくても、チャンネル権限上書きがあるボイスチャンネルを選択できる", async ({
+  page,
+}) => {
+  const noUserPermGuild = E2E_GUILDS.noUserEventsPerm.id;
+  // SSR のギルド権限は create_events: false のまま、チャンネル権限上書きで作成可能なボイスチャンネルを返す
+  await page.route(
+    `**/local/api/guilds/${noUserPermGuild}/event-channels`,
+    async (route) => {
+      await route.fulfill({
+        status: 200,
+        json: [
+          {
+            id: E2E_CHANNELS.voice.id,
+            name: E2E_CHANNELS.voice.name,
+            kind: "voice",
+            category: null,
+            can_create_event: true,
+            bot_missing_permissions: [],
+            user_missing_permissions: [],
+          },
+        ],
+      });
+    },
+  );
+
+  await page.goto(`/dashboard/${noUserPermGuild}`);
+  await expect(page.getByRole("grid")).toBeVisible();
+  const targetDay = addDays(await calendarToday(page), 6);
+  await clickDayCell(page, targetDay);
+
+  const dialog = page.getByRole("dialog", { name: "予定を作成" });
+  const checkbox = dialog.getByRole("checkbox", {
+    name: "Discord のイベントとしても作成する",
+  });
+  // チャンネル権限上書きがあるためチェックボックスが有効化される
+  await expect(checkbox).toBeEnabled();
+  await checkbox.click();
+  // 外部イベントは無効で、自動的にボイスチャンネルが選ばれる
+  await expect(
+    dialog.getByRole("radio", { name: "場所を入力" }),
+  ).toBeDisabled();
+  await expect(
+    dialog.getByRole("radio", { name: "ボイスチャンネル" }),
+  ).toBeChecked();
+  await dialog.getByRole("combobox", { name: "ボイスチャンネル" }).click();
+  await page
+    .getByRole("option", { name: E2E_CHANNELS.voice.name, exact: true })
+    .click();
+  await expect(
+    dialog.getByRole("combobox", { name: "ボイスチャンネル" }),
+  ).toContainText(E2E_CHANNELS.voice.name);
+});

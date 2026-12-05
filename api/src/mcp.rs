@@ -206,18 +206,20 @@ impl McpUser {
             Err(ApiError::Forbidden("insufficient scope".into()))
         }
     }
-    async fn require_guild(&self, state: &AppState, guild_id: &str) -> Result<(), ApiError> {
+    async fn require_guild(
+        &self,
+        state: &AppState,
+        guild_id: &str,
+    ) -> Result<crate::discord::MemberAccess, ApiError> {
         self.require_scope("events:read")?;
-        if !self.guild_ids.iter().any(|id| id == guild_id)
-            || state
-                .discord
-                .member_access(guild_id, &self.discord_user_id)
-                .await?
-                .is_none()
-        {
+        if !self.guild_ids.iter().any(|id| id == guild_id) {
             return Err(ApiError::Forbidden("guild access denied".into()));
         }
-        Ok(())
+        state
+            .discord
+            .member_access(guild_id, &self.discord_user_id)
+            .await?
+            .ok_or_else(|| ApiError::Forbidden("guild access denied".into()))
     }
 }
 
@@ -261,11 +263,18 @@ async fn get_event(
     input: web::Json<GetInput>,
     state: web::Data<AppState>,
 ) -> Result<HttpResponse, ApiError> {
-    user.require_guild(&state, &input.guild_id).await?;
+    let access = user.require_guild(&state, &input.guild_id).await?;
     let row = events::find_by_id(&state.pool, &input.guild_id, input.event_id)
         .await?
         .ok_or_else(|| ApiError::NotFound("event not found".into()))?;
     let mut value = output_event(row)?;
+    redact_mcp_event_channels(
+        &state.discord,
+        &input.guild_id,
+        &access,
+        std::slice::from_mut(&mut value),
+    )
+    .await;
     let mut conn = state.pool.acquire().await?;
     value["recurrence"] = serde_json::to_value(
         crate::recurring_events::info(&mut conn, &input.guild_id, input.event_id).await?,
@@ -350,7 +359,7 @@ async fn list_events(
     state: web::Data<AppState>,
     config: web::Data<Option<McpConfig>>,
 ) -> Result<HttpResponse, ApiError> {
-    user.require_guild(&state, &input.guild_id).await?;
+    let access = user.require_guild(&state, &input.guild_id).await?;
     let start = parse_time(&input.start)?;
     let end = parse_time(&input.end)?;
     let limit = input.limit.unwrap_or(50);
@@ -392,7 +401,7 @@ async fn list_events(
     let ids: Vec<i32> = rows.iter().map(|row| row.id).collect();
     let mut conn = state.pool.acquire().await?;
     let mut recurrence = crate::recurring_events::infos(&mut conn, &input.guild_id, &ids).await?;
-    let events = rows
+    let mut events = rows
         .into_iter()
         .map(|row| -> Result<_, ApiError> {
             let id = row.id;
@@ -402,7 +411,35 @@ async fn list_events(
             Ok(event)
         })
         .collect::<Result<Vec<_>, _>>()?;
+    redact_mcp_event_channels(&state.discord, &input.guild_id, &access, &mut events).await;
     Ok(HttpResponse::Ok().json(serde_json::json!({"events": events, "next_cursor": next})))
+}
+
+async fn redact_mcp_event_channels(
+    discord: &crate::discord::DiscordClient,
+    guild_id: &str,
+    viewer: &crate::discord::MemberAccess,
+    events: &mut [serde_json::Value],
+) {
+    let has_channel = events.iter().any(|e| {
+        e.get("discord_scheduled_event_channel_id")
+            .and_then(serde_json::Value::as_str)
+            .is_some()
+    });
+    if !has_channel {
+        return;
+    }
+    let visible =
+        crate::routes::events::fetch_visible_channel_ids_or_empty(discord, guild_id, viewer).await;
+    for event in events {
+        if let Some(cid) = event
+            .get("discord_scheduled_event_channel_id")
+            .and_then(serde_json::Value::as_str)
+            && !visible.contains(cid)
+        {
+            event["discord_scheduled_event_channel_id"] = serde_json::Value::Null;
+        }
+    }
 }
 
 pub async fn list_rows(

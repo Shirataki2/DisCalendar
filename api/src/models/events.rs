@@ -176,7 +176,11 @@ pub struct EventInput {
     /// Discord スケジュールイベントの開催チャンネル ID (ボイス / ステージ、#325)。
     /// `None` (省略) は作成時は外部イベント、更新時は現在の設定を維持。
     /// `Some(None)` (明示 `null`) は外部イベント (場所を入力) を指定。
-    #[serde(default, deserialize_with = "deserialize_optional_nullable_string")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_optional_nullable_string"
+    )]
     #[schema(value_type = Option<String>)]
     pub discord_scheduled_event_channel_id: Option<Option<String>>,
 }
@@ -1167,5 +1171,24 @@ mod tests {
         .unwrap();
         assert_eq!(explicit_null.discord_scheduled_event_channel_id, Some(None));
         assert_eq!(explicit_null.resolved_discord_channel_id(Some("123")), None);
+
+        // API トークンの冪等性ハッシュで「省略」と「明示 null」を区別できること
+        let omitted_json = serde_json::to_value(&omitted).unwrap();
+        let explicit_null_json = serde_json::to_value(&explicit_null).unwrap();
+        assert!(
+            omitted_json
+                .as_object()
+                .unwrap()
+                .get("discord_scheduled_event_channel_id")
+                .is_none()
+        );
+        assert_eq!(
+            explicit_null_json
+                .as_object()
+                .unwrap()
+                .get("discord_scheduled_event_channel_id"),
+            Some(&serde_json::Value::Null)
+        );
+        assert_ne!(omitted_json, explicit_null_json);
     }
 }

@@ -426,11 +426,13 @@ export function eventToFormValues(event: ApiEvent): EventFormValues {
     discordEvent: event.discord_scheduled_event_id !== null,
     discordEventLocationType:
       event.discord_scheduled_event_id !== null &&
-      event.discord_scheduled_event_channel_id
-        ? event.discord_scheduled_event_entity_type === "stage"
-          ? "stage"
-          : "voice"
-        : "external",
+      (event.discord_scheduled_event_entity_type === "voice" ||
+        event.discord_scheduled_event_entity_type === "stage")
+        ? event.discord_scheduled_event_entity_type
+        : event.discord_scheduled_event_id !== null &&
+            event.discord_scheduled_event_channel_id
+          ? "voice"
+          : "external",
     discordEventChannelId:
       event.discord_scheduled_event_id !== null
         ? (event.discord_scheduled_event_channel_id ?? "")

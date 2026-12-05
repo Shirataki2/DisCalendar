@@ -161,6 +161,9 @@ export function toApiEventInput(
   const linked =
     source.discord_scheduled_event_id !== null &&
     parseApiDateTime(range.start_at).getTime() > nowInJst(now).getTime();
+  // 開催チャンネル ID は省略し、API 側で現在の開催先を維持させる (#325)。
+  // 古い画面からドラッグしたときに他人が変更したチャンネルを上書きしたり、
+  // 閲覧権限のないチャンネル ID を誤って外部イベントへ切り替えるのを防ぐ
   return {
     name: source.name,
     description: source.description,
@@ -169,9 +172,6 @@ export function toApiEventInput(
     color: source.color,
     is_all_day: event.allDay,
     discord_scheduled_event: linked,
-    discord_scheduled_event_channel_id: linked
-      ? (source.discord_scheduled_event_channel_id ?? null)
-      : null,
     ...range,
   };
 }

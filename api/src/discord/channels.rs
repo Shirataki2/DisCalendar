@@ -6,7 +6,10 @@
 //! ([`compute_channel_permissions`])。判定の基準 (「チャンネルを見る」「メッセージを送信」
 //! 「埋め込みリンク」) は Bot の `/init` (`bot/src/checks.rs` の `notification_permissions`) と同じ
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -173,6 +176,27 @@ impl EventChannelPermission {
             .map(|(name, _)| *name)
             .collect()
     }
+
+    /// `kind` のチャンネルに紐付いた既存イベントを変更・移動・削除できるか (#325)。
+    /// Discord 仕様どおり、`VIEW_CHANNEL` + 種別ごとのチャンネル権限に加えて
+    /// `CREATE_EVENTS` または `MANAGE_EVENTS` のいずれかを要求する
+    pub fn can_modify(kind: EventChannelKind, permissions: Permissions) -> bool {
+        let has_event_perm = permissions.create_events() || permissions.manage_events();
+        if !has_event_perm {
+            return false;
+        }
+        match kind {
+            EventChannelKind::Voice => {
+                permissions.has(Permissions::VIEW_CHANNEL) && permissions.has(Permissions::CONNECT)
+            }
+            EventChannelKind::Stage => {
+                permissions.has(Permissions::VIEW_CHANNEL)
+                    && permissions.has(Permissions::MANAGE_CHANNELS)
+                    && permissions.has(Permissions::MUTE_MEMBERS)
+                    && permissions.has(Permissions::MOVE_MEMBERS)
+            }
+        }
+    }
 }
 
 /// Discord イベントの開催場所に選べるチャンネル (ボイス / ステージ) と権限判定 (#325)。
@@ -194,14 +218,16 @@ pub struct EventChannel {
     pub user_missing_permissions: Vec<EventChannelPermission>,
 }
 
-/// 予定の作成・更新時に検証したイベント開催チャンネルの結果 (#325)
+/// 予定の作成・更新・削除時に最新情報で検証したイベント開催チャンネルの結果 (#325)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedEventChannel {
     pub id: String,
     pub kind: EventChannelKind,
     pub bot_missing_permissions: Vec<EventChannelPermission>,
     pub user_missing_permissions: Vec<EventChannelPermission>,
+    pub user_is_member: bool,
     pub user_can_view: bool,
+    pub user_can_modify: bool,
 }
 
 /// キャッシュに持つ 1 件。呼び出し元ごとの「見えるか」の判定に権限上書きも残しておく
@@ -254,6 +280,11 @@ impl CachedEventChannel {
             &viewer.roles,
             &self.overwrites,
         )
+    }
+
+    fn is_public_to_everyone(&self, guild_id: &str, everyone_base: Permissions) -> bool {
+        compute_channel_permissions(everyone_base, guild_id, "", &[], &self.overwrites)
+            .has(Permissions::VIEW_CHANNEL)
     }
 
     fn to_event_channel(&self, guild_id: &str, viewer: &MemberAccess) -> Option<EventChannel> {
@@ -455,56 +486,130 @@ impl DiscordClient {
             .collect())
     }
 
-    /// 指定された `channel_id` がイベント開催可能なボイス / ステージチャンネルかを検証する (#325)。
+    /// `viewer` が `VIEW_CHANNEL` を持つイベント開催チャンネル ID の集合 (#325)。
+    /// 予定一覧・変更履歴・MCP の読み取り応答で、閲覧権限のない非公開チャンネル ID を伏せるために使う
+    pub async fn visible_event_channel_ids(
+        &self,
+        guild_id: &str,
+        viewer: &MemberAccess,
+    ) -> Result<HashSet<String>, DiscordError> {
+        let channels = self.all_channels(guild_id).await?;
+        let viewer = self.refresh_viewer_access(guild_id, viewer).await?;
+        Ok(channels
+            .event
+            .iter()
+            .filter(|c| {
+                c.viewer_permissions(guild_id, &viewer)
+                    .has(Permissions::VIEW_CHANNEL)
+            })
+            .map(|c| c.id.clone())
+            .collect())
+    }
+
+    /// `@everyone` が `VIEW_CHANNEL` を持つ公開イベント開催チャンネル ID の集合 (#325)。
+    /// iCal フィードのように Discord 利用者を特定できない配信で、非公開チャンネル ID を出さないために使う
+    pub async fn public_event_channel_ids(
+        &self,
+        guild_id: &str,
+    ) -> Result<HashSet<String>, DiscordError> {
+        let channels = self.all_channels(guild_id).await?;
+        let guild = self.guild(guild_id).await?.ok_or(DiscordError::GuildGone)?;
+        let everyone_base =
+            Permissions::from_bits(guild.role_permissions.get(guild_id).copied().unwrap_or(0));
+        Ok(channels
+            .event
+            .iter()
+            .filter(|c| c.is_public_to_everyone(guild_id, everyone_base))
+            .map(|c| c.id.clone())
+            .collect())
+    }
+
+    /// 指定された `channel_id` がイベント開催可能なボイス / ステージチャンネルかを最新情報で検証する (#325)。
     /// 見つからない (削除済み・テキストチャンネル等) 場合は `Ok(None)`。
-    /// `fresh == true` はキャッシュを使わず最新を取り直す (MCP 書き込み用)。
-    /// `viewer` が `None` のときは操作者の権限計算を省き (既存チャンネルを維持する編集用)、Bot 権限のみ返す
+    /// 権限剥奪直後のキャッシュ残存を防ぐため、ギルド・Bot・チャンネル上書き・操作者ロールのすべてを
+    /// キャッシュを経由せず取得する
     pub async fn resolve_event_channel(
         &self,
         guild_id: &str,
         channel_id: &str,
-        viewer: Option<&MemberAccess>,
-        fresh: bool,
+        viewer_user_id: Option<&str>,
     ) -> Result<Option<ResolvedEventChannel>, DiscordError> {
-        let (channels, latest_guild) = if fresh {
-            self.fetch_all_channels_fresh(guild_id).await?
-        } else {
-            let channels = self.all_channels(guild_id).await?;
-            let guild = self.guild(guild_id).await?.ok_or(DiscordError::GuildGone)?;
-            (channels, guild)
-        };
-        let Some(channel) = channels.event.iter().find(|c| c.id == channel_id) else {
-            return Ok(None);
-        };
-        let (user_can_view, user_missing_permissions) = match viewer {
-            Some(viewer) => {
-                let refreshed = MemberAccess {
-                    permissions: compute_base_permissions(
+        let mut map = self
+            .resolve_event_channels_fresh(guild_id, &[channel_id], viewer_user_id)
+            .await?;
+        Ok(map.remove(channel_id))
+    }
+
+    /// 複数のイベント開催チャンネル (例: 変更元と変更先) を 1 回の最新取得でまとめて検証する (#325)
+    pub async fn resolve_event_channels_fresh(
+        &self,
+        guild_id: &str,
+        channel_ids: &[&str],
+        viewer_user_id: Option<&str>,
+    ) -> Result<HashMap<String, ResolvedEventChannel>, DiscordError> {
+        let (channels, latest_guild) = self.fetch_all_channels_fresh(guild_id).await?;
+        let viewer_access = match viewer_user_id {
+            Some(user_id) => match self.fetch_member(guild_id, user_id).await? {
+                super::MemberLookup::Present(member) => {
+                    let permissions = compute_base_permissions(
                         &latest_guild.id,
                         &latest_guild.owner_id,
-                        &viewer.user_id,
+                        user_id,
                         &latest_guild.role_permissions,
-                        &viewer.roles,
-                    ),
-                    guild: latest_guild,
-                    user_id: viewer.user_id.clone(),
-                    roles: viewer.roles.clone(),
-                };
-                let perms = channel.viewer_permissions(guild_id, &refreshed);
-                (
-                    perms.has(Permissions::VIEW_CHANNEL),
-                    EventChannelPermission::missing(channel.kind, perms),
-                )
-            }
-            None => (true, Vec::new()),
+                        &member.roles,
+                    );
+                    Some(Some(MemberAccess {
+                        guild: latest_guild.clone(),
+                        user_id: user_id.to_owned(),
+                        roles: member.roles.clone(),
+                        permissions,
+                    }))
+                }
+                super::MemberLookup::Missing | super::MemberLookup::Inaccessible => Some(None),
+            },
+            None => None,
         };
-        Ok(Some(ResolvedEventChannel {
-            id: channel.id.clone(),
-            kind: channel.kind,
-            bot_missing_permissions: channel.bot_missing_permissions.clone(),
-            user_missing_permissions,
-            user_can_view,
-        }))
+        let mut resolved = HashMap::new();
+        for &cid in channel_ids {
+            if resolved.contains_key(cid) {
+                continue;
+            }
+            let Some(channel) = channels.event.iter().find(|c| c.id == cid) else {
+                continue;
+            };
+            let (user_is_member, user_can_view, user_can_modify, user_missing_permissions) =
+                match &viewer_access {
+                    Some(Some(access)) => {
+                        let perms = channel.viewer_permissions(guild_id, access);
+                        (
+                            true,
+                            perms.has(Permissions::VIEW_CHANNEL),
+                            EventChannelPermission::can_modify(channel.kind, perms),
+                            EventChannelPermission::missing(channel.kind, perms),
+                        )
+                    }
+                    Some(None) => (
+                        false,
+                        false,
+                        false,
+                        EventChannelPermission::missing(channel.kind, Permissions::default()),
+                    ),
+                    None => (true, true, true, Vec::new()),
+                };
+            resolved.insert(
+                cid.to_owned(),
+                ResolvedEventChannel {
+                    id: channel.id.clone(),
+                    kind: channel.kind,
+                    bot_missing_permissions: channel.bot_missing_permissions.clone(),
+                    user_missing_permissions,
+                    user_is_member,
+                    user_can_view,
+                    user_can_modify,
+                },
+            );
+        }
+        Ok(resolved)
     }
 
     /// Bot から見える全チャンネル (キャッシュ込み)

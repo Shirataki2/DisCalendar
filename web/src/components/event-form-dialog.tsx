@@ -267,6 +267,9 @@ function EventForm({
   // ここには含めない (含めると権限のない人が送信できてしまい、保存時に 403 になる)
   const isLinkedEdit =
     state.mode === "edit" && state.event.discord_scheduled_event_id !== null;
+  const guildCanCreateExternal = Boolean(
+    discordSync?.botCreateEvents && discordSync?.canCreateEvents,
+  );
   const form = useForm<EventFormValues>({
     resolver: zodResolver(eventFormSchema),
     shouldFocusError: false,
@@ -276,11 +279,13 @@ function EventForm({
     defaultValues: {
       ...initialValues,
       notificationMentions: initialValues.notificationMentions ?? [],
-      // 開いた時点で使えない連携を初期値から外し、未操作のフォームを変更扱いにしない。
+      // チャンネル単位の権限上書きだけで作成できる場合があるため、チャンネル指定済みの複製は
+      // ここでは落とさずチャンネル一覧の取得結果で判定する (#325)
       discordEvent:
         !!discordSync &&
         (isLinkedEdit ||
-          (discordSync.botCreateEvents && discordSync.canCreateEvents)) &&
+          guildCanCreateExternal ||
+          initialValues.discordEventLocationType !== "external") &&
         withCheckedDiscordEvent(initialValues).discordEvent,
     },
   });
@@ -457,22 +462,70 @@ function EventForm({
       : null;
   const discordStartsInPast =
     startAt !== null && Date.parse(`${startAt}+09:00`) <= Date.now();
-  const discordLocked =
-    !isLinkedEdit &&
-    discordSync !== undefined &&
-    (!discordSync.botCreateEvents || !discordSync.canCreateEvents);
+  const discordLocationType = useWatch({
+    control,
+    name: "discordEventLocationType",
+  });
+  const shouldLoadEventChannels =
+    Boolean(mentionGuildId) &&
+    Boolean(discordSync) &&
+    !discordStartsInPast &&
+    !recurrenceEnabled &&
+    !(state.mode === "edit" && state.event.recurrence);
+  const eventChannelsQuery = useGuildEventChannelsQuery(
+    mentionGuildId ?? "",
+    shouldLoadEventChannels,
+  );
+  const allEventChannels = eventChannelsQuery.data ?? [];
+  const hasCreatableVoice = allEventChannels.some(
+    (c) => c.kind === "voice" && c.can_create_event,
+  );
+  const hasCreatableStage = allEventChannels.some(
+    (c) => c.kind === "stage" && c.can_create_event,
+  );
+  const hasAnyCreatableChannel = hasCreatableVoice || hasCreatableStage;
+  const eventChannelsPending =
+    shouldLoadEventChannels && eventChannelsQuery.isPending;
   useEffect(() => {
     // 無効化したら値も落とす (表示と送信値を一致させる)。連携済みの予定なら保存時に解除される
-    if (
-      (discordStartsInPast || discordLocked || recurrenceEnabled) &&
-      getValues("discordEvent")
-    ) {
-      setValue("discordEvent", false, { shouldDirty: true });
+    if (discordStartsInPast || recurrenceEnabled) {
+      if (getValues("discordEvent")) {
+        setValue("discordEvent", false, { shouldDirty: true });
+      }
+      return;
+    }
+    // ギルド全体の権限がなくても、チャンネル単位の上書きで作成できる場合は有効にする (#325)
+    if (!isLinkedEdit && discordSync !== undefined && !guildCanCreateExternal) {
+      if (eventChannelsPending) return;
+      if (!hasAnyCreatableChannel) {
+        if (getValues("discordEvent")) {
+          setValue("discordEvent", false, { shouldDirty: isDirty });
+        }
+        return;
+      }
+      if (getValues("discordEvent") && discordLocationType === "external") {
+        setValue(
+          "discordEventLocationType",
+          hasCreatableVoice ? "voice" : "stage",
+          { shouldDirty: isDirty, shouldValidate: false },
+        );
+        setValue("discordEventChannelId", "", {
+          shouldDirty: isDirty,
+          shouldValidate: false,
+        });
+      }
     }
   }, [
     discordStartsInPast,
-    discordLocked,
     recurrenceEnabled,
+    isLinkedEdit,
+    discordSync,
+    guildCanCreateExternal,
+    eventChannelsPending,
+    hasAnyCreatableChannel,
+    hasCreatableVoice,
+    discordLocationType,
+    isDirty,
     getValues,
     setValue,
   ]);
@@ -904,7 +957,6 @@ function EventForm({
                   !(state.mode === "edit" && state.event.recurrence) && (
                     <DiscordEventField
                       control={control}
-                      guildId={mentionGuildId}
                       isLinkedEdit={isLinkedEdit}
                       currentEntityType={
                         state.mode === "edit"
@@ -920,6 +972,10 @@ function EventForm({
                       }
                       botCreateEvents={discordSync.botCreateEvents}
                       canCreateEvents={discordSync.canCreateEvents}
+                      channelsQuery={eventChannelsQuery}
+                      channelsPending={eventChannelsPending}
+                      hasAnyCreatableChannel={hasAnyCreatableChannel}
+                      hasCreatableVoice={hasCreatableVoice}
                       startsInPast={discordStartsInPast}
                       channelError={errors.discordEventChannelId}
                       onLocationTypeChange={(nextType) => {
@@ -1219,24 +1275,30 @@ function TabErrorDot({ show }: { show: boolean }) {
  */
 function DiscordEventField({
   control,
-  guildId,
   isLinkedEdit,
   currentEntityType,
   currentChannelId,
   botCreateEvents,
   canCreateEvents,
+  channelsQuery,
+  channelsPending,
+  hasAnyCreatableChannel,
+  hasCreatableVoice,
   startsInPast,
   channelError,
   onLocationTypeChange,
   onRefresh,
 }: {
   control: Control<EventFormValues>;
-  guildId?: string;
   isLinkedEdit: boolean;
   currentEntityType: DiscordEventEntityType | null;
   currentChannelId: string | null;
   botCreateEvents: boolean;
   canCreateEvents: boolean;
+  channelsQuery: ReturnType<typeof useGuildEventChannelsQuery>;
+  channelsPending: boolean;
+  hasAnyCreatableChannel: boolean;
+  hasCreatableVoice: boolean;
   startsInPast: boolean;
   channelError?: { message?: string };
   onLocationTypeChange: (next: DiscordEventEntityType) => void;
@@ -1246,15 +1308,18 @@ function DiscordEventField({
   const discordEventChecked = useWatch({ control, name: "discordEvent" });
   const locationType = useWatch({ control, name: "discordEventLocationType" });
   const channelId = useWatch({ control, name: "discordEventChannelId" });
+  const guildCanCreateExternal = botCreateEvents && canCreateEvents;
   const locked =
-    startsInPast || (!isLinkedEdit && (!botCreateEvents || !canCreateEvents));
+    startsInPast ||
+    (!isLinkedEdit &&
+      !guildCanCreateExternal &&
+      (channelsPending || !hasAnyCreatableChannel));
+  const externalDisabled =
+    !guildCanCreateExternal &&
+    !(isLinkedEdit && currentEntityType === "external");
   // 権限が足りないときだけ取り直せるようにする (#122)。過去開始は待っても変わらないので出さない
-  const missingPermission = !botCreateEvents || !canCreateEvents;
+  const missingPermission = !guildCanCreateExternal;
 
-  const channelsQuery = useGuildEventChannelsQuery(
-    guildId ?? "",
-    Boolean(guildId) && discordEventChecked && !startsInPast,
-  );
   const allChannels = channelsQuery.data ?? [];
   const filteredChannels =
     locationType === "external"
@@ -1328,7 +1393,17 @@ function DiscordEventField({
               id="event-form-discord-event"
               checked={field.value}
               disabled={locked}
-              onCheckedChange={(value) => field.onChange(value)}
+              onCheckedChange={(value) => {
+                field.onChange(value);
+                if (
+                  value === true &&
+                  externalDisabled &&
+                  locationType === "external" &&
+                  hasAnyCreatableChannel
+                ) {
+                  onLocationTypeChange(hasCreatableVoice ? "voice" : "stage");
+                }
+              }}
             />
           )}
         />
@@ -1344,6 +1419,7 @@ function DiscordEventField({
               isLinkedEdit={isLinkedEdit}
               botCreateEvents={botCreateEvents}
               canCreateEvents={canCreateEvents}
+              hasAnyCreatableChannel={hasAnyCreatableChannel}
               startsInPast={startsInPast}
             />
           </FieldDescription>
@@ -1366,13 +1442,17 @@ function DiscordEventField({
               >
                 {locationOptions.map((option) => {
                   const active = locationType === option.value;
+                  const disabled =
+                    option.value === "external" && externalDisabled;
                   return (
                     <label
                       key={option.value}
-                      className={`relative inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-md border px-2 py-1.5 text-xs font-medium transition-colors focus-within:ring-2 focus-within:ring-ring ${
-                        active
-                          ? "border-primary bg-primary/10 text-primary"
-                          : "border-input bg-background text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                      className={`relative inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md border px-2 py-1.5 text-xs font-medium transition-colors focus-within:ring-2 focus-within:ring-ring ${
+                        disabled
+                          ? "cursor-not-allowed border-input bg-muted/50 text-muted-foreground opacity-50"
+                          : active
+                            ? "cursor-pointer border-primary bg-primary/10 text-primary"
+                            : "cursor-pointer border-input bg-background text-muted-foreground hover:bg-accent hover:text-accent-foreground"
                       }`}
                     >
                       <input
@@ -1380,10 +1460,15 @@ function DiscordEventField({
                         name="discord-event-location-type"
                         value={option.value}
                         checked={active}
+                        disabled={disabled}
                         onChange={() => {
-                          if (!active) onLocationTypeChange(option.value);
+                          if (!active && !disabled) {
+                            onLocationTypeChange(option.value);
+                          }
                         }}
-                        className="absolute inset-0 cursor-pointer opacity-0"
+                        className={`absolute inset-0 opacity-0 ${
+                          disabled ? "cursor-not-allowed" : "cursor-pointer"
+                        }`}
                       />
                       {option.icon}
                       <span className="truncate">{option.label}</span>
@@ -1668,17 +1753,24 @@ function DiscordEventHint({
   isLinkedEdit,
   botCreateEvents,
   canCreateEvents,
+  hasAnyCreatableChannel,
   startsInPast,
 }: {
   isLinkedEdit: boolean;
   botCreateEvents: boolean;
   canCreateEvents: boolean;
+  hasAnyCreatableChannel: boolean;
   startsInPast: boolean;
 }) {
   const { t } = useLanguage();
   if (startsInPast) {
     return t(
       "開始日時が過去の予定は Discord のイベントにできません (連携済みの予定は保存すると連携が解除されます)",
+    );
+  }
+  if ((!canCreateEvents || !botCreateEvents) && hasAnyCreatableChannel) {
+    return t(
+      "サーバー全体の権限がないため、権限のあるボイス / ステージチャンネルのみ開催場所として選択できます",
     );
   }
   // 自分の権限不足は Discord 側の設定次第なので、Bot の再招待を案内しても直らない

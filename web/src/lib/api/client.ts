@@ -135,6 +135,14 @@ export function describeApiError(
     case "unauthorized":
       return t("ログインの有効期限が切れました。再度ログインしてください");
     case "forbidden": {
+      if (
+        error.message ===
+        "missing Discord channel permissions to modify this linked Discord event"
+      ) {
+        return t(
+          "連携先の Discord チャンネルでイベントを変更・削除する権限がないため保存できませんでした",
+        );
+      }
       const channelPermPrefix = "missing Discord channel permissions: ";
       if (error.message.startsWith(channelPermPrefix)) {
         const permissions = describePermissionCodes(

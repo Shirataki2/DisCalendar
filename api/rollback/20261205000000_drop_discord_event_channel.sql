@@ -17,6 +17,10 @@
 --   2. このファイルを流す: docker compose exec -T db psql -U discalendar -d discalendar -v ON_ERROR_STOP=1 -1 < この.sql
 --   3. 前の版のイメージでデプロイし直す (Actions の "Deploy production" に前のタグ)
 
+ALTER TABLE mcp_event_operations
+    DROP COLUMN IF EXISTS source_discord_channel_id,
+    DROP COLUMN IF EXISTS discord_channel_id;
+
 ALTER TABLE event_discord_links
     DROP CONSTRAINT event_discord_links_channel_consistency,
     DROP CONSTRAINT event_discord_links_entity_type_check,

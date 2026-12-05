@@ -493,6 +493,7 @@ async fn disabling_series_keeps_target_share_and_emits_one_scoped_webhook(pool: 
         &rows,
         "https://example.com",
         chrono::Utc::now(),
+        &std::collections::HashSet::new(),
     );
     assert_eq!(ical.matches("BEGIN:VEVENT").count(), 8);
     assert!(!ical.contains("RRULE:"));

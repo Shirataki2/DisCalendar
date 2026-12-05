@@ -792,6 +792,36 @@ impl DiscordClient {
         }))
     }
 
+    /// キャッシュを使わずギルドとメンバーの最新情報から権限を計算する (#325)。
+    /// Bot が未参加なら [`DiscordError::GuildGone`]、非メンバーなら `Ok(None)` を返す。
+    /// 権限剥奪直後にキャッシュ経由で Discord 書き込みが通るのを防ぐために使う
+    pub async fn fresh_member_access(
+        &self,
+        guild_id: &str,
+        user_id: &str,
+    ) -> Result<Option<MemberAccess>, DiscordError> {
+        let guild = self
+            .fetch_guild(guild_id)
+            .await?
+            .ok_or(DiscordError::GuildGone)?;
+        let MemberLookup::Present(member) = self.fetch_member(guild_id, user_id).await? else {
+            return Ok(None);
+        };
+        let permissions = compute_base_permissions(
+            &guild.id,
+            &guild.owner_id,
+            user_id,
+            &guild.role_permissions,
+            &member.roles,
+        );
+        Ok(Some(MemberAccess {
+            guild,
+            user_id: user_id.to_owned(),
+            roles: member.roles.clone(),
+            permissions,
+        }))
+    }
+
     pub async fn post_poll_announcement(
         &self,
         channel: &str,

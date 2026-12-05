@@ -16,3 +16,9 @@ ALTER TABLE event_discord_links
             (entity_type = 'external' AND channel_id IS NULL)
             OR (entity_type IN ('voice', 'stage') AND channel_id IS NOT NULL)
         );
+
+-- MCP 書き込みの冪等再送・操作状態照会でも初回と同じチャンネル単位の権限判定を行うため、
+-- 操作時点の対象チャンネルと変更元チャンネルを保持する (#325)。
+ALTER TABLE mcp_event_operations
+    ADD COLUMN discord_channel_id TEXT,
+    ADD COLUMN source_discord_channel_id TEXT;

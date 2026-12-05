@@ -153,7 +153,7 @@ export function EventPopover({
               <AlarmClockIcon className="size-4 shrink-0 text-muted-foreground" />
               <span>{describeEventRange(shown, language)}</span>
             </div>
-            {discordChannelId && (
+            {discordChannelId ? (
               <div className="flex items-start gap-2">
                 {isStageChannel ? (
                   <RadioIcon
@@ -179,6 +179,25 @@ export function EventPopover({
                       : t("ボイスチャンネル")}
                 </a>
               </div>
+            ) : (
+              (shown.discord_scheduled_event_entity_type === "voice" ||
+                shown.discord_scheduled_event_entity_type === "stage") && (
+                <div className="flex items-start gap-2 text-muted-foreground">
+                  {isStageChannel ? (
+                    <RadioIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+                  ) : (
+                    <Volume2Icon
+                      className="mt-0.5 size-4 shrink-0"
+                      aria-hidden
+                    />
+                  )}
+                  <span>
+                    {isStageChannel
+                      ? t("ステージチャンネル")
+                      : t("ボイスチャンネル")}
+                  </span>
+                </div>
+              )
             )}
             {shown.location && (
               <div className="flex items-start gap-2">
