@@ -176,7 +176,31 @@ pub async fn remove(
 ) -> Result<HttpResponse, ApiError> {
     ensure_can_edit(&state.pool, &member).await?;
     let guild_id = member.guild_id();
+    // 予定の更新・MCP 書き込み (開催先変更) と直列にする (#325)
+    let _writer = event_links::lock_writer(&state.pool, guild_id).await?;
     let _event_lock = state.event_update_locks.lock(path.event_id).await;
+    // チャンネル連携済み予定のカバー添付を消す場合は、DB 削除より前に変更元チャンネルの権限を確認する (#325)
+    let is_cover: Option<bool> = sqlx::query_scalar(
+        "SELECT discord_cover FROM event_attachments WHERE guild_id=$1 AND event_id=$2 AND id=$3",
+    )
+    .bind(guild_id)
+    .bind(path.event_id)
+    .bind(&path.attachment_id)
+    .fetch_optional(&state.pool)
+    .await?;
+    if is_cover == Some(true)
+        && let Some(link) = event_links::get(&state.pool, guild_id, path.event_id).await?
+        && let Some(channel_id) = link.channel_id.as_deref()
+    {
+        ensure_can_modify_channel_event(
+            &state.discord,
+            guild_id,
+            channel_id,
+            &member.user.discord_user_id,
+            true,
+        )
+        .await?;
+    }
     let mut tx = state.pool.begin().await?;
     attachments::lock_event(&mut tx, guild_id, path.event_id).await?;
     let was_cover: Option<bool> = sqlx::query_scalar(
@@ -191,14 +215,7 @@ pub async fn remove(
     // カバーだった添付を消したら Discord 側の画像も外す (#403)。連携の解除後の削除と同じく
     // ベストエフォートで、失敗しても添付の削除は取り消さない
     if was_cover == Some(true)
-        && let Err(err) = sync_cover(
-            &state,
-            &storage,
-            guild_id,
-            path.event_id,
-            &member.user.discord_user_id,
-        )
-        .await
+        && let Err(err) = sync_cover(&state, &storage, guild_id, path.event_id).await
     {
         tracing::warn!(
             guild_id,
@@ -258,9 +275,22 @@ pub async fn set_cover(
 ) -> Result<HttpResponse, ApiError> {
     ensure_can_edit(&state.pool, &member).await?;
     let guild_id = member.guild_id();
-    // 予定の更新 (Discord イベントの作り直しを含む) と直列にする。並ぶと、作り直す前の
-    // イベントに画像を送ったり、作り直したイベントに画像が付かなかったりする
+    // 予定の更新・MCP 書き込み (開催先変更や作り直し) と直列にする (#325, #403)
+    let _writer = event_links::lock_writer(&state.pool, guild_id).await?;
     let _event_lock = state.event_update_locks.lock(path.event_id).await;
+    // チャンネル連携済みの予定は、DB にカバー指定を確定する前に変更元チャンネルの権限を確認する (#325)
+    if let Some(link) = event_links::get(&state.pool, guild_id, path.event_id).await?
+        && let Some(channel_id) = link.channel_id.as_deref()
+    {
+        ensure_can_modify_channel_event(
+            &state.discord,
+            guild_id,
+            channel_id,
+            &member.user.discord_user_id,
+            false,
+        )
+        .await?;
+    }
     let mut tx = state.pool.begin().await?;
     attachments::lock_event(&mut tx, guild_id, path.event_id).await?;
     let recurring: bool =
@@ -282,15 +312,7 @@ pub async fn set_cover(
     .await?;
     tx.commit().await?;
 
-    let status = match sync_cover(
-        &state,
-        &storage,
-        guild_id,
-        path.event_id,
-        &member.user.discord_user_id,
-    )
-    .await
-    {
+    let status = match sync_cover(&state, &storage, guild_id, path.event_id).await {
         Ok(true) => CoverSync {
             status: CoverSyncStatus::Synced,
             error: None,
@@ -327,15 +349,10 @@ async fn sync_cover(
     storage: &AttachmentStorage,
     guild_id: &str,
     event_id: i32,
-    actor_user_id: &str,
 ) -> Result<bool, ApiError> {
     let Some(link) = event_links::get(&state.pool, guild_id, event_id).await? else {
         return Ok(false);
     };
-    if let Some(channel_id) = link.channel_id.as_deref() {
-        ensure_can_modify_channel_event(&state.discord, guild_id, channel_id, actor_user_id, false)
-            .await?;
-    }
     let image = match attachments::find_cover(&state.pool, guild_id, event_id).await? {
         Some(row) => Some(storage.get()?.cover_data_uri(&row).await?),
         None => None,

@@ -694,7 +694,7 @@ async fn redacts_private_channel_ids_and_enforces_fresh_channel_auth(pool: PgPoo
 
 #[sqlx::test(migrations = "./migrations")]
 async fn hooks_idempotency_distinguishes_omitted_vs_null_channel_id(pool: PgPool) {
-    let (origin, _recorded, _revoked, handle) = start_mock_discord().await;
+    let (origin, _recorded, creator_revoked, handle) = start_mock_discord().await;
     sqlx::query("INSERT INTO guilds (guild_id, name, locale) VALUES ($1, 'テスト', 'ja')")
         .bind(GUILD)
         .execute(&pool)
@@ -782,6 +782,42 @@ async fn hooks_idempotency_distinguishes_omitted_vs_null_channel_id(pool: PgPool
         .to_request();
     let res = test::call_service(&app, req).await;
     assert_eq!(res.status(), StatusCode::CONFLICT);
+
+    // 非公開チャンネル (VOICE_PRIVATE) で作成した冪等応答は、発行者の閲覧権限剥奪後に再送すると ID が伏せられる
+    let private_body = json!({
+        "name": "フック限定予定",
+        "color": "#5865F2",
+        "is_all_day": false,
+        "start_at": "2030-08-22T19:00:00",
+        "end_at": "2030-08-22T21:00:00",
+        "discord_scheduled_event": true,
+        "discord_scheduled_event_channel_id": VOICE_PRIVATE
+    });
+    let req = test::TestRequest::post()
+        .uri(&format!("/hooks/guilds/{GUILD}/events"))
+        .insert_header(("Authorization", auth_header.as_str()))
+        .insert_header(("Idempotency-Key", "private-replay-redaction"))
+        .set_json(private_body.clone())
+        .to_request();
+    let res = test::call_service(&app, req).await;
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let created_private: Value = test::read_body_json(res).await;
+    assert_eq!(
+        created_private["discord_scheduled_event_channel_id"],
+        VOICE_PRIVATE
+    );
+
+    creator_revoked.store(true, Ordering::SeqCst);
+    let req = test::TestRequest::post()
+        .uri(&format!("/hooks/guilds/{GUILD}/events"))
+        .insert_header(("Authorization", auth_header.as_str()))
+        .insert_header(("Idempotency-Key", "private-replay-redaction"))
+        .set_json(private_body)
+        .to_request();
+    let res = test::call_service(&app, req).await;
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let replayed_private: Value = test::read_body_json(res).await;
+    assert!(replayed_private["discord_scheduled_event_channel_id"].is_null());
 
     handle.stop(true).await;
 }

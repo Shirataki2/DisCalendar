@@ -68,9 +68,9 @@ fn discord_payload(kind: &str, event: &Value, site: &str) -> Value {
     }]})
 }
 
-pub async fn run(pool: PgPool, site: String) {
+pub async fn run(pool: PgPool, site: String, discord: crate::discord::DiscordClient) {
     loop {
-        match deliver_one(&pool, &site).await {
+        match deliver_one_with_discord(&pool, &site, Some(&discord)).await {
             Ok(true) => continue,
             Ok(false) => {}
             // DB のエラー本文には URL や本文が入る可能性があるため記録しない。
@@ -81,6 +81,14 @@ pub async fn run(pool: PgPool, site: String) {
 }
 
 pub async fn deliver_one(pool: &PgPool, site: &str) -> sqlx::Result<bool> {
+    deliver_one_with_discord(pool, site, None).await
+}
+
+pub async fn deliver_one_with_discord(
+    pool: &PgPool,
+    site: &str,
+    discord: Option<&crate::discord::DiscordClient>,
+) -> sqlx::Result<bool> {
     let mut tx = pool.begin().await?;
     // 行ロックはクラッシュ時に解放される。別ワーカーは別 Webhook を処理できる。
     let row = sqlx::query("SELECT w.id AS webhook_id, w.url, w.kind AS mode, w.secret, w.consecutive_failures, w.enabled, w.generation AS current_generation, o.generation,
@@ -116,6 +124,24 @@ pub async fn deliver_one(pool: &PgPool, site: &str) -> sqlx::Result<bool> {
         let mentions: Vec<crate::models::notification_mentions::NotificationMention> =
             serde_json::from_value(event["notification_mentions"].clone()).unwrap_or_default();
         event["notification_mentions"] = serde_json::to_value(mentions).unwrap();
+        // 外部 Webhook の配信先では閲覧者を特定できないため、@everyone が閲覧できる
+        // 公開チャンネル以外はチャンネル ID を伏せる (#325)。確認できない場合はフェイルクローズ
+        if let Some(cid) = event
+            .get("discord_scheduled_event_channel_id")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+        {
+            let is_public = match (discord, event.get("guild_id").and_then(Value::as_str)) {
+                (Some(client), Some(guild_id)) => client
+                    .public_event_channel_ids(guild_id)
+                    .await
+                    .is_ok_and(|ids| ids.contains(&cid)),
+                _ => false,
+            };
+            if !is_public {
+                event["discord_scheduled_event_channel_id"] = Value::Null;
+            }
+        }
     }
     let payload = if row.get::<String, _>("mode") == "discord" {
         discord_payload(&kind, &event, site)

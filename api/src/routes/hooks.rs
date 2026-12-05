@@ -287,7 +287,27 @@ async fn check_idempotency(
             "operation result is unavailable; do not reuse this key".into(),
         ));
     }
-    Ok(Some(no_store_response(status, saved.response_body, true)))
+    let mut response_body = saved.response_body;
+    // 保存済みレスポンスに開催チャンネル ID が含まれる場合は、発行者が現在も閲覧できるかを
+    // 最新情報で確認し、権限を失っていれば伏せる (#325)
+    if let Some(Value::Object(ref mut map)) = response_body
+        && let Some(cid) = map
+            .get("discord_scheduled_event_channel_id")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    {
+        let visible = matches!(
+            state
+                .discord
+                .resolve_event_channel(&token.guild_id, &cid, Some(&token.created_by))
+                .await,
+            Ok(Some(resolved)) if resolved.user_is_member && resolved.user_can_view
+        );
+        if !visible {
+            map.insert("discord_scheduled_event_channel_id".to_owned(), Value::Null);
+        }
+    }
+    Ok(Some(no_store_response(status, response_body, true)))
 }
 
 async fn validate_mentions_for_token(

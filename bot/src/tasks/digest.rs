@@ -175,7 +175,7 @@ async fn post(
     // 展開は自身でトランザクションを開くため、投稿用の接続を確保する前に終える。
     // プール上限が 1 でも接続の取り合いで停止しない。
     crate::recurring_events::ensure_range(pool, guild, start, end).await?;
-    let events = events::list_period(pool, guild, start, end).await?;
+    let mut events = events::list_period(pool, guild, start, end).await?;
     let mut tx = pool.begin().await?;
     // 送信から履歴の確定まで排他する。別プロセスは待たずにこのギルドを飛ばす。
     let Some(settings) = sqlx::query_as!(
@@ -235,6 +235,15 @@ async fn post(
                 .fetch_one(&mut *tx)
                 .await?;
             let locale = crate::i18n::Locale::resolve(&locale);
+            if let Some(guild_id_nz) = std::num::NonZeroU64::new(guild_id) {
+                crate::checks::redact_private_event_channels_for_everyone(
+                    None,
+                    http,
+                    serenity::GuildId::from(guild_id_nz),
+                    &mut events,
+                )
+                .await;
+            }
             let message = serenity::CreateMessage::new()
                 .embed(build_embed_localized(
                     locale,

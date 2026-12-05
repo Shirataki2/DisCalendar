@@ -1182,6 +1182,7 @@ fn map_resolve_channel_error(err: DiscordError) -> ApiError {
 fn check_create_channel_permissions(
     resolved: &crate::discord::ResolvedEventChannel,
     require_actor_create: bool,
+    require_bot_create: bool,
 ) -> Result<ResolvedDiscordTarget, ApiError> {
     if require_actor_create {
         if !resolved.user_is_member {
@@ -1201,7 +1202,14 @@ fn check_create_channel_permissions(
             )));
         }
     }
-    if !resolved.bot_missing_permissions.is_empty() {
+    if require_bot_create {
+        if !resolved.bot_missing_permissions.is_empty() {
+            return Err(ApiError::BotPermission(format!(
+                "the bot lacks required permissions in the selected channel: {}",
+                format_missing_channel_permissions(&resolved.bot_missing_permissions)
+            )));
+        }
+    } else if !resolved.bot_can_modify {
         return Err(ApiError::BotPermission(format!(
             "the bot lacks required permissions in the selected channel: {}",
             format_missing_channel_permissions(&resolved.bot_missing_permissions)
@@ -1263,7 +1271,7 @@ pub(crate) async fn resolve_discord_target(
             "the selected Discord channel was not found or is not a voice/stage channel".into(),
         ));
     };
-    check_create_channel_permissions(&resolved, require_actor_create)
+    check_create_channel_permissions(&resolved, require_actor_create, require_actor_create)
 }
 
 /// 既存のチャンネル連携済み Discord イベントを変更・移動・解除・削除する前に、
@@ -1340,7 +1348,11 @@ pub(crate) async fn authorize_discord_update(
                 ));
             };
             let target_changed = old_cid != new_cid;
-            Ok(Some(check_create_channel_permissions(dst, target_changed)?))
+            Ok(Some(check_create_channel_permissions(
+                dst,
+                target_changed,
+                target_changed,
+            )?))
         }
         (true, Some(old_cid), None) => {
             ensure_can_modify_channel_event(discord, guild_id, old_cid, actor_user_id, false)

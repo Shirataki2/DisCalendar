@@ -70,6 +70,7 @@ pub async fn search(
     .await?;
     let truncated = results.len() > events::SEARCH_LIMIT as usize;
     results.truncate(events::SEARCH_LIMIT as usize);
+    crate::checks::redact_inaccessible_event_channels_for_author(ctx, &mut results).await;
     if results.is_empty() {
         ctx.say(crate::tr!(
             locale,
@@ -169,7 +170,12 @@ pub async fn search(
                 None => None,
             };
             match found {
-                Some(event) => {
+                Some(mut event) => {
+                    crate::checks::redact_inaccessible_event_channels_for_author(
+                        ctx,
+                        std::slice::from_mut(&mut event),
+                    )
+                    .await;
                     let token = event_share_links::get_token(pool, &guild_id, event.id).await?;
                     let links =
                         DetailLinks::new(&ctx.data().site_base_url, &event, token.as_deref());

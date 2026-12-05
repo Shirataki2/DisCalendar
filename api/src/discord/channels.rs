@@ -224,6 +224,7 @@ pub struct ResolvedEventChannel {
     pub id: String,
     pub kind: EventChannelKind,
     pub bot_missing_permissions: Vec<EventChannelPermission>,
+    pub bot_can_modify: bool,
     pub user_missing_permissions: Vec<EventChannelPermission>,
     pub user_is_member: bool,
     pub user_can_view: bool,
@@ -246,6 +247,7 @@ pub(super) struct CachedEventChannel {
     pub kind: EventChannelKind,
     pub category: Option<String>,
     pub bot_missing_permissions: Vec<EventChannelPermission>,
+    pub bot_can_modify: bool,
     pub overwrites: Vec<PermissionOverwrite>,
 }
 
@@ -384,6 +386,7 @@ pub(super) fn build_guild_channels(
                     &overwrites,
                 );
                 let bot_missing_permissions = EventChannelPermission::missing(kind, permissions);
+                let bot_can_modify = EventChannelPermission::can_modify(kind, permissions);
                 event_sortable.push((
                     category_position,
                     c.position,
@@ -394,6 +397,7 @@ pub(super) fn build_guild_channels(
                         kind,
                         category: category_name,
                         bot_missing_permissions,
+                        bot_can_modify,
                         overwrites,
                     },
                 ));
@@ -602,6 +606,7 @@ impl DiscordClient {
                     id: channel.id.clone(),
                     kind: channel.kind,
                     bot_missing_permissions: channel.bot_missing_permissions.clone(),
+                    bot_can_modify: channel.bot_can_modify,
                     user_missing_permissions,
                     user_is_member,
                     user_can_view,

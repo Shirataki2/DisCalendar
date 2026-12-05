@@ -427,6 +427,28 @@ async fn send_notification(
     end: NaiveDateTime,
     links: &NotificationLinks,
 ) -> bool {
+    let mut sanitized;
+    let event = if event.discord_channel_id.is_some() {
+        sanitized = event.clone();
+        if let Ok(guild_id) = event
+            .guild_id
+            .parse::<std::num::NonZeroU64>()
+            .map(serenity::GuildId::from)
+        {
+            crate::checks::redact_private_event_channels_for_everyone(
+                None,
+                http,
+                guild_id,
+                std::slice::from_mut(&mut sanitized),
+            )
+            .await;
+        } else {
+            sanitized.discord_channel_id = None;
+        }
+        &sanitized
+    } else {
+        event
+    };
     let embed = build_embed(event, notification, start, end, links);
     let (mentions, allowed) =
         crate::models::notification_mentions::message_mentions(&event.notification_mentions);
