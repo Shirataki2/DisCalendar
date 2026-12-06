@@ -217,17 +217,18 @@ export function ExternalCalendarSettings({
                 }
               }}
             />
-            {nameTooLong && (
-              <span
-                id="external-calendar-name-error"
-                className="text-destructive"
-              >
-                {t("{count}文字以内で入力してください", {
-                  count: NAME_MAX_CHARS,
-                })}
-              </span>
-            )}
           </label>
+          {nameTooLong && (
+            <p
+              id="external-calendar-name-error"
+              role="alert"
+              className="text-sm text-destructive"
+            >
+              {t("{count}文字以内で入力してください", {
+                count: NAME_MAX_CHARS,
+              })}
+            </p>
+          )}
           <label htmlFor="external-calendar-url" className="grid gap-1 text-sm">
             ICS URL
             <Input

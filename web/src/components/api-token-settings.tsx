@@ -159,7 +159,11 @@ export function ApiTokenSettings({ guildId }: { guildId: string }) {
             aria-describedby={nameTooLong ? `${id}-name-error` : undefined}
           />
           {nameTooLong && (
-            <p id={`${id}-name-error`} className="text-sm text-destructive">
+            <p
+              id={`${id}-name-error`}
+              role="alert"
+              className="text-sm text-destructive"
+            >
               {t("{count}文字以内で入力してください", {
                 count: NAME_MAX_CHARS,
               })}

@@ -150,6 +150,7 @@ export function PushSettingsDialog({
                   {deviceNameTooLong && (
                     <p
                       id="push-device-name-error"
+                      role="alert"
                       className="text-sm text-destructive"
                     >
                       {t("{count}文字以内で入力してください", {
