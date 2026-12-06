@@ -28,6 +28,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useSignOut } from "@/hooks/use-sign-out";
+import { firstChar } from "@/lib/char-count";
 import { ROUTES } from "@/lib/site";
 
 interface Props {
@@ -68,7 +69,7 @@ export function UserMenu({ name, image }: Props) {
             <img src={image} alt="" className="size-7 rounded-full" />
           ) : (
             <span className="flex size-7 items-center justify-center rounded-full bg-foreground/10 text-xs font-bold">
-              {name.slice(0, 1)}
+              {firstChar(name)}
             </span>
           )}
           <span className="hidden max-w-40 truncate text-sm font-medium sm:inline">

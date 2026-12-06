@@ -20,6 +20,7 @@ import {
 } from "@/lib/admin-format";
 import { serverApi } from "@/lib/api/server";
 import type { AdminAnalytics } from "@/lib/api/types";
+import { firstChar } from "@/lib/char-count";
 import { ROUTES } from "@/lib/site";
 
 /** 招待リンクの導入元の表示名 (値は api/src/models/invite_clicks.rs の KNOWN_SOURCES) */
@@ -440,7 +441,7 @@ export default async function AdminAnalyticsPage() {
                                 aria-hidden="true"
                                 className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/10 text-[10px]"
                               >
-                                {(guild.name ?? "?").slice(0, 1)}
+                                {firstChar(guild.name ?? "?")}
                               </span>
                             )}
                             <span className="truncate">

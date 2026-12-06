@@ -29,6 +29,7 @@ import {
   describeNotification,
   notificationsInFiringOrder,
 } from "@/lib/calendar-events";
+import { firstChar } from "@/lib/char-count";
 import { readableTextColor } from "@/lib/color";
 import { locationUrl } from "@/lib/event-location";
 import { useGuildEventChannelsQuery } from "@/lib/query/guild";
@@ -231,7 +232,7 @@ export function EventPopover({
                   />
                 ) : (
                   <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-foreground/10 text-[0.6rem] font-bold">
-                    {shownGuild.name.slice(0, 1)}
+                    {firstChar(shownGuild.name)}
                   </span>
                 )}
                 <span className="truncate">{shownGuild.name}</span>
