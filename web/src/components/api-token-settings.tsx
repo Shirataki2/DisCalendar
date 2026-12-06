@@ -9,13 +9,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, describeApiError } from "@/lib/api";
 import type { GuildApiToken, GuildApiTokenScope } from "@/lib/api/types";
-import { clampInputChars, truncateChars } from "@/lib/char-count";
+import { charLength } from "@/lib/char-count";
 import { useGuildApiTokensQuery } from "@/lib/query/guild";
 import { queryKeys } from "@/lib/query/keys";
 
 const MAX_ACTIVE_TOKENS = 10;
 const MAX_TOTAL_TOKENS = 20;
-/** api/src/models/api_tokens.rs の NAME_MAX_CHARS (コードポイント単位) */
+/** api/src/models/api_tokens.rs の NAME_MAX_CHARS (前後の空白を除き、コードポイント単位で数える) */
 const NAME_MAX_CHARS = 64;
 
 type ExpiryOption = "30" | "90" | "365" | "none";
@@ -64,6 +64,8 @@ export function ApiTokenSettings({ guildId }: { guildId: string }) {
 
   const tokens = query.data ?? [];
   const activeCount = tokens.filter((item) => !item.revoked_at).length;
+  // maxLength 属性は UTF-16 単位で数えるので使わず、api と同じ単位で数えて発行を止める (#462)
+  const nameTooLong = charLength(name.trim()) > NAME_MAX_CHARS;
 
   const copyIssuedToken = async () => {
     if (!issuedToken) return;
@@ -150,13 +152,19 @@ export function ApiTokenSettings({ guildId }: { guildId: string }) {
             id={`${id}-name`}
             type="text"
             value={name}
-            onChange={(e) => setName(clampInputChars(e, NAME_MAX_CHARS))}
-            onCompositionEnd={(e) =>
-              setName(truncateChars(e.currentTarget.value, NAME_MAX_CHARS))
-            }
+            onChange={(e) => setName(e.target.value)}
             placeholder={t("例: 配信スケジュール連携")}
             autoComplete="off"
+            aria-invalid={nameTooLong || undefined}
+            aria-describedby={nameTooLong ? `${id}-name-error` : undefined}
           />
+          {nameTooLong && (
+            <p id={`${id}-name-error`} className="text-sm text-destructive">
+              {t("{count}文字以内で入力してください", {
+                count: NAME_MAX_CHARS,
+              })}
+            </p>
+          )}
           <div className="grid gap-2 sm:grid-cols-2">
             <div className="grid gap-1">
               <label htmlFor={`${id}-scope`} className="text-sm">
@@ -195,6 +203,7 @@ export function ApiTokenSettings({ guildId }: { guildId: string }) {
             type="button"
             disabled={
               !name.trim() ||
+              nameTooLong ||
               !query.isSuccess ||
               activeCount >= MAX_ACTIVE_TOKENS ||
               tokens.length >= MAX_TOTAL_TOKENS ||
