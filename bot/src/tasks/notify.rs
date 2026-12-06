@@ -218,8 +218,12 @@ async fn notify_for_event(
     // 削除済みなら何も送らず、変更されていれば最新の内容で通知の要否を判定し直す
     let event = match events::find(&data.pool, &event.guild_id, event.id).await {
         Ok(Some(fresh)) => fresh,
-        // 削除された (ゴミ箱を含む) 予定は通知しない。再試行しても状況は変わらないので処理済み扱い
-        Ok(None) => return true,
+        // 削除された (ゴミ箱を含む) 予定は通知しない。再試行しても状況は変わらないので処理済み扱い。
+        // 以前の送信失敗で残った再試行の記録も捨てる (clamp_stale_window の早送りを止めないように)
+        Ok(None) => {
+            failure_counts.retain(|&(id, _), _| id != event.id);
+            return true;
+        }
         Err(e) => {
             tracing::error!(error = %e, event_id = event.id, "failed to re-fetch event before notifying");
             return false;
@@ -842,7 +846,8 @@ mod tests {
             .ratelimiter_disabled(true)
             .build();
         let mut sent = HashSet::new();
-        let mut failures = HashMap::new();
+        // 削除前の送信失敗で残っていた再試行の記録は、削除を確認した時点で捨てる
+        let mut failures = HashMap::from([((deleted.id, start), 1)]);
         for stale in [&deleted, &rescheduled] {
             assert!(
                 notify_for_event(
