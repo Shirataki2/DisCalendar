@@ -343,8 +343,17 @@ async fn write(
         .is_some_and(|b| b.discord_scheduled_event == Some(true));
     if let Some(body) = &body {
         events::validate_discord_flag(body, desired, now_jst())?;
+        // 更新では変更前から付いていたメンションを検証し直さない (#459)。
+        // MCP の更新は 1 回分だけ (繰り返しは例外化する) なので、変更前の値はこの行のもの
+        let retained: Vec<crate::models::notification_mentions::NotificationMention> = old
+            .as_ref()
+            .and_then(|row| serde_json::from_value(row.notification_mentions.clone()).ok())
+            .unwrap_or_default();
+        let mentions = body.notification_mentions.as_deref().unwrap_or_default();
+        crate::models::notification_mentions::validate(mentions)?;
+        let added = crate::models::notification_mentions::added(mentions, &retained);
         crate::models::notification_mentions::validate_roles(
-            body.notification_mentions.as_deref().unwrap_or_default(),
+            &added,
             &access.guild,
             access
                 .permissions
@@ -354,7 +363,7 @@ async fn write(
             &state.discord,
             &input.guild_id,
             Some(&user.discord_user_id),
-            body.notification_mentions.as_deref(),
+            Some(&added),
         )
         .await?;
     }

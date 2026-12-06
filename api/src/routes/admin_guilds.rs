@@ -281,11 +281,17 @@ pub async fn update_event(
         .ok_or_else(|| ApiError::NotFound("event not found".into()))?;
     body.validate_update(&current.notifications)?;
     // 運営管理者の代理編集では、省略されたメンションは DB の現在値を維持する。
-    crate::models::notification_mentions::validate_targets(
+    // 変更前から付いていたメンションは、消えたロールや抜けたメンバーでも検証し直さない (#459)
+    let retained = {
+        let mut conn = state.pool.acquire().await?;
+        crate::recurring::retained_mentions(&mut conn, guild_id, path.event_id, &body).await?
+    };
+    crate::models::notification_mentions::validate_update_targets(
         &state.discord,
         guild_id,
         None,
         body.notification_mentions.as_deref(),
+        &retained,
     )
     .await?;
     let mut tx = state.pool.begin().await?;

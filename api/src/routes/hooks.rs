@@ -548,11 +548,18 @@ async fn execute_update(
         body.notification_mentions.get_or_insert_with(|| {
             serde_json::from_value(old.notification_mentions.clone()).unwrap_or_default()
         });
+        // 変更前から付いていたメンションは検証し直さない (#459)。件数・形式は保存する値全体で見る
+        let mentions = body.notification_mentions.as_deref().unwrap_or_default();
+        notification_mentions::validate(mentions)?;
+        let retained = {
+            let mut conn = state.pool.acquire().await?;
+            recurring::retained_mentions(&mut conn, guild_id, event_id, &body).await?
+        };
         validate_mentions_for_token(
             state,
             guild_id,
             token.id,
-            body.notification_mentions.as_deref(),
+            Some(&notification_mentions::added(mentions, &retained)),
         )
         .await?;
 

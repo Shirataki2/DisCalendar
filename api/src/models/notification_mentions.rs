@@ -80,6 +80,45 @@ pub async fn validate_targets(
     .await
 }
 
+/// 更新で新しく付くメンション (`retained` = 変更前から付いていたものに無いもの) だけを返す (#459)。
+///
+/// 変更前から付いていたメンションは、付けた時点で付けた人の権限と対象の存在を検証済みなので、
+/// 更新のたびに今の操作者の権限で検証し直さない。そうしないと、メンションに触れないタイトル修正や
+/// ドラッグ移動まで「@everyone の権限が無い」「ロールが消えた」「メンバーが抜けた」で失敗し、
+/// ユーザーメンションの存在確認でレート制限も消費してしまう。新しく付くものは従来どおり全て検証する
+pub fn added(
+    mentions: &[NotificationMention],
+    retained: &[NotificationMention],
+) -> Vec<NotificationMention> {
+    mentions
+        .iter()
+        .filter(|mention| !retained.contains(mention))
+        .cloned()
+        .collect()
+}
+
+/// 予定の更新向けの [`validate_targets`]。件数・形式・重複は保存する値全体で、
+/// 権限・存在は新しく付くもの ([`added`]) だけで検証する (#459)
+pub async fn validate_update_targets(
+    discord: &DiscordClient,
+    guild_id: &str,
+    actor_id: Option<&str>,
+    mentions: Option<&[NotificationMention]>,
+    retained: &[NotificationMention],
+) -> Result<(), ApiError> {
+    let Some(mentions) = mentions else {
+        return Ok(());
+    };
+    validate(mentions)?;
+    validate_targets(
+        discord,
+        guild_id,
+        actor_id,
+        Some(&added(mentions, retained)),
+    )
+    .await
+}
+
 /// 操作ユーザーを持たない経路 (API トークンなど) 向けに、一斉メンション可否を明示して検証する。
 pub async fn validate_targets_for_guild(
     discord: &DiscordClient,
@@ -203,5 +242,21 @@ mod tests {
             serde_json::from_value::<NotificationMention>(json!({"type":"user","id":123})).is_err()
         );
         assert!(serde_json::from_value::<NotificationMention>(json!({"type":"here"})).is_err());
+    }
+
+    #[test]
+    fn added_keeps_only_mentions_missing_from_retained() {
+        let role = NotificationMention::Role { id: "1".into() };
+        let user = NotificationMention::User { id: "2".into() };
+        let retained = [NotificationMention::Everyone, role.clone()];
+        assert!(added(&[NotificationMention::Everyone, role.clone()], &retained).is_empty());
+        assert_eq!(
+            added(&[role.clone(), user.clone()], &retained),
+            vec![user.clone()]
+        );
+        assert_eq!(
+            added(&[NotificationMention::Everyone], &[]),
+            vec![NotificationMention::Everyone]
+        );
     }
 }
