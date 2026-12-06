@@ -216,12 +216,16 @@ pub async fn retained_mentions(
     input: &EventInput,
 ) -> Result<Vec<NotificationMention>, ApiError> {
     let ids = affected_ids(conn, guild, id, input.scope).await?;
+    // 「この回以降」でも、個別に変更した回 (例外) は自分の値を保つので書き込み先に含めない
     let rows: Vec<(serde_json::Value, bool)> = sqlx::query_as(
-        "SELECT notification_mentions, series_id IS NOT NULL FROM events
-         WHERE guild_id=$1 AND id=ANY($2) AND deleted_at IS NULL",
+        "SELECT notification_mentions, series_id IS NOT NULL FROM events e
+         WHERE guild_id=$1 AND id=ANY($2) AND deleted_at IS NULL
+           AND (id=$3 OR NOT EXISTS (
+               SELECT 1 FROM event_series_exceptions x WHERE x.event_id = e.id))",
     )
     .bind(guild)
     .bind(&ids)
+    .bind(id)
     .fetch_all(&mut *conn)
     .await?;
     let creates_series = input.recurrence.as_ref().is_some_and(Rule::enabled)

@@ -480,6 +480,35 @@ async fn future_scope_only_retains_mentions_on_every_affected_occurrence(pool: P
     .fetch_all(&pool)
     .await
     .unwrap();
+    assert_eq!(ids.len(), 3);
+
+    // 個別に変更して @everyone を外した回 (例外) は書き込まれないので、引き継ぎの判定に含めない
+    set_mentions(&pool, ids[2].into(), json!([])).await;
+    sqlx::query(
+        "INSERT INTO event_series_exceptions (series_id, original_start_at, event_id)
+         SELECT series_id, original_start_at, id FROM events WHERE id = $1",
+    )
+    .bind(ids[2])
+    .execute(&pool)
+    .await
+    .unwrap();
+    body["expected_series_version"] = res["recurrence"]["version"].clone();
+    let (status, res) = call!(
+        test::TestRequest::put()
+            .uri(&format!("/events/{GUILD}/{}", ids[0]))
+            .set_json(&body),
+        PLAIN_ID
+    );
+    assert_eq!(status, StatusCode::OK, "{res}");
+    // 例外の回は外したまま
+    assert_eq!(stored_mentions(&pool, ids[2].into()).await, json!([]));
+    let ids: Vec<i32> = sqlx::query_scalar(
+        "SELECT id FROM events WHERE guild_id = $1 AND series_id IS NOT NULL ORDER BY start_at",
+    )
+    .bind(GUILD)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
 
     // 「この回のみ」なら、その回に付いていた @everyone は検証し直さずに通る
     body["scope"] = json!("this");

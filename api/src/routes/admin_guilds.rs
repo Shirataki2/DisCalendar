@@ -286,11 +286,18 @@ pub async fn update_event(
         let mut conn = state.pool.acquire().await?;
         crate::recurring::retained_mentions(&mut conn, guild_id, path.event_id, &body).await?
     };
+    // 省略時は現在の値がそのまま (「この回以降」なら先の回にも) 書き込まれるので、それを検証する
+    let current_mentions: Vec<crate::models::notification_mentions::NotificationMention> =
+        serde_json::from_value(current.notification_mentions.clone()).unwrap_or_default();
     crate::models::notification_mentions::validate_update_targets(
         &state.discord,
         guild_id,
         None,
-        body.notification_mentions.as_deref(),
+        Some(
+            body.notification_mentions
+                .as_deref()
+                .unwrap_or(&current_mentions),
+        ),
         &retained,
     )
     .await?;
