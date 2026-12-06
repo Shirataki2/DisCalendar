@@ -196,7 +196,7 @@ test("API 直呼びでも権限・所属・ID・上限を検証する", async ({
       { type: "everyone" },
       { type: "role", id: E2E_EDITOR_ROLES[0].id },
     ]) {
-      // 別の管理者が保存した一斉メンションを、省略した更新で再利用させない。
+      // 別の管理者が保存した一斉メンションは、メンションに触れない更新では検証し直さずに維持する (#459)。
       await pool.query(
         "UPDATE events SET notification_mentions=$1 WHERE id=$2",
         [JSON.stringify([mention]), personalEvent.id],
@@ -207,8 +207,8 @@ test("API 直呼びでも権限・所属・ID・上限を検証する", async ({
           data: { ...input, notifications: [{ num: 30, unit: "minutes" }] },
         },
       );
-      expect(update.status()).toBe(403);
-      expect((await update.json()).message).toContain("メンション");
+      expect(update.status()).toBe(200);
+      expect((await update.json()).notification_mentions).toEqual([mention]);
       const clear = await page.request.put(
         `/local/api/events/${personalPath}`,
         {
@@ -217,6 +217,15 @@ test("API 直呼びでも権限・所属・ID・上限を検証する", async ({
       );
       expect(clear.status()).toBe(200);
       expect((await clear.json()).notification_mentions).toEqual([]);
+      // 外した後に付け直すのは新しい指定なので、権限の無いメンバーには許可しない
+      const readd = await page.request.put(
+        `/local/api/events/${personalPath}`,
+        {
+          data: { ...input, notification_mentions: [mention] },
+        },
+      );
+      expect(readd.status()).toBe(403);
+      expect((await readd.json()).message).toContain("メンション");
     }
   } finally {
     await pool.end();
