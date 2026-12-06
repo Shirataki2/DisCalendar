@@ -457,7 +457,9 @@ pub async fn update(
             serde_json::from_value(old.notification_mentions.clone()).unwrap_or_default()
         });
         // 変更前から付いていたメンションは操作者の権限で検証し直さない (#459)。
-        // 新しく付くものだけを検証するので、権限の無い人が @everyone などを足すことはできない
+        // 新しく付くものだけを検証するので、権限の無い人が @everyone などを足すことはできない。
+        // ロックせずに読むが、同じギルドの予定への書き込みは `lock_writer` で直列化しているので、
+        // 書き込みまでの間に他から変わることはない (変更前の値 `old` と同じ前提)
         let retained = {
             let mut conn = state.pool.acquire().await?;
             crate::recurring::retained_mentions(&mut conn, guild_id, path.event_id, &body).await?
