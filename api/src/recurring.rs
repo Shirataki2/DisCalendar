@@ -3,6 +3,7 @@ use crate::{
     error::ApiError,
     models::{
         events::{self, Event, EventInput, EventRow},
+        notification_mentions::NotificationMention,
         now_jst,
     },
     recurrence::{self, Ending, Rule},
@@ -199,6 +200,48 @@ pub async fn affected_ids(
         ids.push(id);
     }
     Ok(ids)
+}
+
+/// 更新で「変更前から付いていた」とみなす通知メンション (#459)。これに含まれるものは
+/// 権限・存在の検証をし直さない ([`crate::models::notification_mentions::added`])。
+///
+/// [`update`] が書き込む先の回すべてに既に付いているものに限る。「この回以降」は後続の回にも
+/// 書き込むので、対象回以降のどの回にも付いているものだけを引き継ぐ (一部の回にだけ付いている
+/// メンションを他の回へ広げる場合は検証する)。単発の予定を繰り返しにする更新は新しい回を作るので、
+/// 何も引き継がない扱いにして、付いているメンションを全て検証する
+pub async fn retained_mentions(
+    conn: &mut PgConnection,
+    guild: &str,
+    id: i32,
+    input: &EventInput,
+) -> Result<Vec<NotificationMention>, ApiError> {
+    let ids = affected_ids(conn, guild, id, input.scope).await?;
+    let rows: Vec<(serde_json::Value, bool)> = sqlx::query_as(
+        "SELECT notification_mentions, series_id IS NOT NULL FROM events
+         WHERE guild_id=$1 AND id=ANY($2) AND deleted_at IS NULL",
+    )
+    .bind(guild)
+    .bind(&ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    let creates_series = input.recurrence.as_ref().is_some_and(Rule::enabled)
+        && rows.iter().all(|(_, in_series)| !in_series);
+    if rows.is_empty() || creates_series {
+        return Ok(Vec::new());
+    }
+    let mut sets = rows
+        .into_iter()
+        .map(|(mentions, _)| serde_json::from_value::<Vec<NotificationMention>>(mentions));
+    let Some(Ok(mut retained)) = sets.next() else {
+        return Ok(Vec::new());
+    };
+    for set in sets {
+        let Ok(set) = set else {
+            return Ok(Vec::new());
+        };
+        retained.retain(|mention| set.contains(mention));
+    }
+    Ok(retained)
 }
 
 /// Someは繰り返し操作を処理済み、Noneは従来の単発更新へ進む。

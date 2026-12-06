@@ -451,16 +451,23 @@ pub async fn update(
         // 変更前から残っている値域外の通知は通す (#46)。変更前の値が要るのでここで検証する
         body.validate_update(&old.notifications)?;
         let mut body = body.0.clone();
-        // 省略された対象も検証し、検証した値を明示して保存する。
+        // 省略された対象は変更前の値を明示して保存する。
         // 並行更新でメンション先が変わっても、未検証の値を COALESCE で引き継がない。
         body.notification_mentions.get_or_insert_with(|| {
             serde_json::from_value(old.notification_mentions.clone()).unwrap_or_default()
         });
-        crate::models::notification_mentions::validate_targets(
+        // 変更前から付いていたメンションは操作者の権限で検証し直さない (#459)。
+        // 新しく付くものだけを検証するので、権限の無い人が @everyone などを足すことはできない
+        let retained = {
+            let mut conn = state.pool.acquire().await?;
+            crate::recurring::retained_mentions(&mut conn, guild_id, path.event_id, &body).await?
+        };
+        crate::models::notification_mentions::validate_update_targets(
             &state.discord,
             guild_id,
             Some(&member.user.discord_user_id),
             body.notification_mentions.as_deref(),
+            &retained,
         )
         .await?;
 
