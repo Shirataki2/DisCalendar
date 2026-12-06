@@ -21,10 +21,12 @@ import {
   parseApiDateTime,
   uniqueNotifications,
 } from "@/lib/calendar-events";
+import { charLength } from "@/lib/char-count";
 import { isValidLocation } from "@/lib/event-location";
 
 // 予定の作成・編集フォーム (旧 NewEvent.vue) のスキーマと API との相互変換。
-// 上限値は api/src/models/events.rs の validate() と揃えている
+// 上限値は api/src/models/events.rs の validate() と揃えている。
+// 文字数は api と同じくコードポイント単位で数える (zod の .max() は UTF-16 単位なので使わない。#462)
 
 export const NAME_MAX_CHARS = 32;
 export const DESCRIPTION_MAX_CHARS = 1000;
@@ -218,8 +220,8 @@ export const eventFormSchema = z
       .string()
       .trim()
       .min(1, "タイトルを入力してください")
-      .max(
-        NAME_MAX_CHARS,
+      .refine(
+        (value) => charLength(value) <= NAME_MAX_CHARS,
         `タイトルは${NAME_MAX_CHARS}文字以内で入力してください`,
       ),
     isAllDay: z.boolean(),
@@ -234,14 +236,14 @@ export const eventFormSchema = z
     notificationMentions: notificationMentionsSchema.optional(),
     description: z
       .string()
-      .max(
-        DESCRIPTION_MAX_CHARS,
+      .refine(
+        (value) => charLength(value) <= DESCRIPTION_MAX_CHARS,
         `説明は${DESCRIPTION_MAX_CHARS}文字以内で入力してください`,
       ),
     location: z
       .string()
       .refine(
-        (value) => Array.from(value).length <= LOCATION_MAX_CHARS,
+        (value) => charLength(value) <= LOCATION_MAX_CHARS,
         `場所 / URL は${LOCATION_MAX_CHARS}文字以内で入力してください`,
       )
       .refine(isValidLocation, "URL は http または https で入力してください"),

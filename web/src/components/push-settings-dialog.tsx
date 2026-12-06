@@ -14,12 +14,16 @@ import {
 import { Input } from "@/components/ui/input";
 import { ApiError, api, describeApiError, type PushScope } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
+import { charLength } from "@/lib/char-count";
 import {
   PUSH_QUERY_KEY,
   pushSupported,
   subscribeDevice,
   VAPID_PUBLIC_KEY,
 } from "@/lib/push";
+
+/** api/src/models/push.rs の端末名の上限 (送る値は trim 済み。コードポイント単位で数える) */
+const DEVICE_NAME_MAX_CHARS = 80;
 
 export function PushSettingsDialog({
   open,
@@ -53,6 +57,9 @@ export function PushSettingsDialog({
     },
   });
   const error = action.error ?? query.error;
+  // maxLength 属性は UTF-16 単位で数えるので使わず、api と同じ単位で数えて登録を止める (#462)
+  const deviceNameTooLong =
+    charLength((name ?? "").trim()) > DEVICE_NAME_MAX_CHARS;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent lang={language} className="max-h-[85dvh] overflow-y-auto">
@@ -134,13 +141,28 @@ export function PushSettingsDialog({
                   <Input
                     id="push-device-name"
                     value={name ?? t("この端末")}
-                    maxLength={80}
                     onChange={(e) => setName(e.target.value)}
+                    aria-invalid={deviceNameTooLong || undefined}
+                    aria-describedby={
+                      deviceNameTooLong ? "push-device-name-error" : undefined
+                    }
                   />
+                  {deviceNameTooLong && (
+                    <p
+                      id="push-device-name-error"
+                      role="alert"
+                      className="text-sm text-destructive"
+                    >
+                      {t("{count}文字以内で入力してください", {
+                        count: DEVICE_NAME_MAX_CHARS,
+                      })}
+                    </p>
+                  )}
                   <Button
                     disabled={
                       action.isPending ||
                       !(name ?? t("この端末")).trim() ||
+                      deviceNameTooLong ||
                       query.data.scope === "off"
                     }
                     onClick={() => {

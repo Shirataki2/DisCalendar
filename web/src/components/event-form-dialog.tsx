@@ -93,6 +93,7 @@ import {
   notificationsInFiringOrder,
 } from "@/lib/calendar-events";
 import { describeMissingPermissions } from "@/lib/channel-permissions";
+import { charLength } from "@/lib/char-count";
 import {
   DESCRIPTION_MAX_CHARS,
   type EventFormValues,
@@ -726,7 +727,7 @@ function EventForm({
                   <div className="flex items-start justify-between gap-2">
                     <FieldError errors={[errors.name]} />
                     <FieldDescription className="ml-auto shrink-0 text-xs">
-                      {charCount(name)}/{NAME_MAX_CHARS}
+                      {charLength(name)}/{NAME_MAX_CHARS}
                     </FieldDescription>
                   </div>
                 </Field>
@@ -883,7 +884,7 @@ function EventForm({
                   <div className="flex items-start justify-between gap-2">
                     <FieldError errors={[errors.location]} />
                     <FieldDescription className="ml-auto shrink-0 text-xs">
-                      {charCount(location)}/{LOCATION_MAX_CHARS}
+                      {charLength(location)}/{LOCATION_MAX_CHARS}
                     </FieldDescription>
                   </div>
                 </Field>
@@ -947,7 +948,7 @@ function EventForm({
                   <div className="flex items-start justify-between gap-2">
                     <FieldError errors={[errors.description]} />
                     <FieldDescription className="ml-auto shrink-0 text-xs">
-                      {charCount(description)}/{DESCRIPTION_MAX_CHARS}
+                      {charLength(description)}/{DESCRIPTION_MAX_CHARS}
                     </FieldDescription>
                   </div>
                 </Field>
@@ -1813,8 +1814,3 @@ const botPermissionHint = (
     <Message message={"と利用できます"} />
   </>
 );
-
-/** API (Rust の chars().count()) と同じくコードポイント単位で数える */
-function charCount(value: string | undefined): number {
-  return value ? Array.from(value).length : 0;
-}

@@ -375,6 +375,10 @@ export const english: Readonly<
     "Use 1,000 characters or fewer for the description",
   "場所 / URL は200文字以内で入力してください":
     "Use 200 characters or fewer for the location / URL",
+  "{count}文字以内で入力してください": {
+    one: "Use {count} character or fewer",
+    other: "Use {count} characters or fewer",
+  },
   分前: { one: "minute before", other: "minutes before" },
   時間前: { one: "hour before", other: "hours before" },
   日前: { one: "day before", other: "days before" },

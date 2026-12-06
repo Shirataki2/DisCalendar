@@ -72,6 +72,32 @@ describe("eventFormSchema", () => {
     expect(parsed.name).toBe("あ".repeat(NAME_MAX_CHARS));
   });
 
+  it("絵文字は api (chars().count()) と同じく 1 文字と数える (#462)", () => {
+    const emoji = "😀";
+    expect(issuesOf({ ...valid, name: emoji.repeat(17) })).toEqual({});
+    expect(issuesOf({ ...valid, name: emoji.repeat(NAME_MAX_CHARS) })).toEqual(
+      {},
+    );
+    expect(
+      issuesOf({ ...valid, name: emoji.repeat(NAME_MAX_CHARS + 1) }),
+    ).toHaveProperty("name");
+    expect(
+      issuesOf({ ...valid, description: emoji.repeat(DESCRIPTION_MAX_CHARS) }),
+    ).toEqual({});
+    expect(
+      issuesOf({
+        ...valid,
+        description: emoji.repeat(DESCRIPTION_MAX_CHARS + 1),
+      }),
+    ).toHaveProperty("description");
+    expect(
+      issuesOf({ ...valid, location: emoji.repeat(LOCATION_MAX_CHARS) }),
+    ).toEqual({});
+    expect(
+      issuesOf({ ...valid, location: emoji.repeat(LOCATION_MAX_CHARS + 1) }),
+    ).toHaveProperty("location");
+  });
+
   it("説明の上限", () => {
     expect(
       issuesOf({ ...valid, description: "a".repeat(DESCRIPTION_MAX_CHARS) }),

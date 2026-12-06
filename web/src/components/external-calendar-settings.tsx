@@ -8,12 +8,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { describeApiError } from "@/lib/api";
 import type { ExternalCalendar, ExternalCalendarInput } from "@/lib/api/types";
+import { charLength } from "@/lib/char-count";
 import { DEFAULT_COLOR } from "@/lib/event-form";
 import {
   useExternalCalendarActions,
   useExternalCalendars,
   useExternalDisplayErrors,
 } from "@/lib/query/external-calendars";
+
+/** api/src/routes/external_calendars.rs の表示名の上限 (前後の空白も含めてコードポイント単位で数える) */
+const NAME_MAX_CHARS = 32;
 
 export function ExternalCalendarSettings({
   guildId,
@@ -46,6 +50,9 @@ export function ExternalCalendarSettings({
     setInput({ url: "", name: "", color: DEFAULT_COLOR });
     setError(null);
   };
+  // maxLength 属性は UTF-16 単位で数えるので使わず、api と同じ単位で数えて送信を止める (#462)
+  const nameTooLong = charLength(input.name) > NAME_MAX_CHARS;
+  const canSubmit = !!input.name.trim() && !!input.url.trim() && !nameTooLong;
   const submit = async () => {
     setError(null);
     setBusy(true);
@@ -194,20 +201,34 @@ export function ExternalCalendarSettings({
             <Input
               id="external-calendar-name"
               value={input.name}
-              maxLength={32}
               required
               disabled={busy}
+              aria-invalid={nameTooLong || undefined}
+              aria-describedby={
+                nameTooLong ? "external-calendar-name-error" : undefined
+              }
               onChange={(event) =>
                 setInput({ ...input, name: event.target.value })
               }
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                   event.preventDefault();
-                  if (input.name.trim() && input.url.trim()) void submit();
+                  if (canSubmit) void submit();
                 }
               }}
             />
           </label>
+          {nameTooLong && (
+            <p
+              id="external-calendar-name-error"
+              role="alert"
+              className="text-sm text-destructive"
+            >
+              {t("{count}文字以内で入力してください", {
+                count: NAME_MAX_CHARS,
+              })}
+            </p>
+          )}
           <label htmlFor="external-calendar-url" className="grid gap-1 text-sm">
             ICS URL
             <Input
@@ -223,7 +244,7 @@ export function ExternalCalendarSettings({
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                   event.preventDefault();
-                  if (input.name.trim() && input.url.trim()) void submit();
+                  if (canSubmit) void submit();
                 }
               }}
             />
@@ -249,7 +270,7 @@ export function ExternalCalendarSettings({
             )}
             <Button
               type="button"
-              disabled={busy || !input.name.trim() || !input.url.trim()}
+              disabled={busy || !canSubmit}
               onClick={() => void submit()}
             >
               {busy ? t("保存中…") : editing === null ? t("追加") : t("保存")}
