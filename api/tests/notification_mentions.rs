@@ -440,6 +440,47 @@ async fn future_scope_only_retains_mentions_on_every_affected_occurrence(pool: P
     );
     assert_eq!(status, StatusCode::FORBIDDEN, "{res}");
 
+    // 展開済みの回すべてに付いていても、まだ展開していない先の回を作るひな形に無ければ検証される
+    set_mentions(&pool, ids[2].into(), json!([{"type": "everyone"}])).await;
+    sqlx::query(
+        "UPDATE event_series SET template = jsonb_set(template, '{notification_mentions}', '[]')
+         WHERE id = (SELECT series_id FROM events WHERE id = $1)",
+    )
+    .bind(ids[0])
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (status, res) = call!(
+        test::TestRequest::put()
+            .uri(&format!("/events/{GUILD}/{}", ids[0]))
+            .set_json(&body),
+        PLAIN_ID
+    );
+    assert_eq!(status, StatusCode::FORBIDDEN, "{res}");
+    // ひな形にも付いていれば「この回以降」でも検証し直さずに通る
+    sqlx::query(
+        "UPDATE event_series SET template = jsonb_set(template, '{notification_mentions}', '[{\"type\":\"everyone\"}]')
+         WHERE id = (SELECT series_id FROM events WHERE id = $1)",
+    )
+    .bind(ids[0])
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (status, res) = call!(
+        test::TestRequest::put()
+            .uri(&format!("/events/{GUILD}/{}", ids[0]))
+            .set_json(&body),
+        PLAIN_ID
+    );
+    assert_eq!(status, StatusCode::OK, "{res}");
+    let ids: Vec<i32> = sqlx::query_scalar(
+        "SELECT id FROM events WHERE guild_id = $1 AND series_id IS NOT NULL ORDER BY start_at",
+    )
+    .bind(GUILD)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
     // 「この回のみ」なら、その回に付いていた @everyone は検証し直さずに通る
     body["scope"] = json!("this");
     let (status, res) = call!(

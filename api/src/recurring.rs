@@ -205,9 +205,9 @@ pub async fn affected_ids(
 /// 更新で「変更前から付いていた」とみなす通知メンション (#459)。これに含まれるものは
 /// 権限・存在の検証をし直さない ([`crate::models::notification_mentions::added`])。
 ///
-/// [`update`] が書き込む先の回すべてに既に付いているものに限る。「この回以降」は後続の回にも
-/// 書き込むので、対象回以降のどの回にも付いているものだけを引き継ぐ (一部の回にだけ付いている
-/// メンションを他の回へ広げる場合は検証する)。単発の予定を繰り返しにする更新は新しい回を作るので、
+/// [`update`] が書き込む先の回すべてに既に付いているものに限る。「この回以降」は後続の回と
+/// シリーズのひな形にも書き込むので、対象回以降のどの回にも、変更前のひな形にも付いているものだけを
+/// 引き継ぐ (一部の回にだけ付いているメンションを他の回へ広げる場合は検証する)。単発の予定を繰り返しにする更新は新しい回を作るので、
 /// 何も引き継がない扱いにして、付いているメンションを全て検証する
 pub async fn retained_mentions(
     conn: &mut PgConnection,
@@ -229,8 +229,27 @@ pub async fn retained_mentions(
     if rows.is_empty() || creates_series {
         return Ok(Vec::new());
     }
+    // 「この回以降」は新しいシリーズのひな形もこの値で作り直し、まだ展開していない先の回は
+    // ひな形から作られる。展開済みの回だけでなく、変更前のひな形にも付いているものに限る
+    // (ひな形に無いメンションは、先の回へ広げることになるので検証する)
+    let template = if input.scope == ChangeScope::Future {
+        let template: Option<Option<serde_json::Value>> = sqlx::query_scalar(
+            "SELECT s.template->'notification_mentions' FROM events e
+             JOIN event_series s ON s.id = e.series_id AND s.guild_id = e.guild_id
+             WHERE e.guild_id=$1 AND e.id=$2",
+        )
+        .bind(guild)
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        // ひな形にキーが無い (NULL) ときは何も引き継がない側に倒す
+        template.map(|mentions| (mentions.unwrap_or_else(|| serde_json::json!([])), true))
+    } else {
+        None
+    };
     let mut sets = rows
         .into_iter()
+        .chain(template)
         .map(|(mentions, _)| serde_json::from_value::<Vec<NotificationMention>>(mentions));
     let Some(Ok(mut retained)) = sets.next() else {
         return Ok(Vec::new());
