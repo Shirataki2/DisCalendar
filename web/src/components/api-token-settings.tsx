@@ -9,11 +9,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, describeApiError } from "@/lib/api";
 import type { GuildApiToken, GuildApiTokenScope } from "@/lib/api/types";
+import { clampInputChars, truncateChars } from "@/lib/char-count";
 import { useGuildApiTokensQuery } from "@/lib/query/guild";
 import { queryKeys } from "@/lib/query/keys";
 
 const MAX_ACTIVE_TOKENS = 10;
 const MAX_TOTAL_TOKENS = 20;
+/** api/src/models/api_tokens.rs の NAME_MAX_CHARS (コードポイント単位) */
 const NAME_MAX_CHARS = 64;
 
 type ExpiryOption = "30" | "90" | "365" | "none";
@@ -148,10 +150,12 @@ export function ApiTokenSettings({ guildId }: { guildId: string }) {
             id={`${id}-name`}
             type="text"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => setName(clampInputChars(e, NAME_MAX_CHARS))}
+            onCompositionEnd={(e) =>
+              setName(truncateChars(e.currentTarget.value, NAME_MAX_CHARS))
+            }
             placeholder={t("例: 配信スケジュール連携")}
             autoComplete="off"
-            maxLength={NAME_MAX_CHARS}
           />
           <div className="grid gap-2 sm:grid-cols-2">
             <div className="grid gap-1">

@@ -14,12 +14,16 @@ import {
 import { Input } from "@/components/ui/input";
 import { ApiError, api, describeApiError, type PushScope } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
+import { clampInputChars, truncateChars } from "@/lib/char-count";
 import {
   PUSH_QUERY_KEY,
   pushSupported,
   subscribeDevice,
   VAPID_PUBLIC_KEY,
 } from "@/lib/push";
+
+/** api/src/models/push.rs の端末名の上限 (コードポイント単位) */
+const DEVICE_NAME_MAX_CHARS = 80;
 
 export function PushSettingsDialog({
   open,
@@ -134,8 +138,17 @@ export function PushSettingsDialog({
                   <Input
                     id="push-device-name"
                     value={name ?? t("この端末")}
-                    maxLength={80}
-                    onChange={(e) => setName(e.target.value)}
+                    onChange={(e) =>
+                      setName(clampInputChars(e, DEVICE_NAME_MAX_CHARS))
+                    }
+                    onCompositionEnd={(e) =>
+                      setName(
+                        truncateChars(
+                          e.currentTarget.value,
+                          DEVICE_NAME_MAX_CHARS,
+                        ),
+                      )
+                    }
                   />
                   <Button
                     disabled={

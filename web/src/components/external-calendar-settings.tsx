@@ -8,12 +8,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { describeApiError } from "@/lib/api";
 import type { ExternalCalendar, ExternalCalendarInput } from "@/lib/api/types";
+import { clampInputChars, truncateChars } from "@/lib/char-count";
 import { DEFAULT_COLOR } from "@/lib/event-form";
 import {
   useExternalCalendarActions,
   useExternalCalendars,
   useExternalDisplayErrors,
 } from "@/lib/query/external-calendars";
+
+/** api/src/routes/external_calendars.rs の表示名の上限 */
+const NAME_MAX_CHARS = 32;
 
 export function ExternalCalendarSettings({
   guildId,
@@ -194,12 +198,21 @@ export function ExternalCalendarSettings({
             <Input
               id="external-calendar-name"
               value={input.name}
-              maxLength={32}
               required
               disabled={busy}
               onChange={(event) =>
-                setInput({ ...input, name: event.target.value })
+                setInput({
+                  ...input,
+                  name: clampInputChars(event, NAME_MAX_CHARS),
+                })
               }
+              onCompositionEnd={(event) => {
+                const name = truncateChars(
+                  event.currentTarget.value,
+                  NAME_MAX_CHARS,
+                );
+                setInput((prev) => ({ ...prev, name }));
+              }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                   event.preventDefault();

@@ -19,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { describeApiError } from "@/lib/api";
 import type { PollDetail, PollInput, PollOptionInput } from "@/lib/api/types";
 import { nowInJst, parseApiDateTime } from "@/lib/calendar-events";
+import { charLength } from "@/lib/char-count";
 
 const MAX_OPTIONS = 5;
 const optionGridStyle = {
@@ -85,8 +86,8 @@ export function PollFormDialog({
             setError("");
             if (
               !title.trim() ||
-              [...title].length > 32 ||
-              [...description].length > 1000
+              charLength(title) > 32 ||
+              charLength(description) > 1000
             ) {
               setError(
                 "タイトルは1〜32文字、説明は1000文字以内で入力してください",
