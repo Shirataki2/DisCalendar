@@ -207,26 +207,28 @@ async fn notify_for_event(
     sent_in_window: &mut HashSet<(i32, NaiveDateTime)>,
     failure_counts: &mut HashMap<(i32, NaiveDateTime), u32>,
 ) -> bool {
-    let (start, end) = effective_range(event);
-    // 予定開始そのものへの通知を、他の「num unit 前」の通知と同じ仕組みで扱う。
-    // ギルド設定で開始時刻の通知を止めているか (#181) はまだ引いていないので、いったん含めて
-    // 今回送る候補を絞り、候補があるときだけ設定を引いて外す (下の `without_start_notification`)
-    let saved = event.notifications();
-    let notifications = with_start_notification(saved.clone());
-
-    // 先に今回送る通知を絞ってから event_settings を引く。全未来予定に対して毎 tick
-    // SELECT すると、予定が増えるほど DB 負荷とタスクの所要時間が際限なく伸びてしまう。
-    let mut due: Vec<(Notification, NaiveDateTime)> = Vec::new();
-    for notification in notifications {
-        let minutes = notification.total_minutes();
-        let Some(fire) = fire_at(start, minutes) else {
-            continue;
-        };
-        if !is_due(start, minutes, last_checked, now) {
-            continue;
-        }
-        due.push((notification, fire));
+    // 先に今回送る通知があるかを手元のスナップショットで絞ってから予定を引き直す。
+    // 全未来予定に対して毎 tick SELECT すると、予定が増えるほど DB 負荷とタスクの所要時間が
+    // 際限なく伸びてしまうため、候補がある予定だけを引き直す。
+    if due_notifications(event, last_checked, now).is_empty() {
+        return true;
     }
+    // `events` は周期の先頭でまとめて取得したもので、先の予定の Discord 投稿を待っている間に
+    // 削除・日時の変更が入り得る (#461)。投稿 (と Push の登録) の直前に予定を引き直し、
+    // 削除済みなら何も送らず、変更されていれば最新の内容で通知の要否を判定し直す
+    let event = match events::find(&data.pool, &event.guild_id, event.id).await {
+        Ok(Some(fresh)) => fresh,
+        // 削除された (ゴミ箱を含む) 予定は通知しない。再試行しても状況は変わらないので処理済み扱い
+        Ok(None) => return true,
+        Err(e) => {
+            tracing::error!(error = %e, event_id = event.id, "failed to re-fetch event before notifying");
+            return false;
+        }
+    };
+    let event = &event;
+    let (start, end) = effective_range(event);
+    let saved = event.notifications();
+    let due = due_notifications(event, last_checked, now);
     if due.is_empty() {
         return true;
     }
@@ -336,6 +338,26 @@ async fn notify_for_event(
         }
     }
     all_sent
+}
+
+/// 判定窓 `[last_checked, now)` に発火時刻が入る通知と、その発火時刻。
+/// 予定開始そのものへの通知を、他の「num unit 前」の通知と同じ仕組みで扱う。
+/// ギルド設定で開始時刻の通知を止めているか (#181) はここでは見ない (呼び出し側で
+/// 候補があるときだけ設定を引いて `without_start_notification` で外す)
+fn due_notifications(
+    event: &Event,
+    last_checked: NaiveDateTime,
+    now: NaiveDateTime,
+) -> Vec<(Notification, NaiveDateTime)> {
+    let (start, _) = effective_range(event);
+    with_start_notification(event.notifications())
+        .into_iter()
+        .filter_map(|notification| {
+            let minutes = notification.total_minutes();
+            let fire = fire_at(start, minutes)?;
+            is_due(start, minutes, last_checked, now).then_some((notification, fire))
+        })
+        .collect()
 }
 
 /// 予定に保存された通知に、開始時刻そのもの (0 分前) の通知を足して重複を除く。
@@ -768,6 +790,100 @@ mod tests {
             .unwrap();
         assert_eq!(count, 1);
         assert!(failures.is_empty());
+    }
+
+    /// 周期の先頭で取得した後に削除・日時変更された予定は、手元の古い内容で通知しない (#461)
+    #[sqlx::test(migrations = "../api/migrations")]
+    async fn events_deleted_or_rescheduled_after_fetch_are_not_notified(pool: sqlx::PgPool) {
+        sqlx::raw_sql("INSERT INTO guilds (guild_id, name) VALUES ('111', 'テスト'); INSERT INTO event_settings (guild_id, channel_id) VALUES ('111', '222'); INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, device_name) VALUES ('user', 'https://fcm.googleapis.com/test', 'test', 'test', '端末')")
+            .execute(&pool).await.unwrap();
+        let start = dt("2026-09-07T10:00:00");
+        let new_event = events::NewEvent {
+            guild_id: "111",
+            name: "テスト",
+            description: None,
+            location: None,
+            notifications: &[],
+            color: "#0000ff",
+            is_all_day: false,
+            start_at: start,
+            end_at: start + Duration::hours(1),
+            created_at: start,
+            created_by: "333",
+        };
+        let deleted = events::create(&pool, &new_event).await.unwrap();
+        let rescheduled = events::create(&pool, &new_event).await.unwrap();
+        let kept = events::create(&pool, &new_event).await.unwrap();
+        // 一覧を取得した後 (= 先の予定の投稿待ちの間) に web から削除・日時変更された状態を作る
+        sqlx::query("UPDATE events SET deleted_at = $2 WHERE id = $1")
+            .bind(deleted.id)
+            .bind(start)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE events SET start_at = start_at + interval '1 day', end_at = end_at + interval '1 day' WHERE id = $1")
+            .bind(rescheduled.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let data = Data {
+            pool: pool.clone(),
+            site_base_url: "https://example.com".into(),
+            log_channel_id: None,
+            invite_url: String::new(),
+            support_guild_id: None,
+            guild_sync: Default::default(),
+            tasks_started: Default::default(),
+            presence_tasks: Default::default(),
+        };
+        // Discord へは接続しない。到達不能なローカル宛先への試行回数で送信処理への到達を確認する。
+        let http = serenity::HttpBuilder::new("test")
+            .proxy("http://127.0.0.1:1")
+            .ratelimiter_disabled(true)
+            .build();
+        let mut sent = HashSet::new();
+        let mut failures = HashMap::new();
+        for stale in [&deleted, &rescheduled] {
+            assert!(
+                notify_for_event(
+                    &http,
+                    &data,
+                    stale,
+                    start,
+                    start + Duration::minutes(1),
+                    &mut sent,
+                    &mut failures
+                )
+                .await
+            );
+        }
+        // 送信を試みておらず (失敗回数が付かない)、Push の通知待ちも積んでいない
+        assert!(failures.is_empty());
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM push_outbox")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 0);
+
+        // 変更のない予定はこれまでどおり送信を試みる
+        assert!(
+            !notify_for_event(
+                &http,
+                &data,
+                &kept,
+                start,
+                start + Duration::minutes(1),
+                &mut sent,
+                &mut failures
+            )
+            .await
+        );
+        assert_eq!(failures.get(&(kept.id, start)), Some(&1));
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM push_outbox")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 1);
     }
 
     #[sqlx::test(migrations = "../api/migrations")]
