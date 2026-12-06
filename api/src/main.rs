@@ -26,7 +26,7 @@ fn main() -> anyhow::Result<()> {
         )
         .with(fmt_layer())
         // ERROR をイベントとして Sentry へ送り、WARN 以下はパンくずとして直近のイベントに添える
-        .with(sentry::integrations::tracing::layer())
+        .with(sentry_layer())
         .init();
 
     // 起動に失敗してプロセスが終わるときも Sentry に残す。設定の読み込み・DB 接続・マイグレーション・bind の
@@ -56,6 +56,24 @@ where
     } else {
         tracing_subscriber::fmt::layer().boxed()
     }
+}
+
+/// Sentry へ送る tracing の layer。sentry 0.49.6 で非推奨になった `sentry::integrations::tracing::layer()`
+/// の既定 (INFO 以上の span を送る・ERROR をイベント・WARN / INFO をパンくず) を個別の layer で組み直したもの
+fn sentry_layer<S>() -> impl tracing_subscriber::Layer<S>
+where
+    S: tracing::Subscriber + for<'a> LookupSpan<'a>,
+{
+    use sentry::integrations::tracing::{BreadcrumbLayer, ErrorLayer, SpanLayer};
+    use tracing::Level;
+    use tracing_subscriber::filter::{LevelFilter, filter_fn};
+
+    SpanLayer::new()
+        .with_filter(LevelFilter::INFO)
+        .and_then(BreadcrumbLayer::new().with_filter(filter_fn(|metadata| {
+            matches!(*metadata.level(), Level::WARN | Level::INFO)
+        })))
+        .and_then(ErrorLayer::new().with_filter(LevelFilter::ERROR))
 }
 
 /// SENTRY_SAMPLE_RATE (0.0〜1.0、既定 1.0)。同種エラーの嵐が無料枠 (5,000 件/月) を

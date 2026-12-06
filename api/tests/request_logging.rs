@@ -499,13 +499,13 @@ async fn all_4xx_paths_compress_406_and_mcp_routes_emit_one_completed_line(pool:
     .await;
     assert_eq!(res.status(), StatusCode::NOT_ACCEPTABLE);
 
-    // 7. メソッド不一致 → 404
+    // 7. メソッド不一致 → 405 (actix-web 4.20 から、メソッドだけ合わないときは 404 ではなく 405 を返す)
     let res = test::call_service(
         &app,
         test::TestRequest::post().uri("/admin/me").to_request(),
     )
     .await;
-    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    assert_eq!(res.status(), StatusCode::METHOD_NOT_ALLOWED);
 
     // 8. 未登録パス → 404 (unmatched)
     let res = test::call_service(
@@ -579,8 +579,8 @@ async fn all_4xx_paths_compress_406_and_mcp_routes_emit_one_completed_line(pool:
         completed[5]
     );
 
-    // 7. POST /admin/me 404
-    assert_eq!(completed[6]["fields"]["status"].as_u64(), Some(404));
+    // 7. POST /admin/me 405
+    assert_eq!(completed[6]["fields"]["status"].as_u64(), Some(405));
     assert_eq!(completed[6]["fields"]["method"], "POST");
 
     // 8. unmatched 404
@@ -594,7 +594,7 @@ async fn all_4xx_paths_compress_406_and_mcp_routes_emit_one_completed_line(pool:
     assert_eq!(completed[8]["fields"]["error"], "not_found");
 
     assert!(buf.by_target("tracing_actix_web::middleware").is_empty());
-    // 想定内の 4xx (401 / 400 / 404 / 406) で WARN / ERROR が出ないこと (#133)
+    // 想定内の 4xx (401 / 400 / 404 / 405 / 406) で WARN / ERROR が出ないこと (#133)
     assert!(
         buf.warn_or_error().is_empty(),
         "unexpected WARN/ERROR logs for expected 4xx responses: {:#?}",
