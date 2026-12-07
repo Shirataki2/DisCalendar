@@ -9,6 +9,7 @@ import { formatDateTime } from "@/lib/admin-format";
 import { firstParam, lastPageOf, listHref, parsePage } from "@/lib/admin-list";
 import { serverApi } from "@/lib/api/server";
 import { ADMIN_USERS_MAX_PAGE, type AdminUserSummary } from "@/lib/api/types";
+import { firstChar } from "@/lib/char-count";
 import { ROUTES } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -130,7 +131,7 @@ function UserRow({
               aria-hidden="true"
               className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-xs"
             >
-              {user.name.slice(0, 1)}
+              {firstChar(user.name)}
             </span>
           )}
           <div className="min-w-0">

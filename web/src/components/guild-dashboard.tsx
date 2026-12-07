@@ -17,6 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { Guild } from "@/lib/api/types";
+import { firstChar } from "@/lib/char-count";
 import { guildSettingsPath } from "@/lib/guild-settings";
 import {
   canEditEvents,
@@ -258,7 +259,7 @@ function GuildIcon({
       className={`${className} flex shrink-0 items-center justify-center rounded-full bg-foreground/10 font-bold`}
       aria-hidden
     >
-      {guild.name.slice(0, 1)}
+      {firstChar(guild.name)}
     </span>
   );
 }

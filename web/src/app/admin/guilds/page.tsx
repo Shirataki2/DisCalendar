@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { firstParam, lastPageOf, listHref, parsePage } from "@/lib/admin-list";
 import { serverApi } from "@/lib/api/server";
 import { ADMIN_GUILDS_MAX_PAGE, type AdminGuild } from "@/lib/api/types";
+import { firstChar } from "@/lib/char-count";
 import { ROUTES } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -122,7 +123,7 @@ function GuildRow({ guild }: { guild: AdminGuild }) {
               aria-hidden="true"
               className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-xs"
             >
-              {guild.name?.slice(0, 1) ?? "?"}
+              {firstChar(guild.name ?? "?")}
             </span>
           )}
           {guild.name ?? <span className="text-neutral-400">(名前不明)</span>}

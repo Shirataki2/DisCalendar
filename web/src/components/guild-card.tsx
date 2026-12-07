@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Message } from "@/components/language-provider";
+import { firstChar } from "@/lib/char-count";
 
 // サーバー選択画面 (/dashboard) のカード。Bot 参加済みの一覧は Server Component から、
 // Bot を招待できるサーバーの一覧はクライアント側 (invite-guild-grid.tsx) から使うので、
@@ -38,7 +39,7 @@ export function GuildCardBody({
         <img src={iconUrl} alt="" className="h-12 w-12 rounded-full" />
       ) : (
         <span className="flex h-12 w-12 items-center justify-center rounded-full bg-foreground/10 text-lg font-bold">
-          {name.slice(0, 1)}
+          {firstChar(name)}
         </span>
       )}
       <span className="min-w-0 flex-1 truncate font-medium" title={name}>

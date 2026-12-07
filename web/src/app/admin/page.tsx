@@ -13,6 +13,7 @@ import type {
   AdminStats,
   AdminStatus,
 } from "@/lib/api/types";
+import { firstChar } from "@/lib/char-count";
 import { ROUTES } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -378,7 +379,7 @@ function GuildActivitySection({ stats }: { stats: AdminStats }) {
                         aria-hidden="true"
                         className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-white/10 text-[10px]"
                       >
-                        {guild.name.slice(0, 1)}
+                        {firstChar(guild.name)}
                       </span>
                     )}
                     <span className="truncate">{guild.name}</span>
