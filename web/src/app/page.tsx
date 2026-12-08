@@ -14,6 +14,7 @@ import type { ReactNode } from "react";
 import calendarShot from "@/assets/lp/calendar.png";
 import dialogShot from "@/assets/lp/dialog.png";
 import settingsShot from "@/assets/lp/settings.png";
+import { AdoptionCount } from "@/components/adoption-count";
 import { useLanguage } from "@/components/language-provider";
 import { Logo } from "@/components/logo";
 import { SessionLink } from "@/components/session-link";
@@ -65,7 +66,8 @@ function Hero() {
             "DisCalendarはDiscord用のカレンダーアプリです。予定の作成から通知まで面倒なコマンド操作はほとんど必要ありません。 使い慣れたブラウザから、どこでも予定の追加や編集をすることができます。",
           )}
         </p>
-        <div className="mt-10 flex w-full flex-col items-center gap-3 sm:w-auto">
+        <AdoptionCount className="mt-6 rounded-full border border-indigo-300/30 bg-indigo-500/10 px-5 py-2 text-sm font-semibold text-indigo-100 sm:text-base" />
+        <div className="mt-8 flex w-full flex-col items-center gap-3 sm:w-auto">
           <a
             href={inviteHref("lp-hero")}
             target="_blank"

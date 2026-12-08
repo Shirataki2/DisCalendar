@@ -19,6 +19,13 @@ export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? PRODUCTION_SITE_URL;
 /** トップページの <title> (他のページは「<ページ名> | DisCalendar」)。探されそうな言葉を入れる */
 export const SITE_TITLE = `${SITE_NAME} | Discord で予定を共有・通知できるカレンダー Bot`;
 
+/**
+ * LP に出す導入サーバー数 (「{count} 以上の Discord サーバーで導入されています」)。
+ * 実数を切り捨てたきりのよい数にして、多少の増減で嘘にならないようにする。
+ * 2026-12-08 時点の実数は 9,661。10,000 を超えたらここを書き換える (#483)
+ */
+export const ADOPTED_SERVER_COUNT = 9000;
+
 /** <meta name="description"> とマニフェストの説明。検索結果に出るので、何ができるかを先に書く */
 export const SITE_DESCRIPTION =
   "DisCalendar は Discord サーバーで予定を共有できるカレンダー Bot です。" +
