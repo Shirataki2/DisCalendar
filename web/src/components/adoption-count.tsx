@@ -20,7 +20,7 @@ export function easeOutCubic(progress: number): number {
  * 読み上げは途中の数字を拾わないよう、最終値の文を別に用意する
  */
 export function AdoptionCount({ className }: { className?: string }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [count, setCount] = useState(ADOPTED_SERVER_COUNT);
 
   useEffect(() => {
@@ -41,13 +41,19 @@ export function AdoptionCount({ className }: { className?: string }) {
   }, []);
 
   return (
-    <p className={className}>
-      <span className="sr-only">
-        {t(MESSAGE, { count: ADOPTED_SERVER_COUNT })}
-      </span>
-      <span aria-hidden className="tabular-nums">
-        {t(MESSAGE, { count })}
-      </span>
-    </p>
+    <div className={className}>
+      <p className="sr-only">{t(MESSAGE, { count: ADOPTED_SERVER_COUNT })}</p>
+      <div aria-hidden className="flex flex-col items-center">
+        <span className="text-6xl font-extralight tracking-tight text-white tabular-nums sm:text-7xl">
+          {new Intl.NumberFormat(language === "en" ? "en-US" : "ja-JP").format(
+            count,
+          )}
+          +
+        </span>
+        <span className="mt-3 text-xs font-medium tracking-[0.3em] text-neutral-400 uppercase">
+          {t("Discord サーバーで導入")}
+        </span>
+      </div>
+    </div>
   );
 }

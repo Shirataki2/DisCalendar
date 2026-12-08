@@ -868,6 +868,7 @@ export const english: Readonly<
   使い方を見る: "Read the guide",
   "{count} 以上の Discord サーバーで導入されています":
     "Trusted by {count}+ Discord servers",
+  "Discord サーバーで導入": "Discord servers",
   "DisCalendar のカレンダー画面。月表示に色分けされた予定が並んでいる":
     "DisCalendar's month view with color-coded events (Japanese interface).",
   "ブラウザから予定を追加・編集": "Create and edit events in your browser",
