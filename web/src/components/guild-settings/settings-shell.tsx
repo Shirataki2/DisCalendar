@@ -38,7 +38,7 @@ export function GuildSettingsShell({
       <div className="mx-auto flex max-w-5xl flex-col gap-4">
         <Link
           href={guildCalendarPath(guildId, date)}
-          className="inline-flex min-h-11 items-center gap-1 self-start text-sm underline-offset-4 hover:underline"
+          className="inline-flex min-h-11 items-center gap-1 self-start rounded-md px-1 text-sm underline-offset-4 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           <ChevronLeftIcon aria-hidden className="size-4" />
           {t("カレンダーに戻る")}
@@ -77,8 +77,9 @@ export function GuildSettingsShell({
                       href={href}
                       aria-current={current ? "page" : undefined}
                       className={cn(
-                        "flex min-h-11 items-center rounded-md px-3 text-sm whitespace-nowrap hover:bg-foreground/10",
-                        current && "bg-foreground/10 font-medium",
+                        "flex min-h-11 items-center rounded-md px-3 text-sm whitespace-nowrap outline-none transition-colors hover:bg-foreground/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                        current &&
+                          "bg-brand-subtle font-medium text-brand-subtle-foreground",
                       )}
                     >
                       {t(section.label)}

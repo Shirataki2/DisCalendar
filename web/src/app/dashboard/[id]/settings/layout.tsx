@@ -61,7 +61,7 @@ export default async function GuildSettingsLayout({
         action={
           <Link
             href="/dashboard"
-            className="rounded-full border border-foreground/20 px-5 py-2 text-sm hover:bg-foreground/10"
+            className="rounded-full border border-foreground/20 px-5 py-2 text-sm outline-none transition-colors hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             <Message message={"サーバー選択に戻る"} />
           </Link>

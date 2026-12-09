@@ -43,14 +43,18 @@ export function AdoptionCount({ className }: { className?: string }) {
   return (
     <div className={className}>
       <p className="sr-only">{t(MESSAGE, { count: ADOPTED_SERVER_COUNT })}</p>
-      <div aria-hidden className="flex flex-col items-center">
-        <span className="text-6xl font-extralight tracking-tight text-white tabular-nums sm:text-7xl">
+      {/* 数字と単位を 1 行に並べる。ラベルは本文の書体で小さく、大文字化・字間の広げはしない */}
+      <div
+        aria-hidden
+        className="flex flex-wrap items-baseline gap-x-4 gap-y-1"
+      >
+        <span className="font-display text-display-s leading-none font-normal tracking-display text-ink tabular-nums">
           {new Intl.NumberFormat(language === "en" ? "en-US" : "ja-JP").format(
             count,
           )}
           +
         </span>
-        <span className="mt-3 text-xs font-medium tracking-[0.3em] text-neutral-400 uppercase">
+        <span className="text-base text-ink-3">
           {t("Discord サーバーで導入")}
         </span>
       </div>

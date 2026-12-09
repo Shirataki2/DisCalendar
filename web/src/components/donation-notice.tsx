@@ -36,7 +36,7 @@ export function DonationNotice() {
   return (
     <section
       aria-labelledby="donation-notice-title"
-      className="fixed inset-x-3 bottom-3 z-40 rounded-xl border border-indigo-400/40 bg-popover p-4 text-sm text-popover-foreground shadow-xl sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-96"
+      className="fixed inset-x-3 bottom-3 z-40 rounded-xl border border-brand-border bg-popover p-4 text-sm text-popover-foreground shadow-xl sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-96"
     >
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
@@ -51,7 +51,7 @@ export function DonationNotice() {
           <Link
             href={ROUTES.donation}
             onClick={() => dismissDonationNotice()}
-            className="mt-2 inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4"
+            className="mt-2 inline-flex items-center gap-1 rounded-xs font-medium text-foreground underline underline-offset-4 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             <HeartIcon className="size-3" aria-hidden />
             {t("支援ページを見る")}

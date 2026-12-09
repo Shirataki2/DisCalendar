@@ -181,7 +181,7 @@ export function JoinedEventsCalendar({ guilds }: Props) {
               <li key={guild.id}>
                 <CalendarLegendChip
                   name={guild.name}
-                  color={color ?? "#808080"}
+                  color={color ?? "var(--muted-foreground)"}
                   shown={shown}
                   iconUrl={guild.iconUrl}
                   title={
@@ -203,7 +203,7 @@ export function JoinedEventsCalendar({ guilds }: Props) {
               legendRef.current?.scrollTo({ top: 0 });
               setLegendExpanded((value) => !value);
             }}
-            className="shrink-0 text-xs text-muted-foreground underline hover:text-foreground"
+            className="shrink-0 rounded-xs text-xs text-muted-foreground underline outline-none tabular-nums hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             {legendExpanded
               ? t("凡例を折りたたむ")
@@ -213,12 +213,12 @@ export function JoinedEventsCalendar({ guilds }: Props) {
         {/* 隠したサーバーは次回も隠れたままなので、全部隠して空のカレンダーになっても戻せるよう
             件数とリセットを出す。折り畳みの開閉ボタンと同じ行に並ぶので、スマホ幅でも 1 塊で折り返す */}
         {hiddenGuildIds.size > 0 && (
-          <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+          <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
             {t("{count} サーバーを非表示中", { count: hiddenGuildIds.size })}
             <button
               type="button"
               onClick={handleShowAll}
-              className="underline hover:text-foreground"
+              className="rounded-xs underline outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               {t("すべて表示")}
             </button>
@@ -236,7 +236,7 @@ export function JoinedEventsCalendar({ guilds }: Props) {
             <button
               type="button"
               onClick={() => eventsQuery.refetch()}
-              className="underline hover:text-foreground"
+              className="rounded-xs underline outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               {t("再試行")}
             </button>

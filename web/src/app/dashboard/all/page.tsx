@@ -67,7 +67,7 @@ export default async function AllEventsPage() {
           <Message message={"すべての予定"} />
         </h1>
         {/* スマホ幅ではカレンダーの高さを優先して説明は出さない */}
-        <span className="hidden text-xs text-muted-foreground sm:inline">
+        <span className="hidden text-xs text-muted-foreground tabular-nums sm:inline">
           <Message
             message="{count} サーバーの予定をまとめて表示しています。予定の作成・編集は各サーバーのカレンダーで行えます"
             values={{ count: available.length }}
@@ -100,7 +100,7 @@ function Unavailable({
       <p className="text-sm text-muted-foreground">{children}</p>
       <Link
         href={ROUTES.dashboard}
-        className="rounded-full border border-foreground/20 px-5 py-2 text-sm hover:bg-foreground/10"
+        className="rounded-full border border-foreground/20 px-5 py-2 text-sm outline-none transition-colors hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         <Message message={"サーバー一覧へ"} />
       </Link>

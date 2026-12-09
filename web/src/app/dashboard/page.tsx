@@ -48,7 +48,7 @@ export default async function DashboardPage() {
           </p>
           <Link
             href={ROUTES.tutorial}
-            className="mt-4 inline-block underline underline-offset-4"
+            className="mt-4 inline-block rounded-xs underline underline-offset-4 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             <Message message={"練習用カレンダーで操作を試す"} />
           </Link>
@@ -136,13 +136,13 @@ export default async function DashboardPage() {
 function AllEventsCard({ count }: { count: number }) {
   return (
     <Link href={ROUTES.dashboardAll} className={`${guildCardClassName()} mb-4`}>
-      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300">
-        <CalendarDaysIcon className="size-6" aria-hidden />
+      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md border border-brand-border bg-brand-subtle text-brand-subtle-foreground">
+        <CalendarDaysIcon className="size-5" aria-hidden />
       </span>
       <span className="flex-1 font-medium">
         <Message message={"すべての予定"} />
       </span>
-      <span className="shrink-0 text-xs text-muted-foreground">
+      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
         <Message
           message="{count} サーバーの予定をまとめて表示"
           values={{ count }}

@@ -65,7 +65,10 @@ export function GuildDigestSettingsSection({
     }
   };
   return (
-    <section aria-labelledby="guild-digest-heading" className="grid gap-4">
+    <section
+      aria-labelledby="guild-digest-heading"
+      className="grid gap-4 rounded-lg border border-border bg-surface/60 p-4"
+    >
       <h2 id="guild-digest-heading" className="text-base font-semibold">
         {t("予定のまとめを投稿する")}
       </h2>

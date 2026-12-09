@@ -374,12 +374,7 @@ export function EventCalendar({
       ...toCalendarEvent(event),
       classNames:
         event.id === guide?.target
-          ? [
-              "ring-2",
-              "ring-indigo-300",
-              "ring-offset-2",
-              "ring-offset-background",
-            ]
+          ? ["ring-2", "ring-brand", "ring-offset-2", "ring-offset-background"]
           : [],
     }));
     const external = externalEnabled
@@ -679,7 +674,7 @@ export function EventCalendar({
               className={cn(
                 "inline-flex rounded-full",
                 guide?.target === "create" &&
-                  "ring-2 ring-indigo-300 ring-offset-4 ring-offset-background",
+                  "ring-2 ring-brand ring-offset-4 ring-offset-background",
               )}
             >
               <Button
@@ -694,7 +689,7 @@ export function EventCalendar({
                         "このサーバーでは管理権限または指定ロールを持つメンバーが予定を編集できます",
                       )
                 }
-                className="h-11 rounded-l-full rounded-r-none bg-amber-700 px-5 font-semibold text-white hover:bg-amber-600 focus-visible:z-10"
+                className="h-11 rounded-l-full rounded-r-none bg-brand px-5 font-semibold text-brand-foreground hover:bg-brand-hover focus-visible:z-10"
               >
                 <PlusIcon />
 
@@ -709,7 +704,7 @@ export function EventCalendar({
                       size="icon-lg"
                       aria-label={t("作成メニューを開く")}
                       title={t("作成メニューを開く")}
-                      className="size-11 rounded-l-none rounded-r-full border-l-white/40 bg-amber-700 text-white hover:bg-amber-600 focus-visible:z-10"
+                      className="size-11 rounded-l-none rounded-r-full border-l-brand-foreground/30 bg-brand text-brand-foreground hover:bg-brand-hover focus-visible:z-10"
                     />
                   }
                 >
@@ -745,7 +740,7 @@ export function EventCalendar({
               onClick={openCreateDefault}
               disabled={!canEdit}
               title={canEdit ? t("新規作成 (n)") : t("予定を編集できません")}
-              className="rounded-full bg-amber-700 px-5 font-semibold text-white hover:bg-amber-600"
+              className="rounded-full bg-brand px-5 font-semibold text-brand-foreground hover:bg-brand-hover"
             >
               <PlusIcon />
 
@@ -777,7 +772,7 @@ export function EventCalendar({
               <button
                 type="button"
                 onClick={() => eventsQuery.refetch()}
-                className="underline hover:text-foreground"
+                className="rounded-xs underline outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 {t("再試行")}
               </button>
@@ -792,7 +787,7 @@ export function EventCalendar({
               <button
                 type="button"
                 onClick={() => setActionError(null)}
-                className="underline hover:text-foreground"
+                className="rounded-xs underline outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 {t("閉じる")}
               </button>
@@ -843,7 +838,7 @@ export function EventCalendar({
             {t("外部カレンダーを取得できませんでした。")}{" "}
             <button
               type="button"
-              className="underline"
+              className="rounded-xs underline outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               onClick={() => void externalQuery.refetch()}
             >
               {t("再試行")}
@@ -917,7 +912,7 @@ export function EventCalendar({
               anchor={externalPopover?.anchor}
               side="right"
               align="start"
-              className="w-80 max-w-[calc(100vw-1rem)]"
+              className="w-80 max-w-[calc(100dvw-1rem)]"
             >
               <PopoverTitle>{selectedExternal.name}</PopoverTitle>
               <PopoverDescription>

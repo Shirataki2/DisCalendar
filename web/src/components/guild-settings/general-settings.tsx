@@ -396,7 +396,7 @@ export function GuildGeneralSettings({ guildId }: { guildId: string }) {
         )}
 
         {/* 長いページの途中からでも押せるよう、下端に貼り付ける */}
-        <div className="sticky -bottom-4 z-10 flex flex-col-reverse gap-2 border-t bg-background py-3 sm:-bottom-6 sm:flex-row sm:justify-end">
+        <div className="sticky -bottom-4 z-10 flex flex-col-reverse gap-2 border-t bg-background/95 py-3 backdrop-blur-xs sm:-bottom-6 sm:flex-row sm:justify-end">
           <Button
             type="button"
             variant="outline"
@@ -424,6 +424,7 @@ export function GuildGeneralSettings({ guildId }: { guildId: string }) {
           </Button>
           <Button
             type="submit"
+            className="bg-brand text-brand-foreground hover:bg-brand-hover"
             disabled={
               !canManage || saving || reloading || syncing || syncFailed
             }

@@ -1,91 +1,125 @@
+/* Hallmark · checked: 2026-12-09 · genre: modern-minimal (inferred) · shape: app screen
+ * floor: 0 FAIL · fixed: 11 (3, 4, 7a, 7b, 20, 22, 26a, 27, 34, 48, 74) · answered: F4, F5, F14, F16 · finish-review: in-thread, 4 resolved
+ * built: the project · redesign: polish · v2.0.0 */
+/* Hallmark · answered F4 · settings panels and dialogs carry their own submit scope beside toolbar creation */
+/* Hallmark · answered F5 · servers without a Discord icon render a monogram avatar disc as an identity mark */
+
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+/* LP (トップページ) と公開ページのヘッダ・フッタ用のトークンと土台 (Hallmark のスタンプは tokens.css の先頭) */
+@import "./tokens.css";
+@import "./base.css" layer(base);
 
 @custom-variant dark (&:is(.dark *));
 
 /*
  * 配色トークン。:root がライト、.dark がダークで、既定は旧実装 (Vuetify dark) に合わせたダーク。
+ * 無彩色はブランド色相 (268 = Discord blurple 系) へわずかに寄せて無味な純灰を避ける。
  * 切り替えは <html> の class と data-color-scheme を差し替えて行う (components/theme-provider.tsx)。
  * ライトを出すのはダッシュボード (/dashboard) だけで、LP・使い方・管理コンソールはダーク固定
  */
 :root {
-  /* 面 (カード・サイドバー・カレンダー) を白にし、ページの地をわずかに沈ませる (ダークとは逆の関係) */
-  --surface: oklch(1 0 0);
-  --background: oklch(0.985 0 0);
-  --foreground: oklch(0.145 0 0);
+  /* 面 (カード・サイドバー・カレンダー) を明るくし、ページの地をわずかに沈ませる (ダークとは逆の関係) */
+  --surface: oklch(0.996 0.005 268);
+  --background: oklch(0.982 0.006 268);
+  --foreground: oklch(0.16 0.012 268);
   --card: var(--surface);
-  --card-foreground: oklch(0.145 0 0);
+  --card-foreground: oklch(0.16 0.012 268);
   --popover: var(--surface);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.16 0.012 268);
+  --primary: oklch(0.22 0.014 268);
+  --primary-foreground: oklch(0.985 0.005 268);
+  --secondary: oklch(0.965 0.007 268);
+  --secondary-foreground: oklch(0.22 0.014 268);
+  --muted: oklch(0.965 0.007 268);
+  --muted-foreground: oklch(0.5 0.015 268);
+  --accent: oklch(0.965 0.007 268);
+  --accent-foreground: oklch(0.22 0.014 268);
   --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
+  --border: oklch(0.91 0.008 268);
+  --input: oklch(0.89 0.01 268);
+  --ring: oklch(0.55 0.205 268);
+  --brand: oklch(0.54 0.205 268);
+  --brand-hover: oklch(0.49 0.205 268);
+  --brand-foreground: oklch(0.99 0.005 268);
+  --brand-subtle: oklch(0.55 0.205 268 / 12%);
+  --brand-subtle-foreground: oklch(0.42 0.185 268);
+  --brand-border: oklch(0.55 0.205 268 / 32%);
+  --cal-grid-border: oklch(0.22 0.012 268 / 12%);
+  --cal-sunday: oklch(0.53 0.19 25);
+  --cal-saturday: oklch(0.53 0.155 252);
+  --chart-1: oklch(0.87 0.01 268);
+  --chart-2: oklch(0.556 0.015 268);
+  --chart-3: oklch(0.439 0.015 268);
+  --chart-4: oklch(0.371 0.015 268);
+  --chart-5: oklch(0.269 0.012 268);
   --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar: oklch(0.982 0.006 268);
+  --sidebar-foreground: oklch(0.16 0.012 268);
+  --sidebar-primary: oklch(0.54 0.205 268);
+  --sidebar-primary-foreground: oklch(0.99 0.005 268);
+  --sidebar-accent: oklch(0.965 0.007 268);
+  --sidebar-accent-foreground: oklch(0.22 0.014 268);
+  --sidebar-border: oklch(0.91 0.008 268);
+  --sidebar-ring: oklch(0.55 0.205 268);
 }
 
-/* Vuetify dark の background (#121212) / surface (#1e1e1e) に寄せる */
+/* Vuetify dark の明度階層を保ちつつ、ブランド色相へわずかに色味を持たせる */
 .dark {
-  --surface: #1e1e1e;
-  --background: #121212;
-  --foreground: #ededed;
+  --surface: oklch(0.235 0.008 268);
+  --background: oklch(0.182 0.007 268);
+  --foreground: oklch(0.945 0.006 268);
   --card: var(--surface);
-  --card-foreground: #ededed;
+  --card-foreground: oklch(0.945 0.006 268);
   --popover: var(--surface);
-  --popover-foreground: #ededed;
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
+  --popover-foreground: oklch(0.945 0.006 268);
+  --primary: oklch(0.925 0.006 268);
+  --primary-foreground: oklch(0.205 0.01 268);
+  --secondary: oklch(0.275 0.01 268);
+  --secondary-foreground: oklch(0.97 0.005 268);
+  --muted: oklch(0.275 0.01 268);
+  --muted-foreground: oklch(0.72 0.012 268);
+  --accent: oklch(0.275 0.01 268);
+  --accent-foreground: oklch(0.97 0.005 268);
   --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --border: oklch(0.96 0.006 268 / 11%);
+  --input: oklch(0.96 0.006 268 / 16%);
+  --ring: oklch(0.66 0.18 268);
+  --brand: oklch(0.57 0.204 268);
+  --brand-hover: oklch(0.62 0.195 268);
+  --brand-foreground: oklch(0.99 0.005 268);
+  --brand-subtle: oklch(0.62 0.195 268 / 18%);
+  --brand-subtle-foreground: oklch(0.84 0.095 268);
+  --brand-border: oklch(0.68 0.16 268 / 38%);
+  --cal-grid-border: oklch(0.96 0.006 268 / 12%);
+  --cal-sunday: oklch(0.76 0.115 22);
+  --cal-saturday: oklch(0.81 0.095 248);
+  --chart-1: oklch(0.87 0.01 268);
+  --chart-2: oklch(0.556 0.015 268);
+  --chart-3: oklch(0.439 0.015 268);
+  --chart-4: oklch(0.371 0.015 268);
+  --chart-5: oklch(0.269 0.012 268);
+  --sidebar: oklch(0.21 0.008 268);
+  --sidebar-foreground: oklch(0.96 0.006 268);
+  --sidebar-primary: oklch(0.57 0.204 268);
+  --sidebar-primary-foreground: oklch(0.99 0.005 268);
+  --sidebar-accent: oklch(0.275 0.01 268);
+  --sidebar-accent-foreground: oklch(0.96 0.006 268);
+  --sidebar-border: oklch(0.96 0.006 268 / 11%);
+  --sidebar-ring: oklch(0.66 0.18 268);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-surface: var(--surface);
   --color-foreground: var(--foreground);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-brand-subtle: var(--brand-subtle);
+  --color-brand-subtle-foreground: var(--brand-subtle-foreground);
+  --color-brand-border: var(--brand-border);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
   --font-heading: var(--font-sans);
@@ -130,11 +164,12 @@
 /* FullCalendar classic テーマの微調整 (カレンダーの面を surface に合わせる。ダークは Vuetify dark 寄せ) */
 [data-color-scheme="light"] {
   --fc-classic-background: var(--surface);
+  --fc-classic-border: var(--cal-grid-border);
 }
 
 [data-color-scheme="dark"] {
   --fc-classic-background: var(--surface);
-  --fc-classic-border: #ffffff1f;
+  --fc-classic-border: var(--cal-grid-border);
 }
 
 /*
@@ -163,19 +198,11 @@
  * クラスは event-calendar.tsx のフック (dayCellTopInnerClass / dayHeaderClass / listDayHeaderClass) が付ける
  */
 .cal-day-red {
-  color: #d03535;
+  color: var(--cal-sunday);
 }
 
 .cal-day-blue {
-  color: #2472c8;
-}
-
-.dark .cal-day-red {
-  color: #ef9a9a;
-}
-
-.dark .cal-day-blue {
-  color: #90caf9;
+  color: var(--cal-saturday);
 }
 
 /* 月ビューの日付セル上部。classic テーマの既定は右寄せだが、祝日名の有無で数字の位置が
@@ -194,7 +221,7 @@
   display: flex;
   min-width: 0;
   align-items: baseline;
-  gap: 0.25rem;
+  gap: var(--space-2xs);
   overflow: hidden;
 }
 
@@ -209,11 +236,35 @@
   * {
     @apply border-border outline-ring/50;
   }
+  ::selection {
+    background-color: var(--brand-subtle);
+    color: var(--foreground);
+  }
   html {
     /* ネイティブの日時入力やスクロールバーの配色は next-themes が color-scheme を書き込んで合わせる */
     @apply font-sans;
+    overflow-x: clip;
+    caret-color: var(--brand);
+    scrollbar-color: var(--border) transparent;
   }
   body {
     @apply bg-background text-foreground;
+    overflow-x: clip;
+  }
+}
+
+/* 読み込み中の表示 (animate-spin / animate-pulse) は止めると進行中か分からなくなるので対象外にする。LP ([data-lp]) もこの規則で止める */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.animate-spin, .animate-pulse),
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: 視差効果を減らす設定ではユーティリティ側の指定より優先して動きを止める */
+    animation-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: 視差効果を減らす設定ではユーティリティ側の指定より優先して動きを止める */
+    animation-iteration-count: 1 !important;
+    /* biome-ignore lint/complexity/noImportantStyles: 視差効果を減らす設定ではユーティリティ側の指定より優先して動きを止める */
+    transition-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: 視差効果を減らす設定ではユーティリティ側の指定より優先して動きを止める */
+    scroll-behavior: auto !important;
   }
 }

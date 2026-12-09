@@ -7,9 +7,9 @@ import pkg from "../../package.json";
  */
 export function DashboardFooter() {
   return (
-    <footer className="flex h-8 shrink-0 items-center justify-between border-t border-border px-4 text-xs text-muted-foreground">
-      <span>v {pkg.version}</span>
-      <span>&copy; 2021 DisCalendar</span>
+    <footer className="flex h-8 shrink-0 items-center justify-between border-t border-border bg-surface/60 px-4 text-xs text-muted-foreground">
+      <span className="tabular-nums">v {pkg.version}</span>
+      <span className="tabular-nums">&copy; 2021 DisCalendar</span>
     </footer>
   );
 }
