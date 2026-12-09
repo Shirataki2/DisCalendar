@@ -61,7 +61,7 @@ export function FirstEventGuide({
   return (
     <section
       aria-labelledby="first-event-guide-title"
-      className="fixed inset-x-3 bottom-3 z-40 rounded-xl border border-indigo-400/40 bg-popover p-4 text-sm text-popover-foreground shadow-xl sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-96"
+      className="fixed inset-x-3 bottom-3 z-40 rounded-xl border border-brand-border bg-popover p-4 text-sm text-popover-foreground shadow-xl sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-96"
     >
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
@@ -94,7 +94,7 @@ export function FirstEventGuide({
       {canEdit && (
         <>
           <details className="mt-2 text-xs text-muted-foreground">
-            <summary className="cursor-pointer font-medium">
+            <summary className="cursor-pointer rounded-xs font-medium outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
               {t("あわせて設定しておくと便利です")}
             </summary>
             <ul className="mt-1 flex list-disc flex-col gap-1 pl-5">
@@ -104,7 +104,7 @@ export function FirstEventGuide({
                 )}
                 <Link
                   href={settingsHref}
-                  className="ml-1 inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4"
+                  className="ml-1 inline-flex items-center gap-1 rounded-xs font-medium text-foreground underline underline-offset-4 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                   <SettingsIcon className="size-3" aria-hidden />
                   {t("通知先を設定する")}
@@ -123,7 +123,7 @@ export function FirstEventGuide({
             </ul>
             <Link
               href={ROUTES.docs}
-              className="mt-2 inline-block font-medium text-foreground underline underline-offset-4"
+              className="mt-2 inline-block rounded-xs font-medium text-foreground underline underline-offset-4 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               {t("使い方を見る")}
             </Link>
@@ -131,7 +131,7 @@ export function FirstEventGuide({
           <Button
             type="button"
             onClick={onCreate}
-            className="mt-3 min-h-11 w-full rounded-full bg-amber-700 px-5 font-semibold text-white hover:bg-amber-600"
+            className="mt-3 min-h-11 w-full rounded-full bg-brand px-5 font-semibold text-brand-foreground hover:bg-brand-hover"
           >
             <CalendarPlusIcon />
             {t("最初の予定を作る")}

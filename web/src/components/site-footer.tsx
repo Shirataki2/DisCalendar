@@ -26,34 +26,31 @@ const EXTERNAL_LINKS = [
   { href: GITHUB_URL, label: "GitHub" },
 ] as const;
 
-/** 公開ページ (LP / docs / 規約) 共通のフッタ */
+const linkClass =
+  "transition-colors duration-(--dur-micro) hover:text-ink active:text-ink-3";
+
+/**
+ * 公開ページ (LP / docs / 規約) 共通のフッタ。ワードマークを大きく置き、その下にリンクを並べる。
+ * 配色は app/tokens.css のトークン
+ */
 export function SiteFooter() {
   const { t } = useLanguage();
   return (
-    <footer className="border-t border-white/10">
-      <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-8 text-sm text-neutral-400 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-        <div className="flex flex-col gap-2">
-          <Logo className="text-lg text-neutral-200" />
-          <p className="text-xs">&copy; 2021 DisCalendar</p>
-        </div>
+    <footer data-lp className="border-t border-rule bg-paper">
+      <div className="mx-auto flex w-full max-w-(--container) flex-col gap-10 px-(--gutter) pt-16 pb-10">
+        <Logo className="text-[clamp(2.5rem,8vw,6rem)] text-ink" />
         <nav aria-label={t("フッタのリンク")}>
-          <ul className="flex flex-wrap gap-x-5 gap-y-2">
+          <ul className="flex flex-wrap gap-x-6 gap-y-3 text-sm text-ink-2">
             {INTERNAL_LINKS.map((link) => (
               <li key={link.href}>
-                <Link
-                  href={link.href}
-                  className="transition-colors hover:text-white"
-                >
+                <Link href={link.href} className={linkClass}>
                   {t(link.label)}
                 </Link>
               </li>
             ))}
             {USECASE_LINKS.map((link) => (
               <li key={link.href}>
-                <Link
-                  href={link.href}
-                  className="transition-colors hover:text-white"
-                >
+                <Link href={link.href} className={linkClass}>
                   {t("{name}で使う", { name: t(link.name) })}
                 </Link>
               </li>
@@ -64,7 +61,7 @@ export function SiteFooter() {
                   href={link.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="transition-colors hover:text-white"
+                  className={linkClass}
                 >
                   {t(link.label)}
                 </a>
@@ -72,6 +69,9 @@ export function SiteFooter() {
             ))}
           </ul>
         </nav>
+        <p className="border-t border-rule pt-6 text-sm text-ink-3">
+          &copy; 2021 DisCalendar
+        </p>
       </div>
     </footer>
   );

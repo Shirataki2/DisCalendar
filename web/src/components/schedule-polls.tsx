@@ -63,13 +63,12 @@ type PollStatus = SchedulePoll["status"];
 /** ステータスごとの表示。進行中 = 緑、締切済み = 琥珀、確定済み = 青で一覧・詳細を揃える */
 const statusStyles: Record<
   PollStatus,
-  { label: string; badge: string; accent: string; surface: string; dot: string }
+  { label: string; badge: string; surface: string; dot: string }
 > = {
   open: {
     label: "進行中",
     badge:
       "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
-    accent: "border-l-emerald-500 dark:border-l-emerald-400",
     surface:
       "border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100",
     dot: "bg-emerald-500",
@@ -77,7 +76,6 @@ const statusStyles: Record<
   closed: {
     label: "締切済み",
     badge: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
-    accent: "border-l-amber-500 dark:border-l-amber-400",
     surface:
       "border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100",
     dot: "bg-amber-500",
@@ -85,7 +83,6 @@ const statusStyles: Record<
   confirmed: {
     label: "確定済み",
     badge: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300",
-    accent: "border-l-sky-500 dark:border-l-sky-400",
     surface:
       "border-sky-200 bg-sky-50 text-sky-950 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-100",
     dot: "bg-sky-500",
@@ -165,7 +162,7 @@ export function PollList({ guildId }: { guildId: string }) {
     >
       <Link
         href={`/dashboard/${guildId}`}
-        className="inline-flex min-h-11 items-center gap-1 text-sm underline-offset-4 hover:underline"
+        className="inline-flex min-h-11 items-center gap-1 rounded-md px-1 text-sm underline-offset-4 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         <ChevronLeftIcon aria-hidden className="size-4" />
         {t("カレンダーに戻る")}
@@ -182,7 +179,7 @@ export function PollList({ guildId }: { guildId: string }) {
           </CardDescription>
           <CardAction>
             <Button
-              className="min-h-11"
+              className="min-h-11 bg-brand text-brand-foreground hover:bg-brand-hover"
               disabled={!canEdit}
               onClick={() => setCreating(true)}
             >
@@ -235,26 +232,23 @@ export function PollList({ guildId }: { guildId: string }) {
                   <h2 id={`polls-${status}`} className="font-semibold">
                     {t(statusStyles[status].label)}
                   </h2>
-                  <Badge variant="secondary" className="ml-auto">
+                  <Badge variant="secondary" className="ml-auto tabular-nums">
                     {t("{count}件", { count: polls.length })}
                   </Badge>
                 </CardHeader>
                 <CardContent>
                   {polls.length ? (
-                    <ul className="space-y-2">
+                    <ul className="divide-y divide-border">
                       {polls.map((p) => (
                         <li key={p.id}>
                           <Link
-                            className={cn(
-                              "block rounded-lg border border-l-4 bg-background p-3 transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring",
-                              statusStyles[status].accent,
-                            )}
+                            className="block rounded-md px-2 py-2.5 outline-none transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
                             href={`/dashboard/${guildId}/polls/${p.id}`}
                           >
                             <span className="block break-words font-medium">
                               {p.title}
                             </span>
-                            <span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+                            <span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
                               <ClockIcon aria-hidden className="size-3.5" />
                               {t("締切: ")}
                               {p.deadline
@@ -266,7 +260,7 @@ export function PollList({ guildId }: { guildId: string }) {
                       ))}
                     </ul>
                   ) : (
-                    <p className="rounded-lg border border-dashed p-3 text-center text-sm text-muted-foreground">
+                    <p className="py-3 text-center text-sm text-muted-foreground">
                       {t("日程調整はありません。")}
                     </p>
                   )}
@@ -377,7 +371,7 @@ export function PollPage({
     >
       <Link
         href={`/dashboard/${guildId}/polls`}
-        className="inline-flex min-h-11 items-center gap-1 text-sm underline-offset-4 hover:underline"
+        className="inline-flex min-h-11 items-center gap-1 rounded-md px-1 text-sm underline-offset-4 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         <ChevronLeftIcon aria-hidden className="size-4" />
         {t("日程調整の一覧に戻る")}
@@ -403,12 +397,7 @@ export function PollPage({
       )}
       {poll && (
         <>
-          <Card
-            className={cn(
-              "border-l-4 border-transparent",
-              statusStyles[status].accent,
-            )}
-          >
+          <Card>
             <CardHeader>
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 <StatusBadge status={status} />
@@ -441,7 +430,7 @@ export function PollPage({
                     {t("日程が確定しました。")}
                     <Link
                       href={`/dashboard/${guildId}`}
-                      className="font-medium underline underline-offset-4"
+                      className="rounded-xs font-medium underline underline-offset-4 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                     >
                       {t("カレンダーを見る")}
                     </Link>
@@ -539,124 +528,120 @@ export function PollPage({
               </Button>
             </p>
           )}
-          <Card role="region" aria-labelledby="poll-options-title">
-            <CardHeader>
-              <CardTitle>
-                <h2 id="poll-options-title" className="font-semibold">
-                  {t("候補と自分の回答")}
-                </h2>
-              </CardTitle>
-              <CardDescription>
+          <section aria-labelledby="poll-options-title" className="space-y-3">
+            <div className="space-y-1 px-1">
+              <h2 id="poll-options-title" className="font-semibold">
+                {t("候補と自分の回答")}
+              </h2>
+              <p className="text-sm text-muted-foreground">
                 {open
                   ? t(
                       "候補ごとに ○ / △ / × を選んでください。何度でも変更できます。",
                     )
                   : t("回答の受付は終了しました。")}
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <ol className="grid gap-3 md:grid-cols-2">
-                {poll.options.map((option, index) => {
-                  const mine = poll.votes.find(
-                    (v) =>
-                      v.option_id === option.id &&
-                      v.user_id === poll.current_user_id,
-                  )?.answer;
-                  const leading = topYes > 0 && option.yes === topYes;
-                  return (
-                    <li
-                      key={option.id}
-                      className={cn(
-                        "flex flex-col gap-3 rounded-lg border p-3",
-                        leading && "border-emerald-300 dark:border-emerald-800",
-                      )}
-                    >
-                      <div className="flex items-start gap-2">
-                        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium">
-                          {index + 1}
+              </p>
+            </div>
+            <ol className="grid gap-3 md:grid-cols-2">
+              {poll.options.map((option, index) => {
+                const mine = poll.votes.find(
+                  (v) =>
+                    v.option_id === option.id &&
+                    v.user_id === poll.current_user_id,
+                )?.answer;
+                const leading = topYes > 0 && option.yes === topYes;
+                return (
+                  <li
+                    key={option.id}
+                    className={cn(
+                      "flex flex-col gap-3 rounded-xl border bg-card p-4 text-card-foreground",
+                      leading && "border-emerald-300 dark:border-emerald-800",
+                    )}
+                  >
+                    <div className="flex items-start gap-2">
+                      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium tabular-nums">
+                        {index + 1}
+                      </span>
+                      <h3 className="min-w-0 flex-1 break-words font-medium">
+                        <span className="sr-only">
+                          {t("候補 {index}", { index: index + 1 })}:{" "}
                         </span>
-                        <h3 className="min-w-0 flex-1 break-words font-medium">
-                          <span className="sr-only">
-                            {t("候補 {index}", { index: index + 1 })}:{" "}
-                          </span>
-                          {optionLabel(option, language)}
-                        </h3>
-                        {leading && (
-                          <Badge className={answers[0].chip}>
-                            {t("○が最多")}
-                          </Badge>
-                        )}
-                      </div>
-                      <p
-                        className="flex flex-wrap gap-1.5 text-xs"
-                        aria-live="polite"
-                      >
-                        {answers.map((answer) => (
-                          <span
-                            key={answer.value}
-                            className={cn(
-                              "rounded-full px-2 py-0.5 font-medium",
-                              answer.chip,
-                            )}
-                          >
-                            {answer.mark}{" "}
-                            {t("{count}人", { count: option[answer.value] })}
-                          </span>
-                        ))}
-                      </p>
-                      <fieldset className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
-                        <legend className="sr-only">
-                          {t("候補 {index} への回答", { index: index + 1 })}
-                        </legend>
-                        {answers.map((answer) => (
-                          <Button
-                            key={answer.value}
-                            type="button"
-                            variant="ghost"
-                            className={cn(
-                              "h-auto min-h-11 whitespace-normal px-1 text-xs sm:text-sm",
-                              mine === answer.value
-                                ? answer.selected
-                                : "bg-background hover:bg-background/70",
-                            )}
-                            aria-pressed={mine === answer.value}
-                            disabled={!open || action.isPending}
-                            onClick={() =>
-                              action.mutate(() =>
-                                api.polls.vote(
-                                  guildId,
-                                  pollId,
-                                  option.id,
-                                  answer.value,
-                                ),
-                              )
-                            }
-                          >
-                            {t(answer.label)}
-                          </Button>
-                        ))}
-                      </fieldset>
-                      {canEdit && poll.status !== "confirmed" && (
-                        <Button
-                          variant="secondary"
-                          className="mt-auto min-h-11 self-end"
-                          disabled={
-                            action.isPending ||
-                            !config.isSuccess ||
-                            !guild.isSuccess
-                          }
-                          onClick={() => confirm(option, poll)}
-                        >
-                          <CheckIcon />
-                          {t("この候補で確定")}
-                        </Button>
+                        {optionLabel(option, language)}
+                      </h3>
+                      {leading && (
+                        <Badge className={answers[0].chip}>
+                          {t("○が最多")}
+                        </Badge>
                       )}
-                    </li>
-                  );
-                })}
-              </ol>
-            </CardContent>
-          </Card>
+                    </div>
+                    <p
+                      className="flex flex-wrap gap-1.5 text-xs tabular-nums"
+                      aria-live="polite"
+                    >
+                      {answers.map((answer) => (
+                        <span
+                          key={answer.value}
+                          className={cn(
+                            "rounded-full px-2 py-0.5 font-medium",
+                            answer.chip,
+                          )}
+                        >
+                          {answer.mark}{" "}
+                          {t("{count}人", { count: option[answer.value] })}
+                        </span>
+                      ))}
+                    </p>
+                    <fieldset className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
+                      <legend className="sr-only">
+                        {t("候補 {index} への回答", { index: index + 1 })}
+                      </legend>
+                      {answers.map((answer) => (
+                        <Button
+                          key={answer.value}
+                          type="button"
+                          variant="ghost"
+                          className={cn(
+                            "h-auto min-h-11 whitespace-normal px-1 text-xs sm:text-sm",
+                            mine === answer.value
+                              ? answer.selected
+                              : "bg-background hover:bg-background/70",
+                          )}
+                          aria-pressed={mine === answer.value}
+                          disabled={!open || action.isPending}
+                          onClick={() =>
+                            action.mutate(() =>
+                              api.polls.vote(
+                                guildId,
+                                pollId,
+                                option.id,
+                                answer.value,
+                              ),
+                            )
+                          }
+                        >
+                          {t(answer.label)}
+                        </Button>
+                      ))}
+                    </fieldset>
+                    {canEdit && poll.status !== "confirmed" && (
+                      <Button
+                        variant="secondary"
+                        className="mt-auto min-h-11 self-end"
+                        disabled={
+                          action.isPending ||
+                          !config.isSuccess ||
+                          !guild.isSuccess
+                        }
+                        onClick={() => confirm(option, poll)}
+                      >
+                        <CheckIcon />
+                        {t("この候補で確定")}
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
           <VoteTable poll={poll} />
           {editing && (
             <PollFormDialog
@@ -761,7 +746,7 @@ function VoteTable({ poll }: { poll: PollDetail }) {
             {t("みんなの回答")}
           </h2>
         </CardTitle>
-        <CardDescription>
+        <CardDescription className="tabular-nums">
           {t("{count}人が回答しています。", { count: ids.length })}
         </CardDescription>
       </CardHeader>
@@ -772,7 +757,7 @@ function VoteTable({ poll }: { poll: PollDetail }) {
           </p>
         ) : (
           <section
-            className="overflow-x-auto rounded-lg border"
+            className="overflow-x-auto rounded-lg border outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             // biome-ignore lint/a11y/noNoninteractiveTabindex: 横スクロールする表をキーボードで操作する
             tabIndex={0}
             aria-label={t("候補と参加者の回答表")}

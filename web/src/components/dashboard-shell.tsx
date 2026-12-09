@@ -80,7 +80,7 @@ export function DashboardShell({
 
   return (
     <OpenKeyboardShortcutsContext value={openShortcuts}>
-      <header className="flex h-14 shrink-0 items-center gap-1 border-b border-border px-2 sm:px-3">
+      <header className="flex h-14 shrink-0 items-center gap-1 border-b border-border bg-surface/60 px-2 sm:px-3">
         {/* 2 つのボタンは CSS で出し分ける (PC はサイドバーの開閉、スマホはドロワーを開く) */}
         <Button
           type="button"
@@ -107,7 +107,7 @@ export function DashboardShell({
         <Link
           href={ROUTES.dashboard}
           aria-label={t("サーバー一覧へ")}
-          className="ml-1 sm:ml-2"
+          className="ml-1 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring sm:ml-2"
         >
           <Logo className="text-base sm:text-xl" />
         </Link>

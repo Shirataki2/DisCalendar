@@ -1,0 +1,118 @@
+/* LP と公開ページのヘッダ・フッタの土台。トークンとスタンプは tokens.css。ダッシュボードに効かないよう [data-lp] の中だけに当てる */
+
+/* 横スクロールを出さない (sticky ヘッダが効くよう hidden ではなく clip) */
+html,
+body {
+  overflow-x: clip;
+}
+
+[data-lp] {
+  font-family: var(--font-body);
+  color: var(--color-ink-2);
+  caret-color: var(--color-signal);
+  scrollbar-color: var(--color-rule-2) var(--color-paper);
+}
+
+[data-lp] ::selection {
+  background: color-mix(in oklab, var(--color-signal) 40%, transparent);
+  color: var(--color-ink);
+}
+
+/* フォーカスリングは即時に出す (アニメーションさせない)。地とのコントラストは 3:1 以上 */
+[data-lp] :focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+[data-lp] :is(h1, h2, h3) {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-synthesis: none;
+  color: var(--color-ink);
+  letter-spacing: var(--tracking-display);
+  line-height: 1.12;
+  overflow-wrap: break-word;
+  min-width: 0;
+  text-wrap: balance;
+  /* 日本語は文節の切れ目で折り返す (対応ブラウザのみ) */
+  word-break: auto-phrase;
+}
+
+[data-lp] p {
+  text-wrap: pretty;
+}
+
+/*
+ * ヒーロー: 左に見出しと操作、右にカレンダーのスクリーンショット。
+ * 画像は右の画面端まではみ出させる (中身の幅 1104px の外側の余白まで使う)
+ */
+.lp-hero {
+  display: grid;
+  grid-template-columns:
+    [full-start] minmax(var(--gutter), 1fr)
+    [text-start] minmax(0, 33rem)
+    [text-end] var(--space-2xl)
+    [visual-start] minmax(0, 32rem)
+    [content-end] minmax(var(--gutter), 1fr)
+    [full-end];
+  align-items: center;
+}
+
+.lp-hero-text {
+  grid-column: text-start / text-end;
+}
+
+.lp-hero-visual {
+  grid-column: visual-start / full-end;
+}
+
+@media (max-width: 64rem) {
+  .lp-hero {
+    grid-template-columns:
+      [full-start] var(--gutter)
+      [text-start visual-start] minmax(0, 1fr)
+      [text-end content-end] var(--gutter)
+      [full-end];
+    row-gap: var(--space-xl);
+  }
+
+  .lp-hero-visual {
+    grid-column: visual-start / content-end;
+  }
+}
+
+/* はじめかたの番号。<ol> の連番を大きく出す */
+.lp-steps {
+  counter-reset: lp-step;
+}
+
+.lp-steps > li {
+  counter-increment: lp-step;
+}
+
+.lp-steps > li::before {
+  content: counter(lp-step);
+  display: block;
+  font-family: var(--font-display);
+  font-size: var(--text-display-s);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--color-ink-3);
+  margin-block-end: var(--space-lg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-lp] *,
+  [data-lp] *::before,
+  [data-lp] *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: 視差効果を減らす設定ではユーティリティ側の指定より優先して動きを止める */
+    animation-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: 視差効果を減らす設定ではユーティリティ側の指定より優先して動きを止める */
+    animation-iteration-count: 1 !important;
+    /* biome-ignore lint/complexity/noImportantStyles: 視差効果を減らす設定ではユーティリティ側の指定より優先して動きを止める */
+    transition-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: 視差効果を減らす設定ではユーティリティ側の指定より優先して動きを止める */
+    scroll-behavior: auto !important;
+  }
+}

@@ -8,8 +8,8 @@ import { firstChar } from "@/lib/char-count";
 
 /** カードの見た目。invite (Bot 未参加) はグレースケールにして参加済みと区別する */
 export function guildCardClassName(invite = false): string {
-  // ライトでは surface (白) と地の色がほとんど変わらないので、枠でカードの範囲を見せる
-  return `flex items-center gap-4 rounded-lg border border-border bg-surface p-4 transition-colors hover:bg-foreground/10 ${
+  // ライトでは surface と地の色が近いので枠でカードの範囲を見せ、キーボード操作には即時のフォーカスリングを出す
+  return `flex items-center gap-4 rounded-lg border border-border bg-surface p-4 outline-none transition-colors hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:translate-y-px motion-reduce:transform-none ${
     invite ? "grayscale hover:grayscale-0" : ""
   }`;
 }

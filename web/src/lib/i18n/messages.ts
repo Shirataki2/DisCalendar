@@ -858,12 +858,12 @@ export const english: Readonly<
   ページが見つかりません: "Page not found",
   "お探しのページは存在しないか、移動または削除された可能性があります。URL に間違いがないかお確かめください。":
     "This page does not exist or may have been moved or deleted. Check the URL and try again.",
-  "Discord 用予定管理 Bot": "A scheduling bot for Discord",
-  "DisCalendarはDiscord用のカレンダーアプリです。予定の作成から通知まで面倒なコマンド操作はほとんど必要ありません。 使い慣れたブラウザから、どこでも予定の追加や編集をすることができます。":
-    "DisCalendar is a calendar app for Discord. Create events and set reminders with hardly any commands. Add or edit events from anywhere in your browser.",
+  "サーバーの予定を、ひとつのカレンダーに":
+    "Your server's events in one calendar",
+  "Discord 用の予定管理 Bot です。予定の作成から通知まで、コマンドはほとんど要りません。":
+    "A scheduling bot for Discord. Create events and send reminders with hardly any commands.",
   "BOT を導入する": "Add the bot",
   ログインせずに操作を試す: "Try without signing in",
-  "OR 既に導入済みの方は": "OR already using it?",
   サポートサーバーへ参加: "Join the support server",
   使い方を見る: "Read the guide",
   "{count} 以上の Discord サーバーで導入されています":
@@ -889,8 +889,6 @@ export const english: Readonly<
   "/create で予定の作成、/list で一覧表示、/init で通知先チャンネルの設定。ブラウザを開かなくても Discord のスラッシュコマンドから同じカレンダーを扱えます。":
     "Use /create to add events, /list to view them, and /init to set the reminder channel. Manage the same calendar through Discord slash commands without opening a browser.",
   できること: "Features",
-  "サーバーの予定をひとつのカレンダーにまとめて、通知まで Bot に任せられます。":
-    "Keep your server's events in one calendar and let the bot handle reminders.",
   "Bot をサーバーに招待する": "Invite the bot to your server",
   "「BOT を導入する」から Discord の画面でサーバーを選んで追加します。サーバーの管理権限が必要です。":
     "Select Add the bot, then choose a server in Discord. You need permission to manage that server.",

@@ -1,0 +1,89 @@
+/* Hallmark · shape: product tour (stage hero, split pair, band, index, steps, statement close) · genre: modern-minimal · theme: brand · redesign: full · job: add the bot
+ * paper: oklch(16% 0.012 275) · accent: #5865f2 (Discord blurple, THEME_COLOR in lib/site.ts) · display: Geist 700 · body: Geist 400 · wordmark: Uni Sans Heavy · hero: Stage, the calendar capture bleeding off the right edge · nav: edge-aligned, wordmark and links left, language and sign-in right · footer: mast, the wordmark large over the links · signature: the real month view capture, set big and cropped by the screen edge
+ * axes: dark/grotesk-sans/chromatic-blurple · posture: restrained · contrast: pass · fold: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V3 · weakest: V, the split pair is a common product-tour move; the hero visual bleeds off the edge and the usecases become an index instead of cards to break the template */
+/* Hallmark · reworded "DisCalendarはDiscord用のカレンダーアプリです。…" to "Discord 用の予定管理 Bot です。予定の作成から通知まで、コマンドはほとんど要りません。" · 58 names a three-sentence hero lede */
+/* Hallmark · reworded "Discord 用予定管理 Bot" (eyebrow) into the hero lede, the head is now "サーバーの予定を、ひとつのカレンダーに" from the features intro · 54 names the eyebrow */
+/* Hallmark · reworded "DisCalendar" (the wordmark as h1) to "サーバーの予定を、ひとつのカレンダーに" · 54 moved the eyebrow's job into the head; the wordmark stays in the nav and the footer mast */
+/* Hallmark · waive 77 · the usecase index holds every entry of USECASE_PAGES, two rows today · the usecase index grows a row with each usecase page DisCalendar ships, never padded with invented groups */
+/* Hallmark · waive 44c · Stage visual bleeding off the outer edge, its centre held by the hero grid · the calendar month view is wider than its column, so the capture runs off the right edge and is cropped there */
+/* Hallmark · dropped "OR 既に導入済みの方は" · 67 names the tracked caps divider; sign in stays as a button in the hero and header, while support server and guide sit in the close and steps */
+
+/*
+ * LP (トップページ) とヘッダ・フッタ用のトークン。
+ * shadcn の --color-accent / --color-muted と衝突しないよう、アクセントは signal、弱い文字は ink-3 と名付けている。
+ * Tailwind 既定の --text-sm などは上書きしない (ダッシュボードの文字サイズを動かさないため)
+ */
+@theme static {
+  /* 面: 紺寄りに色を付けた暗い地。paper が地、paper-2 / paper-3 が帯と枠の段 */
+  --color-paper: oklch(16% 0.012 275);
+  --color-paper-2: oklch(19.5% 0.016 275);
+  --color-paper-3: oklch(24% 0.02 275);
+  /* 文字: ink が見出し、ink-2 が本文、ink-3 がラベル・補足 */
+  --color-ink: oklch(95% 0.008 275);
+  --color-ink-2: oklch(84% 0.012 275);
+  --color-ink-3: oklch(72% 0.016 275);
+  --color-rule: oklch(32% 0.022 275);
+  --color-rule-2: oklch(54% 0.03 275);
+  /* Discord のブランド色 (THEME_COLOR) を唯一のアクセントにする。塗りは主ボタンだけ */
+  --color-signal: #5865f2;
+  --color-signal-hover: #4752c4;
+  --color-signal-active: #3c45a5;
+  --color-signal-ink: oklch(99% 0.004 275);
+  --color-focus: oklch(74% 0.15 277);
+
+  --font-display: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-body: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+
+  --text-display-s: clamp(2.25rem, 2.6vw + 1rem, 3.5rem);
+  --text-display: clamp(2.75rem, 5vw + 1rem, 5.25rem);
+  --text-section: clamp(2rem, 2.5vw + 1rem, 3.25rem);
+  --text-title: clamp(1.25rem, 0.75vw + 0.875rem, 1.625rem);
+  --text-lead: clamp(1.125rem, 0.35vw + 1rem, 1.375rem);
+  --tracking-display: -0.02em;
+
+  --radius-card: 10px;
+  --radius-pill: 999px;
+}
+
+:root {
+  --space-3xs: 2px;
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 40px;
+  --space-2xl: 64px;
+  --space-3xl: 96px;
+  --space-4xl: 144px;
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --dur-long: 420ms;
+  /* 使い方・規約ページの器 (max-w-6xl px-4 sm:px-6) と同じ幅にし、ヘッダとフッタの左端を公開ページ全体で一致させる */
+  --container: 72rem;
+  --gutter: 24px;
+  --gap-columns: 32px;
+  --section-gap-s: 120px;
+  --section-gap: 144px;
+  --section-gap-l: 176px;
+  --z-sticky-nav: 300;
+}
+
+@media (max-width: 60rem) {
+  :root {
+    --section-gap-s: 80px;
+    --section-gap: 96px;
+    --section-gap-l: 120px;
+  }
+}
+
+@media (max-width: 40rem) {
+  :root {
+    --gutter: 16px;
+    --section-gap-s: 56px;
+    --section-gap: 72px;
+    --section-gap-l: 96px;
+    --gap-columns: 16px;
+  }
+}

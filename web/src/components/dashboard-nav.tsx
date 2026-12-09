@@ -155,9 +155,9 @@ function isCurrent(pathname: string, href: string): boolean {
   });
 }
 
-// 現在地の indigo は、ライトでは薄すぎて読めないので濃い側に振る
+// 現在地はブランド色トークンで示し、キーボード操作には即時のフォーカスリングを出す
 const itemClass =
-  "flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground aria-[current=page]:bg-indigo-500/15 aria-[current=page]:text-indigo-700 dark:aria-[current=page]:text-indigo-300";
+  "flex min-h-10 w-full items-center gap-3 rounded-md px-3 py-2 text-sm text-muted-foreground outline-none transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-[current=page]:bg-brand-subtle aria-[current=page]:font-medium aria-[current=page]:text-brand-subtle-foreground";
 
 interface Props {
   /** 管理コンソールへのリンクを出すか */

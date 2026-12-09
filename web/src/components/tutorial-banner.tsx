@@ -37,11 +37,11 @@ export function TutorialBanner({
   return (
     <div
       lang={language}
-      className={`mb-6 flex items-start rounded-lg border ${highlighted ? "border-indigo-400/40 bg-indigo-500/10" : "border-border"}`}
+      className={`mb-6 flex items-start rounded-lg border ${highlighted ? "border-brand-border bg-brand-subtle" : "border-border"}`}
     >
       <Link
         href={ROUTES.tutorial}
-        className="min-w-0 flex-1 rounded-lg px-4 py-3 hover:bg-muted"
+        className="min-w-0 flex-1 rounded-lg px-4 py-3 outline-none transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
       >
         <span className="font-semibold">
           {t("練習用カレンダーで操作を試す")}

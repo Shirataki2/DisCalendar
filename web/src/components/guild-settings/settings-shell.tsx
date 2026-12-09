@@ -38,7 +38,7 @@ export function GuildSettingsShell({
       <div className="mx-auto flex max-w-5xl flex-col gap-4">
         <Link
           href={guildCalendarPath(guildId, date)}
-          className="inline-flex min-h-11 items-center gap-1 self-start text-sm underline-offset-4 hover:underline"
+          className="inline-flex min-h-11 items-center gap-1 self-start rounded-md px-1 text-sm underline-offset-4 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           <ChevronLeftIcon aria-hidden className="size-4" />
           {t("カレンダーに戻る")}
@@ -77,8 +77,9 @@ export function GuildSettingsShell({
                       href={href}
                       aria-current={current ? "page" : undefined}
                       className={cn(
-                        "flex min-h-11 items-center rounded-md px-3 text-sm whitespace-nowrap hover:bg-foreground/10",
-                        current && "bg-foreground/10 font-medium",
+                        "flex min-h-11 items-center rounded-md px-3 text-sm whitespace-nowrap outline-none transition-colors hover:bg-foreground/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                        current &&
+                          "bg-brand-subtle font-medium text-brand-subtle-foreground",
                       )}
                     >
                       {t(section.label)}
@@ -137,8 +138,11 @@ function CopyGuildIdButton({ guildId }: { guildId: string }) {
         )}
         {state === "copied" ? t("コピーしました") : t("サーバー ID をコピー")}
       </Button>
-      {/* 結果を読み上げる (ボタンの文言の切り替えだけでは伝わらない支援技術向け) */}
-      <p role="status" className="text-xs text-muted-foreground">
+      {/* 結果を読み上げる (ボタンの文言の切り替えだけでは伝わらない支援技術向け)。高さを確保して失敗時のガタつきを防ぐ */}
+      <p
+        role="status"
+        className="min-h-[1lh] text-xs text-muted-foreground empty:min-h-0"
+      >
         {state === "copied" ? (
           <span className="sr-only">{t("サーバー ID をコピーしました")}</span>
         ) : state === "failed" ? (
