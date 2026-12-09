@@ -58,7 +58,7 @@ test("両方のサーバーの予定がまとめて表示され、作成はで�
   await expect(
     page.getByRole("heading", { name: "すべての予定" }),
   ).toBeVisible();
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
   await expect(eventOn(page, adminTitle)).toBeVisible();
   await expect(eventOn(page, memberTitle)).toBeVisible();
   await expect(page.getByRole("button", { name: "新規作成" })).toHaveCount(0);
@@ -146,7 +146,7 @@ test("Bot が参加しなくなったサーバーの記憶は、次に開いた�
     await setBotJoined(left.id, true);
     await page.goto("/dashboard/all");
     const legend = page.getByRole("list", { name: "サーバーの凡例" });
-    await expect(page.getByRole("grid")).toBeVisible();
+    await expect(page.getByRole("table")).toBeVisible();
     // スマホ幅でなくても 1 行からあふれることがあるので、凡例を開いてから押す
     const expand = page.getByRole("button", {
       name: /^他 \d+ サーバーを表示$/,
@@ -164,7 +164,7 @@ test("Bot が参加しなくなったサーバーの記憶は、次に開いた�
     await removeGuild(DATABASE_URL, left.id);
     await setBotJoined(left.id, false);
     await page.reload();
-    await expect(page.getByRole("grid")).toBeVisible();
+    await expect(page.getByRole("table")).toBeVisible();
     await expect(legend.getByRole("button", { name: left.name })).toHaveCount(
       0,
     );
@@ -283,7 +283,7 @@ test.describe("スマホ幅", () => {
     page,
   }) => {
     await page.goto("/dashboard/all");
-    await expect(page.getByRole("grid")).toBeVisible();
+    await expect(page.getByRole("table")).toBeVisible();
     const legend = page.getByRole("list", { name: "サーバーの凡例" });
     // 折り畳み時も先頭のチップとフォーカス枠を切らない。
     const first = legend.getByRole("button").first();

@@ -8,25 +8,25 @@ import { E2E_GUILDS } from "./fixtures";
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date(2026, 0, 15, 12, 0, 0));
   await page.goto(`/dashboard/${E2E_GUILDS.admin.id}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
 });
 
 test("月ビューの祝日セルに祝日名が表示され、赤くなる", async ({ page }) => {
-  const newYear = page.locator('[role="gridcell"][data-date="2026-01-01"]');
+  const newYear = page.locator('[role="cell"][data-date="2026-01-01"]');
   await expect(newYear).toContainText("元日");
   await expect(newYear.locator(".cal-day-red")).toBeVisible();
 });
 
 test("月ビューの日曜は赤、土曜は青、平日は色なし", async ({ page }) => {
   await expect(
-    page.locator('[role="gridcell"][data-date="2026-01-04"] .cal-day-red'),
+    page.locator('[role="cell"][data-date="2026-01-04"] .cal-day-red'),
   ).toBeVisible();
   await expect(
-    page.locator('[role="gridcell"][data-date="2026-01-03"] .cal-day-blue'),
+    page.locator('[role="cell"][data-date="2026-01-03"] .cal-day-blue'),
   ).toBeVisible();
   await expect(
     page.locator(
-      '[role="gridcell"][data-date="2026-01-02"] :is(.cal-day-red, .cal-day-blue)',
+      '[role="cell"][data-date="2026-01-02"] :is(.cal-day-red, .cal-day-blue)',
     ),
   ).toHaveCount(0);
 });

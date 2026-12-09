@@ -100,12 +100,12 @@ test("カレンダーで表示していた日付は、設定の節を切り替�
   await page.clock.setFixedTime(new Date("2026-10-15T12:00:00+09:00"));
   await page.goto(`/dashboard/${E2E_GUILDS.admin.id}`);
   await expect(
-    page.locator('[role="gridcell"][data-date="2026-10-20"]'),
+    page.locator('[role="cell"][data-date="2026-10-20"]'),
   ).toBeVisible();
   // 翌月へ移ってから設定を開く
   await page.getByRole("button", { name: "次", exact: true }).click();
   await expect(
-    page.locator('[role="gridcell"][data-date="2026-11-20"]'),
+    page.locator('[role="cell"][data-date="2026-11-20"]'),
   ).toBeVisible();
   await openSettings(page);
   await expect(page).toHaveURL(/\/settings\?date=2026-11-/);
@@ -118,7 +118,7 @@ test("カレンダーで表示していた日付は、設定の節を切り替�
   await backToCalendar(page);
   await expect(page).toHaveURL(/\?date=2026-11-/);
   await expect(
-    page.locator('[role="gridcell"][data-date="2026-11-20"]'),
+    page.locator('[role="cell"][data-date="2026-11-20"]'),
   ).toBeVisible();
 });
 

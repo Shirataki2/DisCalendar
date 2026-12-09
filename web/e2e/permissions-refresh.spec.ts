@@ -45,7 +45,7 @@ test("Bot を招待し直したら「権限を再確認」でその場で使え�
 }) => {
   const guild = E2E_GUILDS.reinvited;
   await page.goto(`/dashboard/${guild.id}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
   const dialog = await openCreateDialog(page);
   const checkbox = dialog.getByRole("checkbox", {
     name: "Discord のイベントとしても作成する",
@@ -77,7 +77,7 @@ test("権限が変わっていなければ、再確認しても使えないま�
   // 何も変えずに押すので、api のキャッシュを捨てても結果は同じ
   const guild = E2E_GUILDS.noUserEventsPerm;
   await page.goto(`/dashboard/${guild.id}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
   const dialog = await openCreateDialog(page);
   const checkbox = dialog.getByRole("checkbox", {
     name: "Discord のイベントとしても作成する",
@@ -104,7 +104,7 @@ test("保存が権限不足で失敗したら、その場でチェックボッ�
     userCreateEvents: true,
   });
   await page.goto(`/dashboard/${guild.id}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
   const dialog = await openCreateDialog(page);
   const checkbox = dialog.getByRole("checkbox", {
     name: "Discord のイベントとしても作成する",

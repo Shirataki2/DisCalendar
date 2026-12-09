@@ -756,6 +756,8 @@ export function EventCalendar({
             <Button
               variant="outline"
               className="min-h-11 rounded-full px-5"
+              // リンクとして描画するので、Base UI に <button> でないことを伝える (1.9 から開発時に警告が出る)
+              nativeButton={false}
               render={<Link href={`/dashboard/${guildId}/polls`} />}
             >
               <CalendarCheckIcon />

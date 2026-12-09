@@ -39,7 +39,7 @@ test.describe("未ログイン", () => {
     });
     await page.getByRole("button", { name: "Discordでログイン" }).click();
     await expect(page).toHaveURL(destination);
-    await expect(page.getByRole("grid")).toBeVisible();
+    await expect(page.getByRole("table")).toBeVisible();
     await expect(page.getByText(E2E_GUILDS.admin.name)).toBeVisible();
   });
 
@@ -110,7 +110,7 @@ test.describe("ログイン済み", () => {
     await expect(page).toHaveURL(`/dashboard/${E2E_GUILDS.admin.id}`);
     await expect(page.getByText(E2E_GUILDS.admin.name)).toBeVisible();
     // FullCalendar の月表示と「新規作成」
-    await expect(page.getByRole("grid")).toBeVisible();
+    await expect(page.getByRole("table")).toBeVisible();
     await expect(page.getByRole("tab", { name: "月" })).toHaveAttribute(
       "aria-selected",
       "true",

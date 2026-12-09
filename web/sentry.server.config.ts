@@ -2,6 +2,7 @@
 // DSN は実行時の環境変数で渡す (compose.yaml の SENTRY_DSN)。ブラウザ用に焼き込まれた
 // NEXT_PUBLIC_SENTRY_DSN があればそれでもよい。未設定なら何も送らない
 import * as Sentry from "@sentry/nextjs";
+import { SENTRY_DATA_COLLECTION } from "@/lib/sentry-data-collection";
 
 Sentry.init({
   // compose は未設定の変数を空文字として渡す (`${WEB_SENTRY_DSN:-}`) ので、?? ではなく || で
@@ -13,7 +14,6 @@ Sentry.init({
   environment: process.env.SENTRY_ENVIRONMENT,
   // 使うのはエラー収集だけ (instrumentation-client.ts と同じ方針)
   tracesSampleRate: 0,
-  enableLogs: false,
-  // 個人を識別しうる情報は送らない (プライバシーポリシーの説明と揃える)
-  sendDefaultPii: false,
+  // 個人を識別しうる情報は送らない (プライバシーポリシーの説明と揃える。src/lib/sentry-data-collection.ts)
+  dataCollection: SENTRY_DATA_COLLECTION,
 });

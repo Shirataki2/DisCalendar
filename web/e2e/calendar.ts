@@ -2,7 +2,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 
 // FullCalendar (月表示) を操作するヘルパー。
 // v7 はクラス名がハッシュ化されているので、ARIA ロールと data-date 属性で要素を探す
-// (日付セル: role=gridcell + data-date="YYYY-MM-DD"、予定: その中の role=button "H:mm タイトル")
+// (日付セル: role=cell + data-date="YYYY-MM-DD"、予定: その中の role=button "H:mm タイトル")
 
 export function isoDate(date: Date): string {
   const y = date.getFullYear();
@@ -19,7 +19,7 @@ export function addDays(date: Date, days: number): Date {
 
 /** 月表示の日付セル */
 export function dayCell(page: Page, date: Date): Locator {
-  return page.locator(`[role="gridcell"][data-date="${isoDate(date)}"]`);
+  return page.locator(`[role="cell"][data-date="${isoDate(date)}"]`);
 }
 
 /**

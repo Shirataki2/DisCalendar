@@ -14,7 +14,7 @@ const createdEventIds: number[] = [];
 
 test.beforeEach(async ({ page }) => {
   await page.goto(`/dashboard/${guildId}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
 });
 
 test.afterEach(async ({ request }) => {

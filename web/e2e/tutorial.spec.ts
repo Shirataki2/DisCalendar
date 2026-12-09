@@ -35,7 +35,7 @@ test.describe("公開チュートリアル", () => {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto("/tutorial");
-    await expect(page.getByRole("grid")).toBeVisible();
+    await expect(page.getByRole("table")).toBeVisible();
     await guide(page).getByRole("button", { name: "次へ" }).click();
     await expect(guide(page)).toContainText("ステップ 2 / 6");
     await expect(

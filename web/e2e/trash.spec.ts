@@ -41,7 +41,7 @@ async function createTrashedEvent(page: Page, name: string, date: string) {
 test.describe("管理権限のあるギルド", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto(`/dashboard/${guildId}`);
-    await expect(page.getByRole("grid")).toBeVisible();
+    await expect(page.getByRole("table")).toBeVisible();
   });
 
   test("サーバー設定の一覧から元に戻すと、カレンダーに戻る", async ({
@@ -51,7 +51,7 @@ test.describe("管理権限のあるギルド", () => {
     const today = await calendarToday(page);
     const id = await createTrashedEvent(page, title, isoDate(today));
     await page.reload();
-    await expect(page.getByRole("grid")).toBeVisible();
+    await expect(page.getByRole("table")).toBeVisible();
     await expect(eventOn(page, title)).toHaveCount(0);
 
     const dialog = await openSettings(page);

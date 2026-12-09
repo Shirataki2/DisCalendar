@@ -44,7 +44,7 @@ test("通知範囲と端末の登録・再読込・解除", async ({ page, conte
     };
   });
   await page.goto(`/dashboard/${E2E_GUILDS.admin.id}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
   await context.grantPermissions(["notifications"], {
     origin: new URL(page.url()).origin,
   });
@@ -95,7 +95,7 @@ test("ドロワーから通知設定を開けて、通知リンクの該当日�
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/dashboard/${E2E_GUILDS.admin.id}?date=2027-02-03`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
   await expect(page.getByText("2027年2月", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "メニュー", exact: true }).click();
   await page.getByRole("button", { name: "プッシュ通知", exact: true }).click();
