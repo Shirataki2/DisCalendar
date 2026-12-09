@@ -84,6 +84,6 @@ test("予定を編集できない人には管理者に頼むよう案内する",
   await guide.getByRole("button", { name: "最初の予定の案内を閉じる" }).click();
   await expect(guide).toBeHidden();
   await page.reload();
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
   await expect(page.getByRole("region", { name: GUIDE_TITLE })).toHaveCount(0);
 });

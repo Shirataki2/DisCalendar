@@ -13,10 +13,10 @@ test("「今日」のセルがブラウザの今日を指す (SSR のサーバ�
 }) => {
   await page.clock.setFixedTime(new Date(Date.now() + 48 * 60 * 60 * 1000));
   await page.goto(`/dashboard/${E2E_GUILDS.admin.id}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
 
   const today = await calendarToday(page);
-  const current = page.locator('[role="gridcell"][aria-current="date"]');
+  const current = page.locator('[role="cell"][aria-current="date"]');
   await expect(current).toHaveCount(1);
   await expect(current).toHaveAttribute("data-date", isoDate(today));
 });

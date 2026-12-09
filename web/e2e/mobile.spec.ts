@@ -29,7 +29,7 @@ function formatSlash(date: Date): string {
 
 test("日付をタップすると、その日のクイック追加が開く", async ({ page }) => {
   await page.goto(`/dashboard/${E2E_GUILDS.admin.id}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
 
   const today = await calendarToday(page);
   await dayCell(page, today).tap();
@@ -64,7 +64,7 @@ test("予定をタップすると概要ポップオーバーが開き、タッ�
   page,
 }) => {
   await page.goto(`/dashboard/${E2E_GUILDS.admin.id}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
   await createEvent(page, title);
 
   await eventOn(page, title).tap();
@@ -85,7 +85,7 @@ test("編集権限がないギルドでは日付をタップしてもクイッ�
   page,
 }) => {
   await page.goto(`/dashboard/${E2E_GUILDS.member.id}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
 
   const today = await calendarToday(page);
   await dayCell(page, today).tap();

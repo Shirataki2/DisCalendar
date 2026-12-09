@@ -123,7 +123,7 @@ for (const [width, frequency] of [
         : ["2026-09-21", "2027-09-21", "2028-09-21"],
     );
     await page
-      .getByRole("gridcell")
+      .getByRole("cell")
       .filter({
         has: page.getByRole("button", { name: new RegExp(`${name}$`) }),
       })

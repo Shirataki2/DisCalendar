@@ -21,7 +21,7 @@ function shortcutsDialog(page: Page) {
 test.describe("編集できるサーバーのカレンダー", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto(`/dashboard/${E2E_GUILDS.admin.id}`);
-    await expect(page.getByRole("grid")).toBeVisible();
+    await expect(page.getByRole("table")).toBeVisible();
     await expect(viewTab(page, "月")).toHaveAttribute("aria-selected", "true");
   });
 
@@ -44,7 +44,7 @@ test.describe("編集できるサーバーのカレンダー", () => {
       "true",
     );
     // リストビューなので月のグリッドは出ない
-    await expect(page.getByRole("grid")).toHaveCount(0);
+    await expect(page.getByRole("table")).toHaveCount(0);
   });
 
   test("← → で期間が動き、t で今日に戻る", async ({ page }) => {
@@ -143,7 +143,7 @@ test("編集権限が無いサーバーでは n が効かない (他のキーは
 }) => {
   // member ギルドは restricted で、テストユーザーは一般メンバー
   await page.goto(`/dashboard/${E2E_GUILDS.member.id}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
   await expect(page.getByRole("button", { name: "新規作成" })).toBeDisabled();
 
   await page.keyboard.press("n");
@@ -156,7 +156,7 @@ test("「すべての予定」でも期間の移動とビューの切替がで�
   page,
 }) => {
   await page.goto("/dashboard/all");
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
 
   const initial = await toolbarTitle(page).textContent();
   await page.keyboard.press("ArrowRight");
@@ -177,7 +177,7 @@ test.describe("スマートフォンの幅", () => {
     page,
   }) => {
     await page.goto(`/dashboard/${E2E_GUILDS.admin.id}`);
-    await expect(page.getByRole("grid")).toBeVisible();
+    await expect(page.getByRole("table")).toBeVisible();
     await page
       .getByRole("banner")
       .getByRole("button", { name: "キーボードショートカット" })

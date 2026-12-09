@@ -235,7 +235,7 @@ function assetPath(name: string): string {
 /** サンプルの予定が並んだカレンダーを開く */
 async function openCalendar(page: Page) {
   await page.goto(`/dashboard/${guildId}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
   // 月内に必ずある予定 (13〜15 日と 21 日) が出るまで待つ。
   // 13〜15 日が週をまたぐ月は「合宿」が 2 つに分かれて表示されるので、先頭だけを見る
   await expect(eventOn(page, "合宿").first()).toBeVisible();

@@ -32,7 +32,7 @@ test.beforeEach(async ({ page }) => {
   noon.setUTCHours(3, 0, 0, 0);
   await page.clock.setFixedTime(noon);
   await page.goto(`/dashboard/${guildId}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
 });
 
 test("予定を作成するとカレンダーに出て、再読込しても残る", async ({ page }) => {
@@ -278,7 +278,7 @@ test("削除を確認するとカレンダーから消える", async ({ page }) 
 
   await expect(eventOn(page, editedTitle)).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
   await expect(eventOn(page, editedTitle)).toHaveCount(0);
 });
 

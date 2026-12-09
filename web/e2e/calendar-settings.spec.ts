@@ -35,9 +35,11 @@ test("週の開始を月曜にするとその場で反映され、再読込後�
   page,
 }) => {
   await page.goto(`/dashboard/${guildId}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
   // 既定は日曜始まり
-  await expect(page.getByRole("columnheader").first()).toHaveText("日");
+  await expect(page.getByRole("columnheader").first()).toHaveAccessibleName(
+    "日曜日",
+  );
 
   const dialog = await openSettingsFromMenu(page);
   await dialog.getByRole("combobox", { name: "週の開始曜日" }).click();
@@ -47,19 +49,23 @@ test("週の開始を月曜にするとその場で反映され、再読込後�
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   // 再読込しなくてもその場で反映されている
-  await expect(page.getByRole("columnheader").first()).toHaveText("月");
+  await expect(page.getByRole("columnheader").first()).toHaveAccessibleName(
+    "月曜日",
+  );
 
   // localStorage に残るので再読込しても月曜始まりのまま
   await page.reload();
-  await expect(page.getByRole("grid")).toBeVisible();
-  await expect(page.getByRole("columnheader").first()).toHaveText("月");
+  await expect(page.getByRole("table")).toBeVisible();
+  await expect(page.getByRole("columnheader").first()).toHaveAccessibleName(
+    "月曜日",
+  );
 });
 
 test("最初に表示するビューを「週」にすると、次に開いたときから週になる", async ({
   page,
 }) => {
   await page.goto(`/dashboard/${guildId}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
   await expect(viewTab(page, "月")).toHaveAttribute("aria-selected", "true");
 
   const dialog = await openSettingsFromMenu(page);
@@ -78,7 +84,7 @@ test("「前回開いていたビュー」にするとリストで閉じた後�
   page,
 }) => {
   await page.goto(`/dashboard/${guildId}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
 
   const dialog = await openSettingsFromMenu(page);
   await dialog.getByRole("combobox", { name: "最初に表示するビュー" }).click();
@@ -87,7 +93,7 @@ test("「前回開いていたビュー」にするとリストで閉じた後�
   await expect(dialog).toBeHidden();
 
   await viewTab(page, "リスト").click();
-  await expect(page.getByRole("grid")).toHaveCount(0);
+  await expect(page.getByRole("table")).toHaveCount(0);
 
   await page.reload();
   await expect(viewTab(page, "リスト")).toHaveAttribute(
@@ -95,7 +101,7 @@ test("「前回開いていたビュー」にするとリストで閉じた後�
     "true",
   );
   // リストビューなので月のグリッドは出ない
-  await expect(page.getByRole("grid")).toHaveCount(0);
+  await expect(page.getByRole("table")).toHaveCount(0);
 });
 
 test("サイドバーからも設定を開ける", async ({ page }) => {
@@ -116,7 +122,7 @@ test.describe("スマートフォンの幅", () => {
     page,
   }) => {
     await page.goto(`/dashboard/${guildId}`);
-    await expect(page.getByRole("grid")).toBeVisible();
+    await expect(page.getByRole("table")).toBeVisible();
 
     // ハンバーガーでドロワー (Sheet) を開く。項目を押すとドロワーは閉じるが、
     // ダイアログは DashboardShell 側にあるので開いたまま残る
@@ -134,7 +140,9 @@ test.describe("スマートフォンの幅", () => {
     await page.getByRole("option", { name: "月曜日" }).click();
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
-    await expect(page.getByRole("columnheader").first()).toHaveText("月");
+    await expect(page.getByRole("columnheader").first()).toHaveAccessibleName(
+      "月曜日",
+    );
   });
 });
 
@@ -149,9 +157,10 @@ test.describe("幅390pxの週表示", () => {
     await viewTab(page, "週").click();
 
     const title = page.locator(".calendar-shell").getByRole("heading").first();
+    // FullCalendar 7.1.5 から見出しに読み上げ用の日付 (表示されない) が入るので、表示中の文字は部分一致で見る
     const headers = page.getByRole("columnheader");
     await expect(title).toHaveText("2026年12/27–2027年1/2");
-    await expect(headers).toHaveText([
+    await expect(headers).toContainText([
       "27(日)",
       "28(月)",
       "29(火)",
@@ -171,7 +180,7 @@ test.describe("幅390pxの週表示", () => {
     await page.getByRole("option", { name: "月曜日" }).click();
     await page.keyboard.press("Escape");
     await expect(title).toHaveText("2026年12/28–2027年1/3");
-    await expect(headers).toHaveText([
+    await expect(headers).toContainText([
       "28(月)",
       "29(火)",
       "30(水)",

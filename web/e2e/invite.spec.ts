@@ -62,7 +62,7 @@ test.describe("Bot の招待", () => {
     await returnFromInvite(page);
 
     await expect(page).toHaveURL(`/dashboard/${GUILD.id}`);
-    await expect(page.getByRole("grid")).toBeVisible();
+    await expect(page.getByRole("table")).toBeVisible();
   });
 
   test("中クリック (新しいタブで開く) で招待した場合も移動する", async ({

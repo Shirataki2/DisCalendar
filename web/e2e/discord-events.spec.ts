@@ -56,7 +56,7 @@ test("チェックを入れて作成すると連携され、編集ダイアロ�
   page,
 }) => {
   await page.goto(`/dashboard/${guildId}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
 
   // 既定の「新規作成」の日時 (今の HH:00 開始) は過去になるので、明日のセルから作る
   // (終日予定になり、開始が明日 0:00 = 未来なのでチェックできる)
@@ -104,7 +104,7 @@ test("連携済みの予定を複製すると、チェックを引き継いだ�
   page,
 }) => {
   await page.goto(`/dashboard/${guildId}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
   await eventOn(page, linkedTitle).click();
   const popover = page.getByRole("dialog").filter({ hasText: linkedTitle });
   await popover.getByRole("button", { name: "複製" }).click();
@@ -123,7 +123,7 @@ test("後続のテストに予定を残さない (削除で Discord 側も消え
   page,
 }) => {
   await page.goto(`/dashboard/${guildId}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
   await eventOn(page, linkedTitle).click();
   const popover = page.getByRole("dialog").filter({ hasText: linkedTitle });
   await popover.getByRole("button", { name: "削除" }).click();
@@ -142,7 +142,7 @@ test("Bot に「イベントの作成」権限がないサーバーではチェ�
   page,
 }) => {
   await page.goto(`/dashboard/${E2E_GUILDS.noEventsPerm.id}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
   const tomorrow = addDays(await calendarToday(page), 1);
   await clickDayCell(page, tomorrow);
   const dialog = page.getByRole("dialog", { name: "予定を作成" });
@@ -163,7 +163,7 @@ test("自分に「イベントの作成」権限がないサーバーではチ�
   page,
 }) => {
   await page.goto(`/dashboard/${E2E_GUILDS.noUserEventsPerm.id}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
   const tomorrow = addDays(await calendarToday(page), 1);
   await clickDayCell(page, tomorrow);
   const dialog = page.getByRole("dialog", { name: "予定を作成" });
@@ -286,7 +286,7 @@ test("添付した画像を Discord イベントのカバーにでき、解除�
   );
   const title = `E2E カバー ${stamp}`;
   await page.goto(`/dashboard/${guildId}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
   const day = addDays(await calendarToday(page), 2);
   await clickDayCell(page, day);
   const dialog = page.getByRole("dialog", { name: "予定を作成" });
@@ -449,7 +449,7 @@ test("ボイスチャンネル・ステージで開催場所を選んで作成�
 }) => {
   const channelTitle = `E2E 通話予定 ${stamp}`;
   await page.goto(`/dashboard/${guildId}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
 
   const targetDay = addDays(await calendarToday(page), 2);
   await clickDayCell(page, targetDay);
@@ -592,7 +592,7 @@ test("ギルド全体の作成権限がなくても、チャンネル権限上�
   );
 
   await page.goto(`/dashboard/${noUserPermGuild}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
   const targetDay = addDays(await calendarToday(page), 6);
   await clickDayCell(page, targetDay);
 

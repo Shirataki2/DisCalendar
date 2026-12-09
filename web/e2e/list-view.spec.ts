@@ -21,15 +21,18 @@ test("リストに切り替えると予定が並び、クリックで概要ポ�
   noon.setUTCHours(3, 0, 0, 0);
   await page.clock.setFixedTime(noon);
   await page.goto(`/dashboard/${guildId}`);
-  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible();
   // 既定の「次の正時」が今日に収まるよう、日本時間の正午で確認する。
   await createEvent(page, title);
 
   await page.getByRole("tab", { name: "リスト", exact: true }).click();
   // 月グリッドから予定リストに入れ替わる
-  await expect(page.getByRole("grid")).toHaveCount(0);
-  // 日付ごとの listitem (日付の見出し + その日の予定)
-  const day = page.getByRole("listitem").filter({ has: eventOn(page, title) });
+  await expect(page.getByRole("table")).toHaveCount(0);
+  // 日付ごとの listitem (日付の見出し + その日の予定)。FullCalendar 7.1.5 から予定の行も listitem になったので、
+  // 「予定の listitem を含む listitem」で日付の側を選ぶ
+  const day = page.getByRole("listitem").filter({
+    has: page.getByRole("listitem").filter({ has: eventOn(page, title) }),
+  });
   await expect(day).toBeVisible();
 
   // 日付の見出しは #63 に合わせて数字だけ ("8/28")。ja の既定は "2026年8月28日"
@@ -57,7 +60,7 @@ test.describe("スマートフォンの幅", () => {
 
   test("ビュー切替のボタンが増えても横にはみ出さない", async ({ page }) => {
     await page.goto(`/dashboard/${guildId}`);
-    await expect(page.getByRole("grid")).toBeVisible();
+    await expect(page.getByRole("table")).toBeVisible();
 
     // ボタンはすべて表示され、画面幅の内側に収まっている
     for (const name of VIEW_TABS) {
@@ -79,6 +82,6 @@ test.describe("スマートフォンの幅", () => {
 
     // タップでもリストに切り替えられる
     await page.getByRole("tab", { name: "リスト", exact: true }).tap();
-    await expect(page.getByRole("grid")).toHaveCount(0);
+    await expect(page.getByRole("table")).toHaveCount(0);
   });
 });
