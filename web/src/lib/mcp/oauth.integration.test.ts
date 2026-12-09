@@ -332,23 +332,23 @@ suite("scope・サーバー・署名改ざんと未同意・誤PKCEを拒否", a
   const code =
     new URL(result.headers.get("location") ?? "").searchParams.get("code") ??
     "";
-  expect(
-    (
-      await http.oauthHandler(
-        request(
-          "/api/auth/oauth2/token",
-          new URLSearchParams({
-            grant_type: "authorization_code",
-            client_id: clientId,
-            redirect_uri: "http://127.0.0.1:45678/callback",
-            code,
-            code_verifier: "wrong",
-          }),
-          false,
-        ),
-      )
-    ).status,
-  ).toBe(401);
+  // 誤った code_verifier は RFC 6749 5.2 の invalid_grant (400)。
+  // @better-auth/oauth-provider 1.7.29 で 401 invalid_request から仕様どおりの値に変わった
+  const wrongVerifier = await http.oauthHandler(
+    request(
+      "/api/auth/oauth2/token",
+      new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id: clientId,
+        redirect_uri: "http://127.0.0.1:45678/callback",
+        code,
+        code_verifier: "wrong",
+      }),
+      false,
+    ),
+  );
+  expect(wrongVerifier.status).toBe(400);
+  expect(await wrongVerifier.json()).toMatchObject({ error: "invalid_grant" });
   expect((await read("invalid")).status).toBe(401);
   expect(
     (
