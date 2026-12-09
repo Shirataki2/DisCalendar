@@ -138,11 +138,8 @@ function CopyGuildIdButton({ guildId }: { guildId: string }) {
         )}
         {state === "copied" ? t("コピーしました") : t("サーバー ID をコピー")}
       </Button>
-      {/* 結果を読み上げる (ボタンの文言の切り替えだけでは伝わらない支援技術向け)。高さを確保して失敗時のガタつきを防ぐ */}
-      <p
-        role="status"
-        className="min-h-[1lh] text-xs text-muted-foreground empty:min-h-0"
-      >
+      {/* 結果を読み上げる (ボタンの文言の切り替えだけでは伝わらない支援技術向け) */}
+      <p role="status" className="text-xs text-muted-foreground">
         {state === "copied" ? (
           <span className="sr-only">{t("サーバー ID をコピーしました")}</span>
         ) : state === "failed" ? (

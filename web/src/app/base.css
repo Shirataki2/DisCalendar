@@ -1,11 +1,5 @@
 /* LP と公開ページのヘッダ・フッタの土台。トークンとスタンプは tokens.css。ダッシュボードに効かないよう [data-lp] の中だけに当てる */
 
-/* 横スクロールを出さない (sticky ヘッダが効くよう hidden ではなく clip) */
-html,
-body {
-  overflow-x: clip;
-}
-
 [data-lp] {
   font-family: var(--font-body);
   color: var(--color-ink-2);
@@ -66,7 +60,8 @@ body {
   grid-column: visual-start / full-end;
 }
 
-@media (max-width: 64rem) {
+/* Tailwind の lg: (64rem 以上) と重ならないよう未満で切る */
+@media (width < 64rem) {
   .lp-hero {
     grid-template-columns:
       [full-start] var(--gutter)
@@ -100,19 +95,4 @@ body {
   line-height: 1;
   color: var(--color-ink-3);
   margin-block-end: var(--space-lg);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  [data-lp] *,
-  [data-lp] *::before,
-  [data-lp] *::after {
-    /* biome-ignore lint/complexity/noImportantStyles: 視差効果を減らす設定ではユーティリティ側の指定より優先して動きを止める */
-    animation-duration: 0.01ms !important;
-    /* biome-ignore lint/complexity/noImportantStyles: 視差効果を減らす設定ではユーティリティ側の指定より優先して動きを止める */
-    animation-iteration-count: 1 !important;
-    /* biome-ignore lint/complexity/noImportantStyles: 視差効果を減らす設定ではユーティリティ側の指定より優先して動きを止める */
-    transition-duration: 0.01ms !important;
-    /* biome-ignore lint/complexity/noImportantStyles: 視差効果を減らす設定ではユーティリティ側の指定より優先して動きを止める */
-    scroll-behavior: auto !important;
-  }
 }

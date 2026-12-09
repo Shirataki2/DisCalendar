@@ -910,7 +910,7 @@ export function EventCalendar({
               anchor={externalPopover?.anchor}
               side="right"
               align="start"
-              className="w-80 max-w-[var(--available-width,calc(100dvw-1rem))]"
+              className="w-80 max-w-[calc(100dvw-1rem)]"
             >
               <PopoverTitle>{selectedExternal.name}</PopoverTitle>
               <PopoverDescription>

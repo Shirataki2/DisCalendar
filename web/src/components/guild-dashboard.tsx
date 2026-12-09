@@ -188,7 +188,7 @@ function GuildSwitcher({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
-        className="max-h-[min(24rem,var(--available-height))] w-80 max-w-[var(--available-width,calc(100dvw-2rem))]"
+        className="max-h-[min(24rem,var(--available-height))] w-80 max-w-[calc(100dvw-2rem)]"
       >
         <DropdownMenuGroup>
           <DropdownMenuLabel>{t("サーバーを切り替え")}</DropdownMenuLabel>
