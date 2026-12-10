@@ -1383,7 +1383,7 @@ dependencies = [
 
 [[package]]
 name = "discalendar-api"
-version = "3.34.1"
+version = "3.35.0"
 dependencies = [
  "actix-web",
  "anyhow",
@@ -1418,7 +1418,7 @@ dependencies = [
 
 [[package]]
 name = "discalendar-bot"
-version = "3.34.1"
+version = "3.35.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1440,7 +1440,7 @@ dependencies = [
 
 [[package]]
 name = "discalendar-support-bot"
-version = "3.34.1"
+version = "3.35.0"
 dependencies = [
  "anyhow",
  "chrono",
