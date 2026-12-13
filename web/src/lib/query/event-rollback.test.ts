@@ -84,6 +84,25 @@ describe("rollbackOptimisticEvent", () => {
     expect(startOf(queryClient, monthKey, 1)).toBe("2026-12-22T10:00:00");
   });
 
+  it("前にある予定が消えて位置がずれても、失敗した移動は戻す", () => {
+    const queryClient = setup();
+    const b = applyOptimisticEvent(
+      queryClient,
+      listsKey,
+      2,
+      move("2026-12-21T10:00:00"),
+    );
+    // 予定 B の保存待ちの間に、一覧で B より前にある予定 A を削除した
+    applyOptimisticEvent(queryClient, listsKey, 1, () => undefined);
+
+    rollbackOptimisticEvent(queryClient, b);
+
+    expect(startOf(queryClient, monthKey, 2)).toBe("2026-12-15T10:00:00");
+    expect(
+      queryClient.getQueryData<ApiEvent[]>(monthKey)?.map((e) => e.id),
+    ).toEqual([2, 3]);
+  });
+
   it("削除の失敗では、消した予定を元の位置に戻す", () => {
     const queryClient = setup();
     const removed = applyOptimisticEvent(
