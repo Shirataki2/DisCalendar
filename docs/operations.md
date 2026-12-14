@@ -104,6 +104,10 @@ ssh して `docker compose pull && up -d` する (<https://staging.discalendar.a
   staging ホストは後者を使う (`.env` の `WEB_IMAGE_TAG` をデプロイが書き換える)。`-staging` が無いタグへロールバックしたときは
   既定のビルドに落ちる (OGP だけ本番の URL になる)
 - ホストで動く手順は `.github/scripts/deploy.sh` (healthy になるまで待ち、失敗したらログを出して exit 1。本番と共通)
+- **ssh のポートは Tailnet からだけ届くようにする** (本番と共通): インターネットに開けていると、総当たりの接続で sshd の
+  `MaxStartups` (認証前の同時接続の上限。既定 10 から、超えた分をランダムに切る。古い OpenSSH はログも残さない) に達し、
+  デプロイの接続が `Connection closed by ...` で切られる (#497)。ワークフロー側でも keyscan を ed25519 の 1 本に絞り、
+  ControlMaster で接続を使い回し、最初の接続を再試行しているが、上限に張り付いたままだと通らないことがある
 
 ## 本番 (discalendar.app) へのデプロイ
 
