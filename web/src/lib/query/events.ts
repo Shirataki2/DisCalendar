@@ -18,6 +18,10 @@ import type {
 } from "@/lib/api/types";
 import { recordEventCreated } from "@/lib/donation-notice";
 import { revalidateAdminPagesQuietly } from "./admin-cache";
+import {
+  applyOptimisticEvent,
+  rollbackOptimisticEvent,
+} from "./event-rollback";
 import { type EventsQueryKeys, queryKeys } from "./keys";
 
 export interface EventRange {
@@ -300,11 +304,9 @@ export function useImportEvents(guildId: string) {
   });
 }
 
-type CachedLists = [QueryKey, ApiEvent[] | undefined][];
-
 /**
  * 予定の更新。ドラッグ / リサイズの即時反映のため、キャッシュ上の予定を先に書き換え (楽観的更新)、
- * 失敗したら元に戻す。呼び出し側は onError で FullCalendar 側も revert すること
+ * 失敗したらその予定だけを元に戻す (#463)。呼び出し側は onError で FullCalendar 側も revert すること
  */
 export function useUpdateEvent(
   guildId: string,
@@ -319,23 +321,23 @@ export function useUpdateEvent(
       // 進行中の取得が古い状態で上書きしないよう止める
       await queryClient.cancelQueries({ queryKey: listsKey });
       const linkedIdBefore = linkedIdOf(queryClient, listsKey, id);
-      const previous: CachedLists = queryClient.getQueriesData<ApiEvent[]>({
-        queryKey: listsKey,
-      });
       // discord_scheduled_event / discord_scheduled_event_channel_id はサーバー確定後に反映する
       const {
         discord_scheduled_event: _flag,
         discord_scheduled_event_channel_id: _channelId,
         ...rest
       } = input;
-      queryClient.setQueriesData<ApiEvent[]>({ queryKey: listsKey }, (events) =>
-        events?.map((event) =>
-          event.id === id
-            ? { ...event, ...rest, description: input.description ?? null }
-            : event,
-        ),
+      const rollback = applyOptimisticEvent(
+        queryClient,
+        listsKey,
+        id,
+        (event) => ({
+          ...event,
+          ...rest,
+          description: input.description ?? null,
+        }),
       );
-      return { previous, linkedIdBefore };
+      return { rollback, linkedIdBefore };
     },
     // サーバーが返した内容でキャッシュを揃える。とくに Discord の連携 ID (#94) は
     // 楽観的更新では分からないので、ここで入れておかないと再取得が失敗したときに
@@ -352,9 +354,7 @@ export function useUpdateEvent(
       );
     },
     onError: (error, _variables, context) => {
-      for (const [key, data] of context?.previous ?? []) {
-        queryClient.setQueryData(key, data);
-      }
+      rollbackOptimisticEvent(queryClient, context?.rollback);
       refetchPermissionsOnBotError(queryClient, guildId, error);
     },
     onSettled: (_data, _error, variables) =>
@@ -386,13 +386,14 @@ export function useDeleteEvent(
       const id = typeof target === "number" ? target : target.id;
       await queryClient.cancelQueries({ queryKey: listsKey });
       const linkedIdBefore = linkedIdOf(queryClient, listsKey, id);
-      const previous: CachedLists = queryClient.getQueriesData<ApiEvent[]>({
-        queryKey: listsKey,
-      });
-      queryClient.setQueriesData<ApiEvent[]>({ queryKey: listsKey }, (events) =>
-        events?.filter((event) => event.id !== id),
+      // 失敗したら消した予定だけを戻す (#463)
+      const rollback = applyOptimisticEvent(
+        queryClient,
+        listsKey,
+        id,
+        () => undefined,
       );
-      return { previous, linkedIdBefore };
+      return { rollback, linkedIdBefore };
     },
     // 消した予定が連携していたなら、Discord 側の後始末が権限不足で失敗していることがある
     onSuccess: (_data, _id, context) =>
@@ -403,9 +404,7 @@ export function useDeleteEvent(
         null,
       ),
     onError: (error, _id, context) => {
-      for (const [key, data] of context?.previous ?? []) {
-        queryClient.setQueryData(key, data);
-      }
+      rollbackOptimisticEvent(queryClient, context?.rollback);
       refetchPermissionsOnBotError(queryClient, guildId, error);
     },
     onSettled: () => invalidateEvents(queryClient, source, guildId, true),
