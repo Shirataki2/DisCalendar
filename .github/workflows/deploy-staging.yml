@@ -208,8 +208,31 @@ jobs:
             printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
             chmod 600 ~/.ssh/id_ed25519
           fi
-          # Tailnet 内 (WireGuard で相手が認証済み) なのでホスト鍵はその場で取得する
-          ssh-keyscan -T 20 -p "$SSH_PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          # Tailnet 内 (WireGuard で相手が認証済み) なのでホスト鍵はその場で取得する。
+          # keyscan は鍵の種類ごとに接続を開くので、ホストの sshd の MaxStartups (認証前の同時接続の上限。
+          # 超えると新しい接続を黙って切る) に引っかかりやすい。ed25519 だけを取り、取れるまで再試行する (#497)
+          host_key="$RUNNER_TEMP/host_key"
+          for i in 1 2 3 4 5; do
+            ssh-keyscan -T 20 -t ed25519 -p "$SSH_PORT" -H "$SSH_HOST" > "$host_key" 2>/dev/null || true
+            if [ -s "$host_key" ] || [ "$i" -eq 5 ]; then break; fi
+            echo "::warning::ホスト鍵を取得できなかった (${i} 回目)。再試行する"
+            sleep $((i * 5))
+          done
+          if ! [ -s "$host_key" ]; then
+            echo "::error::ホスト鍵 (ed25519) を取得できなかった"
+            exit 1
+          fi
+          cat "$host_key" >> ~/.ssh/known_hosts
+          # 以降の ssh / scp は 1 本の接続を使い回す (ControlMaster)。つなぎ直す回数を減らして、
+          # MaxStartups で切られる機会を減らす (#497)
+          cat > ~/.ssh/config <<'EOF'
+          Host *
+            ControlMaster auto
+            ControlPath ~/.ssh/cm-%C
+            ControlPersist 10m
+            ConnectTimeout 20
+          EOF
+          chmod 600 ~/.ssh/config
       - name: compose.yaml と alloy の設定を配ってデプロイする
         env:
           SSH_HOST: ${{ secrets.STAGING_SSH_HOST }}
@@ -223,7 +246,17 @@ jobs:
           # web だけは staging のドメインを焼き込んだ別ビルド (-staging) を使う (#87)
           dir=$(printf '%q' "$COMPOSE_DIR")
           # ログ集約 (#104) の設定も compose.yaml と同じ相対パスで置く (compose の bind mount がここを読む)
-          ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" "mkdir -p $dir/infra/alloy"
+          # 最初の接続 (以降の ssh / scp が使い回す ControlMaster) を確立する。ホストの sshd が MaxStartups で
+          # 接続を切ることがあるので、ssh 自体の失敗 (終了コード 255) のときだけ間隔を空けて再試行する (#497)。
+          # mkdir -p は何度流しても同じ結果になる
+          for i in 1 2 3 4 5; do
+            rc=0
+            ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" "mkdir -p $dir/infra/alloy" || rc=$?
+            if [ "$rc" -ne 255 ] || [ "$i" -eq 5 ]; then break; fi
+            echo "::warning::ssh の接続に失敗した (${i} 回目)。再試行する"
+            sleep $((i * 5))
+          done
+          if [ "$rc" -ne 0 ]; then exit "$rc"; fi
           scp -q -P "$SSH_PORT" infra/alloy/config.alloy "$SSH_USER@$SSH_HOST:$dir/infra/alloy/config.alloy"
           scp -q -P "$SSH_PORT" compose.yaml "$SSH_USER@$SSH_HOST:$dir/compose.yaml"
           ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" bash -s -- "$dir" "$(printf '%q' "$IMAGE_TAG")" \
