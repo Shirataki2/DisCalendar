@@ -50,7 +50,7 @@ export const DOC_PAGES: readonly DocPage[] = [
     title: "予定の追加と表示",
     metaTitle: "ブラウザのカレンダーで予定を追加・表示する",
     description:
-      "ブラウザのカレンダー画面の見方、全サーバーの予定をまとめて見る「すべての予定」、予定ダイアログからの予定の作成 (日時・色・事前通知・説明) について。",
+      "ブラウザのカレンダー画面の見方、全サーバーの予定をまとめて見る「すべての予定」、予定の作成方法 (日時・色・事前通知・説明など) について。",
   },
   {
     slug: "activity",
@@ -77,7 +77,7 @@ export const DOC_PAGES: readonly DocPage[] = [
     title: "外部カレンダーで見る",
     metaTitle: "Google カレンダー・iPhone などの外部カレンダーで見る",
     description:
-      "サーバーの予定を Google カレンダー・Apple カレンダー・Outlook などで購読する方法と、フィード URL の発行・再発行・無効化について。",
+      "サーバーの予定を Google カレンダー・Apple カレンダー・Outlook などで購読する方法、フィード URL の発行・再発行・無効化、外部カレンダーを DisCalendar に重ねて表示する方法について。",
   },
   {
     slug: "webhooks",
@@ -93,16 +93,16 @@ export const DOC_PAGES: readonly DocPage[] = [
   },
   {
     slug: "mcp",
-    title: "Codexとの接続",
+    title: "Codex との接続",
     description:
-      "CodexとのMCP接続で予定を確認・作成・編集する方法。権限の選択、接続解除と困ったときの対応。",
+      "Codex との MCP 接続で予定を確認・作成・編集する方法。権限の選択、接続解除、操作できないときの対処について。",
   },
   {
     slug: "commands",
     title: "利用可能なコマンド",
     metaTitle: "Discord のスラッシュコマンド一覧",
     description:
-      "Discord から使えるスラッシュコマンド (/help, /create, /list, /search, /init, /invite) の一覧と使い方。",
+      "Discord から使えるスラッシュコマンド (/help, /create, /quick, /list, /search, /init, /settings, /invite) とメッセージからの予定作成の使い方。",
   },
 ];
 

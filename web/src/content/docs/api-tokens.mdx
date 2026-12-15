@@ -12,7 +12,7 @@ API の URL に入れるサーバー ID は、サーバー設定のタイトル�
 ### 権限
 
 - **作成のみ (`create`)**: 新しい予定の作成（`POST`）だけを行えます。既存の予定の更新・削除はできません。
-- **作成・更新・削除 (`write`)**: 予定の作成に加えて、更新（`PUT`）と削除（`DELETE`、ゴミ箱への移動）も行えます。
+- **作成・更新・削除 (`write`)**: 予定の作成に加えて、更新（`PUT`）と削除（`DELETE`、削除した予定へ移動）も行えます。
 
 各トークンには最終利用日時と直近 20 件の呼び出しログが表示され、いつどの操作が成功・失敗したかを確認できます。
 
@@ -24,9 +24,9 @@ API の URL に入れるサーバー ID は、サーバー設定のタイトル�
 |---|---|---|---|
 | `POST` | `/hooks/guilds/{guild_id}/events` | `create` / `write` | 予定を作成します（`201 Created`）。任意の `external_id` を付けられます |
 | `PUT` | `/hooks/guilds/{guild_id}/events/{event_id}` | `write` | 予定 ID を指定して更新します（`200 OK`） |
-| `DELETE` | `/hooks/guilds/{guild_id}/events/{event_id}` | `write` | 予定 ID を指定して削除します（`204 No Content`、ゴミ箱へ移動） |
+| `DELETE` | `/hooks/guilds/{guild_id}/events/{event_id}` | `write` | 予定 ID を指定して削除します（`204 No Content`、削除した予定へ移動） |
 | `PUT` | `/hooks/guilds/{guild_id}/events/external/{external_id}` | `write` | 外部 ID を指定して更新、未登録なら新規作成します（`200 OK` / `201 Created`） |
-| `DELETE` | `/hooks/guilds/{guild_id}/events/external/{external_id}` | `write` | 外部 ID を指定して削除します（`204 No Content`、ゴミ箱へ移動） |
+| `DELETE` | `/hooks/guilds/{guild_id}/events/external/{external_id}` | `write` | 外部 ID を指定して削除します（`204 No Content`、削除した予定へ移動） |
 
 OpenAPI 仕様（`/local/api/openapi.json`）と Swagger UI（`/local/api/docs/`）にも同じエンドポイントが掲載されています。
 
@@ -58,7 +58,8 @@ OpenAPI 仕様（`/local/api/openapi.json`）と Swagger UI（`/local/api/docs/`
 
 ### `external_id` による更新・削除
 
-外部システム側の ID（例: `yt:video-123` や `release:v1.2.0`）を `external_id` として付けておくと、DisCalendar の数値 `event_id` を控えなくても、あとから `PUT /hooks/guilds/{guild_id}/events/external/{external_id}` や `DELETE /hooks/guilds/{guild_id}/events/external/{external_id}` で同じ予定を更新・削除できます。
+外部システム側の ID（例: `yt:video-123` や `release:v1.2.0`）を `external_id` として付けておくと、DisCalendar の数値 `event_id` を控えずに同じ予定を特定できます。
+あとから `PUT /hooks/guilds/{guild_id}/events/external/{external_id}` や `DELETE /hooks/guilds/{guild_id}/events/external/{external_id}` で更新・削除できます。
 
 ## 頻度制限
 
@@ -101,7 +102,7 @@ curl -X PUT "https://discalendar.app/hooks/guilds/${GUILD_ID}/events/external/st
     "notifications": [{ "num": 30, "unit": "minutes" }]
   }'
 
-# 削除 (ゴミ箱へ移動)
+# 削除 (削除した予定へ移動)
 curl -X DELETE "https://discalendar.app/hooks/guilds/${GUILD_ID}/events/external/stream:2026-12-01" \
   -H "Authorization: Bearer ${DISCALENDAR_TOKEN}"
 ```
