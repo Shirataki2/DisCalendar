@@ -103,7 +103,11 @@ export function AnnouncementBanner({ className }: { className?: string }) {
         <AnnouncementItem
           key={announcement.id}
           announcement={announcement}
-          onDismiss={() => setDismissed(dismissAnnouncement(announcement))}
+          onDismiss={() =>
+            setDismissed((current) =>
+              dismissAnnouncement(announcement, current ?? []),
+            )
+          }
         />
       ))}
     </div>

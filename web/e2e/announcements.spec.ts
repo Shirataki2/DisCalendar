@@ -134,6 +134,33 @@ test("LP にも出て、英語表示では英語の本文を出す", async ({ pa
   ).toBeVisible();
 });
 
+test("保存できないブラウザでも、続けて閉じたお知らせが戻ってこない", async ({
+  page,
+}) => {
+  // 容量超過やブロックで localStorage に書けない環境 (読むことはできる)
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new Error("blocked");
+    };
+  });
+  await mockAnnouncements(page, () => [
+    MAINTENANCE,
+    { id: 9004, kind: "info", body: "E2E: もう 1 件のお知らせ" },
+  ]);
+  await page.goto("/dashboard");
+
+  const maintenance = page.getByRole("status", { name: "メンテナンス" });
+  const info = page.getByRole("region", { name: "お知らせ" });
+  await expect(info).toContainText("E2E: もう 1 件のお知らせ");
+  await maintenance
+    .getByRole("button", { name: "このお知らせを閉じる" })
+    .click();
+  await expect(maintenance).toBeHidden();
+  await info.getByRole("button", { name: "このお知らせを閉じる" }).click();
+  await expect(info).toBeHidden();
+  await expect(maintenance).toBeHidden();
+});
+
 test("お知らせが取れないときは何も出さない", async ({ page }) => {
   await page.route(ANNOUNCEMENTS_URL, (route) =>
     route.fulfill({ status: 500, json: { error: "internal_error" } }),

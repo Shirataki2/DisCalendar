@@ -35,15 +35,18 @@ export function readDismissed(
   }
 }
 
-/** 閉じたことを記録し、記録後のキーの一覧を返す (保存できなくても呼び出し側の state では閉じる) */
+/**
+ * 閉じたことを記録し、記録後のキーの一覧を返す。`current` は画面が持っている閉じた記録で、保存した記録と合わせて積む
+ * (保存できない環境ではストレージを読み直しても前に閉じたものが無いので、続けて閉じると先に閉じたものが戻ってしまうため)
+ */
 export function dismissAnnouncement(
   announcement: Pick<PublicAnnouncement, "id" | "revision">,
+  current: readonly string[],
   storage: Storage | undefined = safeStorage(),
 ): string[] {
   const key = dismissalKey(announcement);
-  const next = [...readDismissed(storage).filter((k) => k !== key), key].slice(
-    -DISMISSED_MAX,
-  );
+  const known = [...new Set([...readDismissed(storage), ...current])];
+  const next = [...known.filter((k) => k !== key), key].slice(-DISMISSED_MAX);
   try {
     storage?.setItem(DISMISSED_KEY, JSON.stringify(next));
   } catch {

@@ -73,7 +73,7 @@ describe("閉じた記録", () => {
       first,
     ]);
 
-    dismissAnnouncement(first, storage);
+    dismissAnnouncement(first, [], storage);
     expect(readDismissed(storage)).toEqual(["1:1"]);
     expect(visibleAnnouncements([first], readDismissed(storage), NOW)).toEqual(
       [],
@@ -93,13 +93,45 @@ describe("閉じた記録", () => {
   it("同じものを二度閉じても重複させず、古い記録から捨てる", () => {
     const storage = memoryStorage();
     for (let id = 1; id <= DISMISSED_MAX + 5; id++) {
-      dismissAnnouncement(announcement({ id }), storage);
+      dismissAnnouncement(announcement({ id }), [], storage);
     }
-    dismissAnnouncement(announcement({ id: DISMISSED_MAX + 5 }), storage);
+    dismissAnnouncement(announcement({ id: DISMISSED_MAX + 5 }), [], storage);
     const keys = readDismissed(storage);
     expect(keys).toHaveLength(DISMISSED_MAX);
     expect(keys[0]).toBe("6:1");
     expect(keys.at(-1)).toBe(`${DISMISSED_MAX + 5}:1`);
+  });
+
+  it("保存できない環境でも、続けて閉じたものを画面の記録に積む", () => {
+    const storage = throwingStorage();
+    const afterFirst = dismissAnnouncement(
+      announcement({ id: 1 }),
+      [],
+      storage,
+    );
+    const afterSecond = dismissAnnouncement(
+      announcement({ id: 2 }),
+      afterFirst,
+      storage,
+    );
+    expect(afterSecond).toEqual(["1:1", "2:1"]);
+    expect(
+      visibleAnnouncements(
+        [announcement({ id: 1 }), announcement({ id: 2 })],
+        afterSecond,
+        NOW,
+      ),
+    ).toEqual([]);
+  });
+
+  it("保存済みの記録と画面の記録を重複なく合わせる", () => {
+    const storage = memoryStorage({
+      "discalendar-dismissed-announcements": '["1:1"]',
+    });
+    expect(
+      dismissAnnouncement(announcement({ id: 3 }), ["1:1", "2:1"], storage),
+    ).toEqual(["1:1", "2:1", "3:1"]);
+    expect(readDismissed(storage)).toEqual(["1:1", "2:1", "3:1"]);
   });
 
   it("壊れた保存値や保存できない環境でも例外にしない", () => {
@@ -116,7 +148,7 @@ describe("閉じた記録", () => {
       ),
     ).toEqual(["1:1"]);
     expect(readDismissed(throwingStorage())).toEqual([]);
-    expect(dismissAnnouncement(announcement(), throwingStorage())).toEqual([
+    expect(dismissAnnouncement(announcement(), [], throwingStorage())).toEqual([
       "1:1",
     ]);
     expect(readDismissed(undefined)).toEqual([]);
