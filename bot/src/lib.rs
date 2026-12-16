@@ -32,6 +32,22 @@ use crate::{config::Config, data::Data, error::BotError};
 /// `/help` のフッターに出すバージョン
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Gateway で受け取るイベントの種類。Bot が実際に使うものだけに絞る (#501)。
+///
+/// - `GUILDS`: ギルドの参加・退出・更新 (`guilds` テーブルへの反映) と、権限判定・参加時の案内で使う
+///   チャンネル・ロールのキャッシュ
+/// - `GUILD_MESSAGES`: メンションでの `register` (`@DisCalendar register`)。メンションされたメッセージは
+///   MESSAGE_CONTENT 特権インテントがなくても本文が届く
+/// - `DIRECT_MESSAGES`: DM でのメンションによる `register` (`guild_only` ではないので DM でも呼べる)
+///
+/// スラッシュコマンド・コンテキストメニュー (「予定にする」)・ボタンは Interaction で届き、インテントは要らない。
+/// 以前の `non_privileged()` には音声状態・リアクション・入力中などのイベントも含まれていた。
+/// serenity のキャッシュは `VoiceStateUpdate` のたびにメンバーを追加し、そのメンバーは特権インテントの
+/// GUILD_MEMBERS がないと消えないため、ボイスチャンネルに入った人の分が再起動までメモリに溜まっていた
+pub const GATEWAY_INTENTS: serenity::GatewayIntents = serenity::GatewayIntents::GUILDS
+    .union(serenity::GatewayIntents::GUILD_MESSAGES)
+    .union(serenity::GatewayIntents::DIRECT_MESSAGES);
+
 /// DB 接続・poise フレームワークの構築・Gateway 接続までを行い、シャットダウンまで戻らない
 pub async fn run(config: Config) -> anyhow::Result<()> {
     let pool = PgPoolOptions::new()
@@ -91,10 +107,7 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         })
         .build();
 
-    // 旧 Bot と同じく非特権インテントのみ。ギルドの参加・退出・更新には GUILDS が、
-    // メンションでの `register` には GUILD_MESSAGES が必要 (どちらも non_privileged に含まれる)
-    let intents = serenity::GatewayIntents::non_privileged();
-    let mut client = serenity::ClientBuilder::new(&config.discord_bot_token, intents)
+    let mut client = serenity::ClientBuilder::new(&config.discord_bot_token, GATEWAY_INTENTS)
         .framework(framework)
         .await
         .context("failed to create Discord client")?;
@@ -153,3 +166,20 @@ pub mod polls;
 
 pub mod i18n;
 pub mod messages;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gateway_intents_are_minimal() {
+        use serenity::GatewayIntents as I;
+        assert_eq!(
+            GATEWAY_INTENTS,
+            I::GUILDS | I::GUILD_MESSAGES | I::DIRECT_MESSAGES
+        );
+        // メンバー情報を溜め込む音声状態や、特権インテントは含めない
+        assert!(!GATEWAY_INTENTS.contains(I::GUILD_VOICE_STATES));
+        assert!(!GATEWAY_INTENTS.intersects(I::privileged()));
+    }
+}
