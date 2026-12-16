@@ -57,6 +57,7 @@ curl などからは cookie の値をそのまま `Authorization: Bearer <value>
 | GET | `/events/{guild_id}/{event_id}/history` | 予定の変更履歴 (#165。`event_history`、新しい順に 50 件)。閲覧はメンバー全員。作成・更新・削除・復元 (web / 管理コンソール / MCP / ICS 取り込み、Bot の `/create`) が書き込みと同じトランザクションで 1 行ずつ残す |
 | GET / POST / DELETE | `/events/{guild_id}/{event_id}/share` | 予定の共有リンクの取得 (未発行なら null)・発行・無効化。すべて予定の編集権限が必要。再コピーは同じ URL を返す |
 | GET | `/share/{token}` | 認証不要の予定閲覧。タイトル・説明・日時・サーバー ID / 名前 / アイコンのみ。失効・削除・Bot 退出で 404 |
+| GET | `/announcements` | 認証不要。表示期間中の利用者向けのお知らせ (#502。障害 → メンテナンス → お知らせの順に最大 3 件)。本文・英語の本文・リンク・期間・閉じられるか・`revision` のみで作成者は返さない。`Cache-Control: public, max-age=60` |
 | GET | `/admin/me` | 管理者の確認 (`ADMIN_DISCORD_USER_IDS` 以外は 403)。`/admin/*` は管理コンソール用で、ギルドのメンバーシップを見ない代わりにホワイトリストで制限する (#33) |
 | GET | `/admin/guilds?q=&page=` | 全ギルドの一覧・検索 (guild_id 完全一致 / 名前部分一致、50 件ずつ)。Bot 退出後にデータだけ残っているギルドも含む (`registered` = false)。`restricted` / 通知チャンネル / 予定数付き |
 | GET | `/admin/guilds/{guild_id}` | ギルド詳細 (+ Bot の参加状況を Discord API で確認) |
@@ -74,6 +75,9 @@ curl などからは cookie の値をそのまま `Authorization: Bearer <value>
 | GET | `/admin/users/{user_id}/sessions` | セッション一覧 (新しい順 100 件。作成・更新・期限と IP / User-Agent のみで、`session.token` は含めない)。存在しないユーザーは 404 |
 | DELETE | `/admin/users/{user_id}/sessions` | 強制ログアウト (そのユーザーのセッションを全削除、`user.revoke_sessions` を監査ログに記録)。存在しないユーザーは 404 |
 | GET | `/admin/audit-logs?action=&actor=&page=` | 監査ログの閲覧 (新しい順 50 件ずつ、`action` / 実行者の Discord ユーザー ID で絞り込み)。絞り込み用に記録済みの `action` 一覧も返す |
+| GET / POST | `/admin/announcements` | 利用者向けのお知らせの一覧 (表示開始の新しい順 200 件) と作成 (201)。種類 (`info` / `maintenance` / `incident`)・本文 (200 文字)・英語の本文 (任意)・リンク (http(s) の URL か `/` から始まるパス)・表示期間 (RFC 3339、終了は任意)・閉じられるか。監査ログ `announcement.create` |
+| PUT / DELETE | `/admin/announcements/{id}` | 更新 (`reshow: true` なら `revision` を増やし、閉じた人にも出し直す。`announcement.update`) と削除 (204、`announcement.delete`) |
+| POST | `/admin/announcements/{id}/end` | 今すぐ表示を終える (終了日時を現在時刻に。予約中なら開始も寄せて表示されないまま終了済みにする。`announcement.end`) |
 
 エラーは `{ "error": "<kind>", "message": "<説明>" }` (kind: `unauthorized` / `forbidden` / `not_found` /
 `bad_request` / `rate_limited` / `unavailable` / `discord_error` / `database_error` / `internal_error`)。

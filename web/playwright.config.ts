@@ -13,7 +13,7 @@ import {
   WEB_PORT,
   WEB_URL,
 } from "./e2e/env";
-import { E2E_BOT_TOKEN } from "./e2e/fixtures";
+import { E2E_ADMIN, E2E_BOT_TOKEN } from "./e2e/fixtures";
 
 // E2E テスト (Playwright)。実行: pnpm e2e (手順と環境変数は docs/development.md の「テスト」)
 //
@@ -126,7 +126,8 @@ export default defineConfig({
         HOST: "127.0.0.1",
         PORT: String(API_PORT),
         DISCORD_BOT_TOKEN: E2E_BOT_TOKEN,
-        ADMIN_DISCORD_USER_IDS: "",
+        // 管理コンソールのテスト専用の管理者だけ (E2E_USER は管理者にしない)
+        ADMIN_DISCORD_USER_IDS: E2E_ADMIN.discordId,
         ATTACHMENTS_S3_ENDPOINT: ATTACHMENT_MOCK_URL,
         ATTACHMENTS_BUCKET: "e2e-attachments",
         ATTACHMENTS_ACCESS_KEY_ID: "e2e-attachment-key",

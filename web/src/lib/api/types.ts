@@ -663,6 +663,61 @@ export const ADMIN_AUDIT_LOGS_MAX_PAGE = 1_000_000;
 /** 全予定削除で監査ログに残す予定のスナップショット上限 (api の `admin_ops::DELETE_SNAPSHOT_LIMIT`)。超えた分は件数だけ残る */
 export const ADMIN_DELETE_SNAPSHOT_LIMIT = 200;
 
+/** 利用者向けのお知らせの種類 (#502)。バナーの色とラベルが変わる */
+export type AnnouncementKind = "info" | "maintenance" | "incident";
+
+/**
+ * 表示中のお知らせ (`GET /announcements`、api の `PublicAnnouncement`)。ログイン不要で返る。
+ * 日時は UTC の ISO 8601。閉じた記録は `id` と `revision` の組でブラウザに持つ
+ */
+export interface PublicAnnouncement {
+  id: number;
+  kind: AnnouncementKind;
+  body: string;
+  /** 英語表示のときの本文。無ければ日本語の本文を出す */
+  body_en: string | null;
+  /** 「詳しく見る」のリンク先 (http(s) の URL か / から始まるサイト内のパス) */
+  link_url: string | null;
+  starts_at: string;
+  /** null なら終了日時なし */
+  ends_at: string | null;
+  /** false なら閉じるボタンを出さない */
+  dismissible: boolean;
+  /** 「閉じた人にも出し直す」編集で増える */
+  revision: number;
+}
+
+/** 管理コンソールのお知らせ (`/admin/announcements`、api の `Announcement`) */
+export interface AdminAnnouncement extends PublicAnnouncement {
+  /** 作成した管理者の Discord ユーザー ID */
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** お知らせの作成・更新の入力 (api の `AnnouncementInput`) */
+export interface AnnouncementInput {
+  kind: AnnouncementKind;
+  body: string;
+  body_en: string | null;
+  link_url: string | null;
+  /** RFC 3339 (JST で入力して `+09:00` 付きで送る) */
+  starts_at: string;
+  ends_at: string | null;
+  dismissible: boolean;
+  /** 更新のときだけ使う。true なら閉じた人にももう一度表示する */
+  reshow: boolean;
+}
+
+/** お知らせの本文の最大文字数 (日本語・英語それぞれ。api の `announcements::BODY_MAX_CHARS`) */
+export const ANNOUNCEMENT_BODY_MAX_CHARS = 200;
+
+/** お知らせのリンク先 URL の最大文字数 (api の `announcements::LINK_URL_MAX_CHARS`) */
+export const ANNOUNCEMENT_LINK_URL_MAX_CHARS = 500;
+
+/** 管理コンソールのお知らせ一覧の件数 (api の `announcements::ADMIN_LIST_LIMIT`) */
+export const ADMIN_ANNOUNCEMENTS_LIMIT = 200;
+
 /** POST /admin/ops/* の結果 */
 export interface OpsResult {
   deleted: number;

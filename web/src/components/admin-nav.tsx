@@ -12,6 +12,7 @@ const ITEMS: { label: string; href?: string }[] = [
   { label: "ギルド・予定", href: ROUTES.adminGuilds },
   { label: "SQL・定型操作", href: ROUTES.adminSql },
   { label: "ユーザー", href: ROUTES.adminUsers },
+  { label: "お知らせ", href: ROUTES.adminAnnouncements },
   { label: "監査ログ", href: ROUTES.adminAuditLogs },
 ];
 

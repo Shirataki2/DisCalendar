@@ -7,6 +7,7 @@ import calendarShot from "@/assets/lp/calendar.png";
 import dialogShot from "@/assets/lp/dialog.png";
 import settingsShot from "@/assets/lp/settings.png";
 import { AdoptionCount } from "@/components/adoption-count";
+import { AnnouncementBanner } from "@/components/announcement-banner";
 import { useLanguage } from "@/components/language-provider";
 import { SessionLink } from "@/components/session-link";
 import { SiteFooter } from "@/components/site-footer";
@@ -37,6 +38,8 @@ export default function Home() {
   return (
     <>
       <SiteHeader />
+      {/* 管理コンソールから出すお知らせ (#502)。静的生成のままブラウザで取得する */}
+      <AnnouncementBanner />
       <main lang={language} data-lp className="flex-1 bg-paper">
         <Hero />
         <Features />

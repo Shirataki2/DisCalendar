@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { Pool } from "pg";
 import {
+  E2E_ADMIN,
   E2E_ALL_GUILDS,
   E2E_GUILDS,
   E2E_USER,
@@ -52,6 +53,37 @@ export async function createExtraSession(databaseUrl: string): Promise<string> {
       [`e2e-session-${token.slice(0, 8)}`, token, E2E_USER.id],
     );
     return token;
+  } finally {
+    await pool.end();
+  }
+}
+
+/** 管理者 (E2E_ADMIN) のセッションを作ってトークンを返す (#502)。ユーザーと Discord 連携は seedDatabase が入れる */
+export async function createAdminSession(databaseUrl: string): Promise<string> {
+  const pool = new Pool({ connectionString: databaseUrl });
+  try {
+    const token = randomBytes(32).toString("hex");
+    await pool.query(
+      `INSERT INTO "session" (id, "expiresAt", token, "createdAt", "updatedAt", "ipAddress", "userAgent", "userId")
+       VALUES ($1, now() + interval '1 day', $2, now(), now(), NULL, 'playwright', $3)`,
+      [`e2e-admin-session-${token.slice(0, 8)}`, token, E2E_ADMIN.id],
+    );
+    return token;
+  } finally {
+    await pool.end();
+  }
+}
+
+/** 管理コンソールのテストで作ったお知らせを本文で消す (失敗して途中で止まったときの後始末) */
+export async function deleteAnnouncementsNamed(
+  databaseUrl: string,
+  bodies: string[],
+) {
+  const pool = new Pool({ connectionString: databaseUrl });
+  try {
+    await pool.query("DELETE FROM announcements WHERE body = ANY($1)", [
+      bodies,
+    ]);
   } finally {
     await pool.end();
   }
@@ -237,7 +269,7 @@ export async function seedDatabase(databaseUrl: string): Promise<string> {
       // CASCADE は events を参照する子テーブル (event_discord_links #94 など) も一緒に空にするため。
       // guild_feed_tokens (#95) は FK を持たないので明示する
       await client.query(
-        "TRUNCATE schedule_polls, events, event_series, guild_config, guild_digest_settings, guilds, guild_feed_tokens RESTART IDENTITY CASCADE",
+        "TRUNCATE schedule_polls, events, event_series, guild_config, guild_digest_settings, guilds, guild_feed_tokens, announcements RESTART IDENTITY CASCADE",
       );
       await client.query('DELETE FROM "session"');
       await client.query('DELETE FROM "account"');
@@ -266,6 +298,17 @@ export async function seedDatabase(databaseUrl: string): Promise<string> {
         `INSERT INTO "session" (id, "expiresAt", token, "createdAt", "updatedAt", "ipAddress", "userAgent", "userId")
          VALUES ($1, now() + interval '7 days', $2, now(), now(), NULL, 'playwright', $3)`,
         ["e2e-session-1", token, E2E_USER.id],
+      );
+      // 管理コンソールのテスト用の管理者 (#502)。Discord のトークンは使わないので入れない
+      await client.query(
+        `INSERT INTO "user" (id, name, email, "emailVerified", image, "createdAt", "updatedAt")
+         VALUES ($1, $2, $3, true, NULL, now(), now())`,
+        [E2E_ADMIN.id, E2E_ADMIN.name, E2E_ADMIN.email],
+      );
+      await client.query(
+        `INSERT INTO "account" (id, issuer, "accountId", "providerId", "userId", "createdAt", "updatedAt")
+         VALUES ($1, 'local:oauth:discord', $2, 'discord', $3, now(), now())`,
+        ["e2e-admin-account-1", E2E_ADMIN.discordId, E2E_ADMIN.id],
       );
 
       // Bot が参加しているギルド (bot/ が guilds テーブルに書く内容の代わり)

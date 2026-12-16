@@ -1,6 +1,7 @@
 import type { ApiFetcher } from "./client";
 import type {
   AdminAnalytics,
+  AdminAnnouncement,
   AdminAuditLogPage,
   AdminGuildDetail,
   AdminGuildPage,
@@ -10,6 +11,7 @@ import type {
   AdminStats,
   AdminStatus,
   AdminUserPage,
+  AnnouncementInput,
   ApiEvent,
   ApiEventInput,
   AttachmentLimits,
@@ -44,6 +46,7 @@ import type {
   PollAnswer,
   PollDetail,
   PollInput,
+  PublicAnnouncement,
   PushScope,
   PushSettings,
   PushSubscriptionInput,
@@ -487,6 +490,14 @@ export function createApi(request: ApiFetcher) {
         return request<ApiEvent[]>(`/events/@me?${query}`, { signal });
       },
     },
+    /**
+     * 表示中のお知らせ (#502)。ログイン不要で、api が 60 秒のブラウザキャッシュを許す。
+     * 障害 → メンテナンス → お知らせの順に最大 3 件
+     */
+    announcements: {
+      active: (signal?: AbortSignal) =>
+        request<PublicAnnouncement[]>("/announcements", { signal }),
+    },
     /** 管理コンソール (api/src/routes/admin*.rs)。管理者以外は 403 */
     admin: {
       me: () => request<AdminMe>("/admin/me"),
@@ -564,6 +575,28 @@ export function createApi(request: ApiFetcher) {
             `/admin/users/${encodeURIComponent(userId)}/sessions`,
             { method: "DELETE" },
           ),
+      },
+      /** 利用者向けのお知らせ (#502)。書き込みはすべて監査ログに残る */
+      announcements: {
+        /** 公開中・予約中・終了済みをすべて (表示開始の新しい順に ADMIN_ANNOUNCEMENTS_LIMIT 件) */
+        list: () => request<AdminAnnouncement[]>("/admin/announcements"),
+        create: (input: AnnouncementInput) =>
+          request<AdminAnnouncement>("/admin/announcements", {
+            method: "POST",
+            body: input,
+          }),
+        update: (id: number, input: AnnouncementInput) =>
+          request<AdminAnnouncement>(`/admin/announcements/${id}`, {
+            method: "PUT",
+            body: input,
+          }),
+        /** 今すぐ表示を終える (終了日時を現在時刻にする) */
+        end: (id: number) =>
+          request<AdminAnnouncement>(`/admin/announcements/${id}/end`, {
+            method: "POST",
+          }),
+        remove: (id: number) =>
+          request<void>(`/admin/announcements/${id}`, { method: "DELETE" }),
       },
       /** 監査ログの閲覧 (#37) */
       auditLogs: {

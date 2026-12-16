@@ -34,6 +34,9 @@ LIMITS=(
   "管理: SQL のセルの文字数|web/src/lib/api/types.ts:ADMIN_SQL_MAX_CELL_CHARS|api/src/models/admin_sql.rs:MAX_CELL_CHARS"
   "管理: 同期一覧の件数|web/src/lib/api/types.ts:ADMIN_SYNC_LIST_LIMIT|api/src/routes/admin_status.rs:SYNC_LIST_LIMIT"
   "管理: 削除スナップショットの件数|web/src/lib/api/types.ts:ADMIN_DELETE_SNAPSHOT_LIMIT|api/src/models/admin_ops.rs:DELETE_SNAPSHOT_LIMIT"
+  "お知らせの本文の文字数|web/src/lib/api/types.ts:ANNOUNCEMENT_BODY_MAX_CHARS|api/src/models/announcements.rs:BODY_MAX_CHARS"
+  "お知らせのリンク先の文字数|web/src/lib/api/types.ts:ANNOUNCEMENT_LINK_URL_MAX_CHARS|api/src/models/announcements.rs:LINK_URL_MAX_CHARS"
+  "管理: お知らせ一覧の件数|web/src/lib/api/types.ts:ADMIN_ANNOUNCEMENTS_LIMIT|api/src/models/announcements.rs:ADMIN_LIST_LIMIT"
 )
 
 # 定数の値を数値にする。`10 * 1024 * 1024` や `1_000_000` のような整数の式だけを受け付ける
