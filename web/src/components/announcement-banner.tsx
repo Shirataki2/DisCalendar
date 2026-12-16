@@ -25,7 +25,10 @@ import type { AnnouncementKind, PublicAnnouncement } from "@/lib/api/types";
 import { queryKeys } from "@/lib/query/keys";
 import { cn } from "@/lib/utils";
 
-/** 終了日時を過ぎたお知らせを取り下げるための再取得の間隔 (api は 60 秒のブラウザキャッシュを許す) */
+/**
+ * 開いたままの画面で公開・編集・手動の終了を拾う再取得の間隔 (api は 60 秒のブラウザキャッシュを許す)。
+ * 全利用者の開いている画面から呼ばれるので短くしすぎない。決まった終了日時はタイマーで別に取り下げる
+ */
 const REFETCH_INTERVAL_MS = 5 * 60 * 1000;
 
 /** setTimeout に渡せる上限 (約 24.8 日)。それより先の終了日時は、届いた時点でもう一度待ち直す */

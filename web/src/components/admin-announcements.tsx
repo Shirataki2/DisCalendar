@@ -140,7 +140,10 @@ export function AdminAnnouncements() {
         open={editing !== null}
         onOpenChange={(open) => !open && setEditing(null)}
       >
-        <DialogContent lang="ja" className="sm:max-w-xl">
+        <DialogContent
+          lang="ja"
+          className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl"
+        >
           <DialogHeader>
             <DialogTitle>
               {editing === "new" ? "お知らせを作成" : "お知らせを編集"}
@@ -148,7 +151,8 @@ export function AdminAnnouncements() {
             <DialogDescription>
               期間は日本時間 (JST)
               で入力します。表示開始を過ぎていれば保存した時点で公開されます
-              (利用者の画面に届くまで最大 1 分ほどかかります)。
+              (新しく開いた画面には最大 1 分ほど、開いたままの画面には最大 5
+              分ほどで反映されます)。
             </DialogDescription>
           </DialogHeader>
           {editing !== null && (
@@ -296,7 +300,7 @@ function AnnouncementRow({
             <AlertDialogDescription>
               {confirm === "delete"
                 ? "削除すると一覧から消えます (内容は監査ログに残ります)。終了済みとして残したい場合は「今すぐ終了」を使ってください。"
-                : "終了日時を現在時刻にして、利用者の画面から取り下げます (届くまで最大 1 分ほどかかります)。"}
+                : "終了日時を現在時刻にして、利用者の画面から取り下げます (開いたままの画面から消えるまで最大 5 分ほどかかります)。"}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
