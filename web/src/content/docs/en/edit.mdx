@@ -90,16 +90,15 @@ Deleting **this and future occurrences** of a recurring event is permanent right
 
 ## Restrict editing in Server settings
 
-Initially, every server member can create, edit, and delete events. Open the gear icon above the calendar, enable restricted editing, and save. Only members with management permissions or selected roles can then edit; everyone can still view.
+Initially, every server member can create, edit, and delete events. Open the gear icon above the calendar, check **Restrict event editing to members with management permissions or selected roles** under **General**, and save. Only members with management permissions or selected roles can then edit; everyone can still view.
 
 <Screenshot src={settingsShot} alt="The server settings page. Sections for General, External calendars, Webhooks & API tokens, and Deleted events are listed on the left; General covers notification and post language, editing restrictions and roles, reminders, and daily and weekly summaries (Japanese interface)." />
 
 - Management permissions: Administrator, Manage Server, Manage Roles, or Manage Messages. The server owner always qualifies.
 - Select up to 25 editing roles. Holding any selected role is enough; extra management permissions are unnecessary.
 - Selected roles are retained when restrictions are turned off. Deleted roles can be removed from the list.
-- The same restriction applies to Discord's `/create`.
+- The same restriction applies to Discord's `/create`, `/quick`, and **Create event** message action.
 - Managing server settings, reminder destinations, and feeds still requires management permissions. Editing roles alone do not grant it.
-- See [View in external calendars](/docs/subscribe) for subscriptions.
 
 <Callout>
 Discord role or permission changes can take a short time to appear. Select **Reload** in Server settings to check current permissions.
@@ -123,6 +122,6 @@ Attachments are excluded from public links and Discord reminders and are not cop
 
 Editing, deleting, dragging, or resizing lets you choose **This occurrence** or **This and future occurrences**. The latter uses original occurrence dates and leaves earlier occurrences unchanged.
 
-Individually edited or canceled occurrences remain if their original dates still match the new rule. Edited occurrences and occurrences with attachments that no longer match remain as standalone events with the same IDs. However, **deleting this and future occurrences also deletes their individual changes and attachments**, even if an occurrence was moved into the past. This deletion [cannot be undone](#restore); deleting only one occurrence can be restored for 30 days.
+Individually edited or canceled occurrences remain if their original dates still match the new rule. Edited occurrences and occurrences with attachments that no longer match remain as standalone events. However, **deleting this and future occurrences also deletes their individual changes and attachments**, even if an occurrence was moved into the past. This deletion [cannot be undone](#restore); deleting only one occurrence can be restored for 30 days.
 
-Attachments and share links belong to individual occurrences. Duplicating creates a standalone event from the selected occurrence. If another person changes the series concurrently, saving stops; reopen it and review the latest contents.
+Attachments and share links belong to individual occurrences. Duplicating creates a standalone event from the selected occurrence. If another person changes the repeating event concurrently, saving stops; reopen it and review the latest contents.

@@ -13,7 +13,7 @@ import createDialogShot from "@/assets/docs/create-dialog.png";
 - **Calendar icon beside the period heading**: choose a date to jump to. Year and month dropdowns make distant dates easier to reach.
 - **Month / Week / 4 days / Day / List**: switch views. Timed views show a red current-time line. List view shows only days with events in the month.
 - **New event**: open the event editor directly. Its separate arrow opens options such as ICS import.
-- **Gear beside the server name**: open Server settings; see [editing permissions](/docs/edit).
+- **Gear beside the server name**: open Server settings (reminders, editing restrictions, external calendars, Webhooks, deleted events, and more).
 
 Use **Calendar display settings** in the account menu or sidebar to choose the initial view (including the last used view) and first day of the week (Sunday or Monday). Settings are saved in this browser.
 
@@ -69,6 +69,22 @@ The editor has three tabs: **Basic** for event details and Discord sync; **Repea
 
 Select **Create** to save.
 
+<Callout>
+When editing is restricted in Server settings, members without management permissions or a selected editing role can view events but cannot create, edit, or delete them. New event is disabled with an explanation (see [Restrict editing](/docs/edit)).
+</Callout>
+
+### Repeating events
+
+In **Repeat & reminders**, select **Does not repeat** to configure repeating rules:
+
+- **Frequency**: daily, weekly, biweekly, monthly (by date or first through fifth weekday), or yearly.
+- **Multiple selections**: weekly rules can include multiple weekdays; monthly rules can include multiple dates (for example, the 5th, 15th, and 25th) or multiple weeks and weekdays (for example, the 2nd and 4th Saturday and Sunday, using every combination).
+- **End condition**: no limit, an end date, or a count (counts include the first occurrence, and canceled occurrences are not replaced).
+
+Review the next three occurrences and select **Apply settings**, then **Create** in the event editor. Back and Cancel return without applying recurrence changes. Closing the entire editor checks for unsaved changes.
+
+The start date must match the rule. Months lacking the chosen date or fifth weekday are skipped. Yearly events repeat on the start date’s month and day; February 29 occurs only in leap years. Lists and iCal show occurrences within the next 730 days, with later dates added over time. The preview can show the next three occurrences beyond that window. Attachments are saved only on the first occurrence. Repeating events cannot also sync to Discord scheduled events.
+
 ### Import an ICS file
 
 Import `.ics` files exported from Google Calendar, Apple Calendar, Outlook, and other apps using **the arrow beside New event → Import from ICS file**.
@@ -87,7 +103,7 @@ Selected targets are mentioned in advance and start-time reminders. No selection
 
 You need Mention Everyone permission to select everyone or non-mentionable roles, including when preserving those targets during editing. Otherwise remove those targets before saving. If the bot lacks permission, the reminder still posts but those mentions do not notify their targets.
 
-### Sync with Discord scheduled events
+<h3 id="discord-event">Sync with Discord scheduled events</h3>
 
 Enable sync to create a scheduled event in Discord, where members can express interest and receive Discord's start notification. Later calendar edits and deletions also update Discord.
 
@@ -138,10 +154,6 @@ The bot posts embeds at the start time and each configured advance reminder time
 Configure a reminder channel first; see [Initial setup](/docs/initialize).
 </Callout>
 
-<Callout>
-In restricted mode, members without editing permissions can view events but cannot create, edit, or delete them. New event is disabled with an explanation.
-</Callout>
-
 ### Receive push notifications
 
 1. Open **Push notifications** from the account menu or sidebar.
@@ -156,12 +168,4 @@ On iPhone / iPad, use an app added to the Home Screen on iOS 16.4 or later. If n
 
 ## Create events from Discord
 
-Use `/create` to add events without opening a browser. See [Available commands](/docs/commands).
-
-### Repeating events
-
-In **Repeat & reminders**, select **Does not repeat** to configure daily, weekly, biweekly, monthly (by date or first through fifth weekday), or yearly rules. Weekly rules can include multiple weekdays. Monthly rules can include multiple dates (for example, the 5th, 15th, and 25th) or multiple weeks and weekdays (for example, the 1st, 2nd, and 3rd Sunday, or the 2nd and 4th Saturday and Sunday); every combination of the selected weeks and weekdays is used. End with no limit, an end date, or a count.
-
-Review the next three occurrences and select **Apply settings**, then **Create** in the event editor. Back and Cancel return without applying recurrence changes. Closing the entire editor checks for unsaved changes.
-
-The start date must match the rule. Months lacking the chosen date or fifth weekday are skipped. Yearly events repeat on the start date’s month and day; February 29 occurs only in leap years. Lists and iCal show occurrences within the next 730 days, with later dates added over time. The preview can show the next three occurrences beyond that window. Counts include the first occurrence, and canceled occurrences are not replaced. Attachments are saved only on the first occurrence. Repeating events cannot also sync to Discord scheduled events.
+Use `/create`, `/quick`, or the **Create event** message action to add events without opening a browser. See [Available commands](/docs/commands).

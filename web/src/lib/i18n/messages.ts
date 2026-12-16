@@ -1143,7 +1143,7 @@ export const english: Readonly<
   "Web のサーバー設定または /init コマンドで、予定の開始やリマインダー (事前通知) を受け取るチャンネルを設定する手順。":
     "Choose the channel for event start notifications and reminders in Server settings on the website or with the /init command.",
   予定の追加と表示: "Create and view events",
-  "ブラウザのカレンダー画面の見方、全サーバーの予定をまとめて見る「すべての予定」、予定ダイアログからの予定の作成 (日時・色・事前通知・説明) について。":
+  "ブラウザのカレンダー画面の見方、全サーバーの予定をまとめて見る「すべての予定」、予定の作成方法 (日時・色・事前通知・説明など) について。":
     "Explore the calendar, view events across servers with All events, and create events with dates, colors, reminders, and descriptions.",
   "Discord の中で開く": "Open inside Discord",
   "Discord のアクティビティとして、ボイスチャンネルやテキストチャンネルからサーバーのカレンダーを開く方法。":
@@ -1154,13 +1154,13 @@ export const english: Readonly<
   "作成した予定の編集・移動・削除の方法と、サーバー設定で編集できるユーザーを制限する方法。":
     "Edit, move, or delete events and control who can edit them in Server settings.",
   外部カレンダーで見る: "View in external calendars",
-  "サーバーの予定を Google カレンダー・Apple カレンダー・Outlook などで購読する方法と、フィード URL の発行・再発行・無効化について。":
-    "Subscribe to server events in Google Calendar, Apple Calendar, Outlook, and other apps. Generate, reissue, or disable feed URLs.",
+  "サーバーの予定を Google カレンダー・Apple カレンダー・Outlook などで購読する方法、フィード URL の発行・再発行・無効化、外部カレンダーを DisCalendar に重ねて表示する方法について。":
+    "Subscribe to server events in Google Calendar, Apple Calendar, Outlook, and other apps, manage feed URLs, and overlay external calendars in DisCalendar.",
   予定の変更を外部に通知する: "Notify external services",
   "Webhook の登録、Discord への通知、JSON 本文と署名の検証方法。":
     "Register Webhooks, send Discord notifications, and verify JSON payloads and signatures.",
-  Codexとの接続: "Connect with Codex",
-  "CodexとのMCP接続で予定を確認・作成・編集する方法。権限の選択、接続解除と困ったときの対応。":
+  "Codex との接続": "Connect with Codex",
+  "Codex との MCP 接続で予定を確認・作成・編集する方法。権限の選択、接続解除、操作できないときの対処について。":
     "View, create, and edit events from Codex through MCP. Choose permissions, revoke connections, and troubleshoot problems.",
   利用可能なコマンド: "Available commands",
   "DisCalendar | Discord で予定を共有・通知できるカレンダー Bot":
@@ -1180,8 +1180,8 @@ export const english: Readonly<
   "Discord のスラッシュコマンド一覧": "Discord slash command list",
   "操作を試す (Discord カレンダー Bot の体験)":
     "Try it out (Discord calendar bot demo)",
-  "Discord から使えるスラッシュコマンド (/help, /create, /list, /search, /init, /invite) の一覧と使い方。":
-    "How to use Discord slash commands: /help, /create, /list, /search, /init, and /invite.",
+  "Discord から使えるスラッシュコマンド (/help, /create, /quick, /list, /search, /init, /settings, /invite) とメッセージからの予定作成の使い方。":
+    "How to use Discord slash commands (/help, /create, /quick, /list, /search, /init, /settings, /invite) and create events from messages.",
   サーバー一覧の読み取り: "Read server list",
   予定の読み取り: "Read events",
   予定の作成: "Create events",

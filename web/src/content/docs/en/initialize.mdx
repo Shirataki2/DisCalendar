@@ -10,7 +10,7 @@ After adding the bot, choose the channel where reminders should be posted. Event
 - **Notify at the start time**: turn this off to send only advance reminders. Midnight reminders for all-day events are also disabled.
 - **Default advance reminders**: initial values for new events, originally 1 day and 1 hour before. Each event can override them.
 
-Hover or focus an information icon for details; tap it on a phone. Select **Save** to apply changes. The permissions listed below are required.
+Hover or focus an information icon for details; tap it on a phone. Select **Save** to apply changes. [Management permissions](#who-can-configure) are required.
 
 ## Configure with /init in Discord
 
@@ -22,14 +22,15 @@ Run `/init` in the destination channel. To select another channel, use its `chan
 
 The bot confirms the destination, or reports that it changed an existing setting. Then [create events](/docs/calendar) to receive start-time and advance reminders.
 
+## How reminders appear
+
 Discord displays timestamps in each member's language and time zone, with relative time until the start. All-day dates remain as registered. The reminder title and calendar link open the server calendar, returning there after sign-in if needed. Events with an active public share link also include a details link that needs no sign-in.
 
-
-## Language for replies and notifications
+<h2 id="notification-language">Language for replies and notifications</h2>
 
 The website language selector controls the interface and push notifications on that device.
 Discord help, command descriptions, input dialogs, replies, and errors follow the language of the person running the command.
-In Server settings, **Server notification and post language** controls channel reminders, start notifications, daily and weekly summaries, and scheduling poll posts. Management permissions are required to change it.
+In Server settings, **Server notification and post language** controls channel reminders, start notifications, daily and weekly summaries, and scheduling poll posts ([management permissions](#who-can-configure) are required).
 Choose **日本語** or **English**, then **Save**. Existing poll posts are also updated.
 
 Unsupported languages and missing translations fall back to Japanese. Event titles, descriptions, locations, and user names are kept as entered.
@@ -38,19 +39,19 @@ Push notification language is saved per device. Open the website and select a la
 
 ## Post event summaries
 
-In Server settings, **Post event summaries** lets the bot post lists to the reminder channel. Management permissions are required. Configure and save the reminder channel first, or use `/init`.
+In Server settings, **Post event summaries** lets the bot post lists to the reminder channel ([management permissions](#who-can-configure) are required). Configure and save the reminder channel first, or use `/init`.
 
-- **Post today's events every day**: defaults to **08:00 JST**.
-- **Post this week's events every week**: includes seven days starting on the chosen weekday; defaults to **Monday, 08:00 JST**.
+- **Post today's events every day**: disabled initially; defaults to **08:00 JST**.
+- **Post this week's events every week**: disabled initially; includes seven days starting on the chosen weekday and defaults to **Monday, 08:00 JST**.
 - **Skip posts when there are no events**: enabled initially. Weekly posts are skipped if the whole seven-day period is empty. When unchecked, an empty-schedule message is posted.
 
-Daily and weekly posting are initially disabled. Select the time and weekday, then **Save summaries**. This section saves independently from the dialog's Save and Cancel buttons. Posting times always use JST.
+Select the time and weekday, then **Save summaries**. This section saves independently from the **Save** button at the bottom of General. Posting times always use JST.
 
 Overnight, all-day, and repeating events are included. Discord's display settings apply to timed events; all-day events use dates. Long lists include the first events, a remaining count, and a calendar link.
 
 After downtime, the bot posts that day's unsent summary if the posting time has passed. Weekly summaries catch up only on the selected weekday; earlier days are not replayed. Failed posts are not retried that day. Check the destination channel and permissions.
 
-## Who can configure settings?
+<h2 id="who-can-configure">Who can configure settings?</h2>
 
 The server owner or members with any of these permissions can run `/init` and change server settings:
 
