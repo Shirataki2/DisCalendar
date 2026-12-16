@@ -16,6 +16,7 @@ import {
   announcementBody,
   dismissAnnouncement,
   isInternalAnnouncementLink,
+  nextAnnouncementChange,
   readDismissed,
   visibleAnnouncements,
 } from "@/lib/announcements";
@@ -26,6 +27,9 @@ import { cn } from "@/lib/utils";
 
 /** 終了日時を過ぎたお知らせを取り下げるための再取得の間隔 (api は 60 秒のブラウザキャッシュを許す) */
 const REFETCH_INTERVAL_MS = 5 * 60 * 1000;
+
+/** setTimeout に渡せる上限 (約 24.8 日)。それより先の終了日時は、届いた時点でもう一度待ち直す */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 const KIND_STYLES: Record<
   AnnouncementKind,
@@ -69,6 +73,21 @@ export function AnnouncementBanner({ className }: { className?: string }) {
     refetchInterval: REFETCH_INTERVAL_MS,
     // お知らせは無くても困らないので、失敗しても再試行で api に負荷をかけない
     retry: false,
+  });
+
+  // 表示中のお知らせが終了日時 (や取得済みで未開始のものの開始日時) を迎えたら判定し直す。
+  // 再取得 (5 分おき) を待たず、api に届かない間も終わったお知らせを出し続けないようにする
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!data) return;
+    const now = Date.now();
+    const next = nextAnnouncementChange(data, now);
+    if (next === null) return;
+    const timer = setTimeout(
+      () => setTick((tick) => tick + 1),
+      Math.min(next - now + 100, MAX_TIMEOUT_MS),
+    );
+    return () => clearTimeout(timer);
   });
 
   if (!data || dismissed === null) return null;

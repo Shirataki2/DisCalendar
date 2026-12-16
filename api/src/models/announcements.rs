@@ -103,7 +103,8 @@ pub struct AnnouncementInput {
     pub link_url: Option<String>,
     /// 表示を始める日時 (RFC 3339。web は JST で入力して `+09:00` 付きで送る)
     pub starts_at: DateTime<Utc>,
-    /// 表示を終える日時 (任意。`starts_at` より後)
+    /// 表示を終える日時 (任意。`starts_at` 以降。同じ時刻なら表示されない
+    /// (予約中に取りやめたお知らせがこの形になり、そのまま編集できるように許す))
     #[serde(default)]
     pub ends_at: Option<DateTime<Utc>>,
     /// 閉じられるようにするか
@@ -148,10 +149,10 @@ impl AnnouncementInput {
             }
         }
         if let Some(ends_at) = self.ends_at
-            && ends_at <= self.starts_at
+            && ends_at < self.starts_at
         {
             return Err(ApiError::BadRequest(
-                "ends_at must be after starts_at".into(),
+                "ends_at must not be before starts_at".into(),
             ));
         }
         Ok(ValidAnnouncement {
@@ -401,10 +402,14 @@ mod tests {
     }
 
     #[test]
-    fn requires_end_after_start() {
+    fn requires_end_not_before_start() {
+        let mut i = input();
+        i.ends_at = Some(i.starts_at - chrono::Duration::minutes(1));
+        assert!(i.validate().is_err());
+        // 取りやめたお知らせ (開始 = 終了) は本文だけ直して保存し直せる
         let mut i = input();
         i.ends_at = Some(i.starts_at);
-        assert!(i.validate().is_err());
+        assert!(i.validate().is_ok());
         let mut i = input();
         i.ends_at = None;
         assert!(i.validate().is_ok());

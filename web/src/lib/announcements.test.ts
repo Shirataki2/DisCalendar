@@ -8,6 +8,7 @@ import {
   isAllowedAnnouncementLink,
   isoToJstInput,
   jstInputToIso,
+  nextAnnouncementChange,
   readDismissed,
   visibleAnnouncements,
 } from "./announcements";
@@ -133,6 +134,30 @@ describe("表示期間", () => {
     expect(visibleAnnouncements(list, [], NOW).map((a) => a.id)).toEqual([
       1, 4,
     ]);
+  });
+
+  it("次に表示の有無が変わる時刻 (最も近い未来の開始・終了日時) を返す", () => {
+    expect(
+      nextAnnouncementChange(
+        [
+          announcement({ ends_at: "2026-12-19T20:00:00Z" }),
+          announcement({ ends_at: "2026-12-19T18:30:00Z" }),
+          announcement({ ends_at: null }),
+          // 過去の時刻は対象外
+          announcement({ ends_at: "2026-12-19T17:00:00Z" }),
+        ],
+        NOW,
+      ),
+    ).toBe(Date.parse("2026-12-19T18:30:00Z"));
+    expect(
+      nextAnnouncementChange(
+        [announcement({ starts_at: "2026-12-19T18:10:00Z", ends_at: null })],
+        NOW,
+      ),
+    ).toBe(Date.parse("2026-12-19T18:10:00Z"));
+    expect(
+      nextAnnouncementChange([announcement({ ends_at: null })], NOW),
+    ).toBeNull();
   });
 
   it("管理コンソールでは予約中・公開中・終了済みに分ける", () => {

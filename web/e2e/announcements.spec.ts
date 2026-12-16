@@ -230,6 +230,16 @@ test.describe("管理コンソール", () => {
       .filter({ hasText: `${body} (改)` });
     await expect(ended).toBeVisible();
 
+    // 取りやめたお知らせ (開始 = 終了) も、期間を変えずに編集して保存できる
+    await ended.getByRole("button", { name: "編集" }).click();
+    const editEnded = page.getByRole("dialog", { name: "お知らせを編集" });
+    await editEnded
+      .getByRole("checkbox", { name: /^利用者が閉じられるようにする/ })
+      .uncheck();
+    await editEnded.getByRole("button", { name: "保存" }).click();
+    await expect(editEnded).toBeHidden();
+    await expect(ended).toContainText("閉じられない");
+
     await ended.getByRole("button", { name: "削除" }).click();
     await page
       .getByRole("alertdialog", { name: "お知らせを削除しますか？" })

@@ -361,8 +361,9 @@ function buildAnnouncementInput(form: {
   if (form.endsAt) {
     endsAt = jstInputToIso(form.endsAt);
     if (!endsAt) return { error: "表示終了の日時が正しくありません" };
-    if (Date.parse(endsAt) <= Date.parse(startsAt)) {
-      return { error: "表示終了は表示開始より後にしてください" };
+    // 同じ時刻は許す (予約中に取りやめたお知らせは開始 = 終了の空の期間になり、そのまま編集できるように)
+    if (Date.parse(endsAt) < Date.parse(startsAt)) {
+      return { error: "表示終了は表示開始以降にしてください" };
     }
   }
   return {

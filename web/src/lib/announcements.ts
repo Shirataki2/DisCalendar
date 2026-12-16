@@ -63,6 +63,22 @@ export function isAnnouncementActive(
   return now < Date.parse(announcement.ends_at);
 }
 
+/** `now` より後で最初に表示の有無が変わる時刻 (開始・終了日時のうち最も近いもの)。無ければ null */
+export function nextAnnouncementChange(
+  announcements: readonly Pick<PublicAnnouncement, "starts_at" | "ends_at">[],
+  now: number,
+): number | null {
+  let next: number | null = null;
+  for (const announcement of announcements) {
+    for (const value of [announcement.starts_at, announcement.ends_at]) {
+      if (value === null) continue;
+      const at = Date.parse(value);
+      if (at > now && (next === null || at < next)) next = at;
+    }
+  }
+  return next;
+}
+
 /** バナーに出すお知らせ。閉じられないお知らせは閉じた記録があっても出す */
 export function visibleAnnouncements(
   announcements: readonly PublicAnnouncement[],
