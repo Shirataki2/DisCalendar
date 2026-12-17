@@ -99,6 +99,7 @@ LP の「BOT を導入する」は `/invite` (Route Handler) が `DISCORD_BOT_IN
 | `/admin/sql` | 管理コンソール: 読み取り専用 SQL コンソール (結果の表・実行履歴) と定型操作 |
 | `/admin/users` | 管理コンソール: ユーザーの検索とセッションの確認・強制ログアウト |
 | `/admin/audit-logs` | 管理コンソール: 監査ログの閲覧 (操作の種類・実行者で絞り込み) |
+| `/admin/announcements` | 管理コンソール: 利用者向けのお知らせ (ダッシュボードと LP の上部のバナー) の作成・編集・終了・削除 |
 | `/api/auth/*` | Better Auth（OAuth コールバック含む） |
 | `/manifest.webmanifest`, `/serwist/sw.js` | PWA のマニフェストと Service Worker（`app/manifest.ts`, `app/sw.ts`） |
 | `/local/api/*` | Rust API へのプロキシ（rewrites） |

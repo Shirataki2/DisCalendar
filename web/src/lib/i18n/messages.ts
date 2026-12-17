@@ -1486,4 +1486,11 @@ export const english: Readonly<
     "Server-wide permission is missing, so only voice or stage channels where you and the bot have permission can be selected.",
   "連携先の Discord チャンネルでイベントを変更・削除する権限がないため保存できませんでした":
     "Could not save because you do not have permission to edit or delete events in the linked Discord channel.",
+  // 利用者向けのお知らせのバナー (#502)
+  お知らせ: "Notice",
+  メンテナンス: "Maintenance",
+  障害: "Incident",
+  詳しく見る: "Learn more",
+  "(新しいタブで開く)": "(opens in a new tab)",
+  このお知らせを閉じる: "Dismiss this notice",
 };

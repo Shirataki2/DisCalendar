@@ -2,12 +2,14 @@
 
 mod admin;
 mod admin_analytics;
+mod admin_announcements;
 mod admin_audit;
 mod admin_guilds;
 mod admin_ops;
 mod admin_sql;
 mod admin_status;
 mod admin_users;
+mod announcements;
 mod api_tokens;
 mod attachments;
 pub(crate) mod events;
@@ -104,6 +106,8 @@ pub fn configure(cfg: &mut ServiceConfig) {
         .service(shares::public_share)
         // 招待リンクの導入元ごとのクリック数 (#374)。web の `/invite` が呼ぶ認証なしのルート
         .service(invite_clicks::record)
+        // 表示中のお知らせ (#502)。ログイン前の LP からも呼ぶ認証なしのルート
+        .service(announcements::active)
         .service(
             scope("/events")
                 .app_data(actix_web::web::PayloadConfig::new(
@@ -159,6 +163,12 @@ pub fn configure(cfg: &mut ServiceConfig) {
                 .service(admin_users::list_users)
                 .service(admin_users::list_sessions)
                 .service(admin_users::revoke_sessions)
-                .service(admin_audit::list_audit_logs),
+                .service(admin_audit::list_audit_logs)
+                // 利用者向けのお知らせ (#502)
+                .service(admin_announcements::list)
+                .service(admin_announcements::create)
+                .service(admin_announcements::update)
+                .service(admin_announcements::end)
+                .service(admin_announcements::remove),
         );
 }

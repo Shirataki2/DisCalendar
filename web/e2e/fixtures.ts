@@ -25,6 +25,19 @@ export const E2E_USER = {
   accessToken: "e2e-discord-user-access-token",
 } as const;
 
+/**
+ * 管理コンソールのテスト (announcements.spec.ts) だけで使う管理者 (#502)。
+ * api の ADMIN_DISCORD_USER_IDS にはこのユーザーだけを入れ、E2E_USER は管理者にしない
+ * (管理者だとナビゲーションに管理コンソールが増え、他のテストの前提が変わるため)。
+ * セッションは必要なテストが createAdminSession で作る
+ */
+export const E2E_ADMIN = {
+  id: "e2e-admin-1",
+  name: "E2E Admin",
+  email: "e2e-admin@example.com",
+  discordId: "100000000000000002",
+} as const;
+
 /** api が Discord モックを呼ぶときの Bot トークン (DISCORD_BOT_TOKEN) */
 export const E2E_BOT_TOKEN = "e2e-discord-bot-token";
 

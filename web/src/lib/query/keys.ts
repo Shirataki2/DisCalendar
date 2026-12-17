@@ -84,8 +84,12 @@ export const queryKeys = {
     /** サーバー用 API トークン (#405)。作成者ごとの一覧と API トークンの節で共有する */
     apiTokens: (guildId: string) => ["guild", guildId, "api-tokens"] as const,
   },
+  /** 表示中のお知らせ (#502)。ダッシュボードと LP のバナーで共有する */
+  announcements: ["announcements"] as const,
   /** 管理コンソール。通常画面とは別のエンドポイントなので、キャッシュも別に持つ */
   admin: {
+    /** お知らせの一覧 (#502) */
+    announcements: ["admin", "announcements"] as const,
     guild: (guildId: string) => ["admin", "guild", guildId] as const,
     /** SQL コンソールの実行履歴 (監査ログ) */
     sqlHistory: ["admin", "sql", "history"] as const,

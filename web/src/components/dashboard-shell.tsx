@@ -3,6 +3,7 @@
 import { CircleHelpIcon, MenuIcon } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { AnnouncementBanner } from "@/components/announcement-banner";
 import { CalendarSettingsDialog } from "@/components/calendar-settings-dialog";
 import { DashboardNav } from "@/components/dashboard-nav";
 import {
@@ -125,6 +126,8 @@ export function DashboardShell({
         <LanguageSwitcher />
         <div>{user}</div>
       </header>
+      {/* 管理コンソールから出す利用者向けのお知らせ (#502)。無ければ何も出さない */}
+      <AnnouncementBanner />
       <div className="flex min-h-0 flex-1">
         <aside
           id="dashboard-sidebar"

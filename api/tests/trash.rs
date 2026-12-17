@@ -421,6 +421,12 @@ async fn rollback_purges_the_trash_before_dropping_the_columns(pool: PgPool) {
 
     // 後から入ったマイグレーションは新しい順に戻す
     sqlx::raw_sql(include_str!(
+        "../rollback/20261217000000_drop_announcements.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!(
         "../rollback/20261205000000_drop_discord_event_channel.sql"
     ))
     .execute(&pool)

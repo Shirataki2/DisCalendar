@@ -57,6 +57,13 @@ SQL の実行 (成功・失敗とも) と定型操作はすべて `admin_audit_l
 `/admin/users` は Better Auth の `user` / `session` の一覧・検索と強制ログアウト (セッションの全削除。監査ログに残る)。
 **セッショントークンや Discord のアクセストークンは API のレスポンスにも画面にも出さない**。
 `/admin/audit-logs` で監査ログを操作の種類・実行者で絞り込みながら追える。
+`/admin/announcements` は利用者向けのお知らせ (#502)。メンテナンスの事前告知や障害の案内を作成・編集・終了・削除でき、
+表示期間 (JST で入力) 中はダッシュボードと LP の上部にバナーで出る (`web/src/components/announcement-banner.tsx`)。
+web は認証なしの `GET /announcements` をブラウザから呼び、api はそれを 60 秒キャッシュさせるので、公開・終了が利用者に届くのは新しく開いた画面で最大 1 分ほど、開いたままの画面では再取得の間隔 (5 分) だけ遅れる (終了日時を決めておけば、その時刻にはタイマーで取り下げる)。
+閉じた記録はサーバーに送らず端末の localStorage (`discalendar-dismissed-announcements`) に `id:revision` で持つ。
+編集時に「閉じた人にももう一度表示する」を選ぶと `revision` が増え、閉じた人にも出し直す (誤字の修正なら選ばない)。
+「閉じられるようにする」を外したお知らせは閉じるボタンが出ない。本文は日本語が必須で、英語の本文があれば英語表示のときにそちらを出す。
+作成・編集・終了・削除は監査ログ (`announcement.*`) に変更前後が残る。
 
 ローカルで試すときは `api/.env` に自分の Discord ユーザー ID を入れて api を再起動し、`/dashboard` の左のメニュー (≡) に出る
 「管理コンソール」から開く。compose / staging では ルートの `.env` (`ADMIN_DISCORD_USER_IDS`) で渡す。

@@ -111,6 +111,8 @@ export const ROUTES = {
   adminUsers: "/admin/users",
   /** 管理コンソールの監査ログ */
   adminAuditLogs: "/admin/audit-logs",
+  /** 管理コンソールの利用者向けのお知らせ (#502) */
+  adminAnnouncements: "/admin/announcements",
   /** Bot の招待 URL へリダイレクトする (app/invite/route.ts)。サイト内のリンクは inviteHref で導入元を付ける */
   invite: "/invite",
   /** 支援 (ドネーション) のお願いページ */
