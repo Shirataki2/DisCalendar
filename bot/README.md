@@ -95,7 +95,7 @@ web のカレンダーでその予定を開くリンク (`/dashboard/<サーバ�
 | `locale` | 常に `ja` で上書き | 新規行だけ既定値 `ja`。既存行の値は上書きしない |
 | 参加時の案内 (#376) | なし | 新しく参加したときだけ、システムチャンネル (投稿できなければ投稿できる最初のテキストチャンネル) に最初の使い方を送る。言語は保存済みのサーバー言語、無ければ Discord のサーバー言語。同じサーバーには 30 日に 1 回まで (`guild_welcome_messages`、退出では消さない) |
 | 参加・退出のログ通知 | コードに埋め込んだチャンネル ID に送信 | `BOT_LOG_CHANNEL_ID` のチャンネルに送信 (未設定なら送らない)。送信失敗は warn ログのみ |
-| Gateway インテント | `non_privileged` | 同じ (ギルドイベントには `GUILDS`、メンションでの `register` には `GUILD_MESSAGES` が必要で、どちらも含まれる) |
+| Gateway インテント | `non_privileged` | `GUILDS` / `GUILD_MESSAGES` / `DIRECT_MESSAGES` だけ (#501)。ギルドイベントとチャンネル・ロールのキャッシュに `GUILDS`、メンションでの `register` に `GUILD_MESSAGES` (DM では `DIRECT_MESSAGES`) を使う。スラッシュコマンド・「予定にする」・ボタンは Interaction で届くのでインテントは要らない。音声状態 (`GUILD_VOICE_STATES`) を受けると serenity のキャッシュにボイスチャンネルに入ったメンバーが溜まり続けるため外した |
 | 終了処理 | なし | SIGINT / SIGTERM でシャードを閉じてから終了 (docker stop 向け) |
 | 定期タスクの起動 | `CacheReady` (+ `AtomicBool` で二重起動を防止) | 最初の `Ready` (`Data::mark_tasks_started` で二重起動を防止)。全シャードが揃うまで待つ `ShardsReady` だと、いずれか1シャードでも接続障害があると起動できず取りこぼしにつながるため使わない |
 | presence の案内文言 | `cal help` / `/help` / サーバー数 / URL を順送り | 廃止済みの `cal help` は出さず、`/help` / サーバー数 / URL の3つを順送り |
