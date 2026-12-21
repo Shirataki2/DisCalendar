@@ -21,9 +21,9 @@ dependencies = [
 
 [[package]]
 name = "actix-http"
-version = "3.22.3"
+version = "3.23.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "538e4a072ba8ac33259db2fbacd60d6a800a0253e47d90f3ae992bbaca7838d6"
+checksum = "a4f74f87ab22ee452311b8af50a8260fef3d6bf2fd910275bffd0057304e6bce"
 dependencies = [
  "actix-codec",
  "actix-service",
@@ -36,6 +36,7 @@ dependencies = [
  "flate2",
  "foldhash",
  "futures-core",
+ "hashify",
  "http 0.2.12",
  "httparse",
  "httpdate",
@@ -63,9 +64,9 @@ dependencies = [
 
 [[package]]
 name = "actix-router"
-version = "0.5.4"
+version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "14f8c75c51892f18d9c46150c5ac7beb81c95f78c8b83a634d49f4ca32551fe7"
+checksum = "dce80ac202cae4996a5c69f754bb078447939c78625f242b4577d63f5d895d83"
 dependencies = [
  "bytestring",
  "cfg-if",
@@ -124,9 +125,9 @@ dependencies = [
 
 [[package]]
 name = "actix-web"
-version = "4.20.0"
+version = "4.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "618475ea8d22e5ad6e8aefaf9f56253b6ad856a7522716bea0b48bbb772341ff"
+checksum = "c60bf98300dd9544dee83169583b2d532015be3066b888c6a3716791ddeec7c2"
 dependencies = [
  "actix-codec",
  "actix-http",
@@ -146,10 +147,12 @@ dependencies = [
  "foldhash",
  "futures-core",
  "futures-util",
+ "hashify",
  "impl-more",
  "itoa",
  "language-tags",
  "log",
+ "memchr",
  "mime",
  "once_cell",
  "pin-project-lite",
@@ -167,9 +170,9 @@ dependencies = [
 
 [[package]]
 name = "actix-web-codegen"
-version = "4.6.0"
+version = "4.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4357272ed7e7ed928f2e6bbb4e422257d0bd4e36f80477faa2f794984b16e386"
+checksum = "7a35f05743763056b98fcdf246c7aec57f99d2a8733dcead660ec7bbaab208ad"
 dependencies = [
  "actix-router",
  "proc-macro2",
@@ -914,9 +917,9 @@ dependencies = [
 
 [[package]]
 name = "chrono"
-version = "0.4.45"
+version = "0.4.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
+checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
 dependencies = [
  "iana-time-zone",
  "js-sys",
@@ -1395,7 +1398,7 @@ dependencies = [
  "hmac 0.13.0",
  "mailrs-ical",
  "moka",
- "rand 0.10.4",
+ "rand 0.10.5",
  "reqwest 0.13.5",
  "rrule",
  "sentry",
@@ -1952,6 +1955,17 @@ name = "hashbrown"
 version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
+
+[[package]]
+name = "hashify"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "04a037b1848eada162d6534c206770180e6bfc0eaa97292250c3e7179d8b1f73"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.3",
+]
 
 [[package]]
 name = "hashlink"
@@ -3354,7 +3368,7 @@ dependencies = [
  "bytes",
  "getrandom 0.4.3",
  "lru-slab",
- "rand 0.10.4",
+ "rand 0.10.5",
  "rand_pcg",
  "ring",
  "rustc-hash",
@@ -3409,9 +3423,9 @@ dependencies = [
 
 [[package]]
 name = "rand"
-version = "0.10.4"
+version = "0.10.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f6fa277c67e6ea590466f04c3fe82cb509f0864fe470643e5570de9514a9b11"
+checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
 dependencies = [
  "chacha20",
  "getrandom 0.4.3",
@@ -3973,7 +3987,7 @@ version = "0.49.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8367f7f31654b35453e20c8aca06e0ecf5a4d4793e33be139c1581e475a94e6a"
 dependencies = [
- "rand 0.10.4",
+ "rand 0.10.5",
  "sentry-types",
  "serde_json",
  "url",
@@ -4020,7 +4034,7 @@ checksum = "03da7c1f79d001b4f18e277f8207470efb262fb94c761baa195873d2ace8eb8a"
 dependencies = [
  "debugid",
  "hex",
- "rand 0.10.4",
+ "rand 0.10.5",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4031,9 +4045,9 @@ dependencies = [
 
 [[package]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -4041,9 +4055,9 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
 dependencies = [
  "serde_derive",
 ]
@@ -4059,9 +4073,9 @@ dependencies = [
 
 [[package]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4070,9 +4084,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -4497,7 +4511,7 @@ dependencies = [
  "log",
  "md-5",
  "memchr",
- "rand 0.10.4",
+ "rand 0.10.5",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -4776,9 +4790,9 @@ checksum = "1f3ccbac311fea05f86f61904b462b55fb3df8837a366dfc601a0161d0532f20"
 
 [[package]]
 name = "tokio"
-version = "1.54.1"
+version = "1.54.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3"
+checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
 dependencies = [
  "bytes",
  "libc",
@@ -4988,9 +5002,9 @@ dependencies = [
 
 [[package]]
 name = "tracing-subscriber"
-version = "0.3.23"
+version = "0.3.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb7f578e5945fb242538965c2d0b04418d38ec25c79d160cd279bf0731c8d319"
+checksum = "9e98ad6ef3fc67ef03a0d0907ced80cb96de58862a9bcca4cb7b97405178c213"
 dependencies = [
  "matchers",
  "nu-ansi-term",
