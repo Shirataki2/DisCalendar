@@ -20,6 +20,9 @@ overrides:
   # 修正版の glob 14.0.6 以上 (minimatch 11 を使う) に寄せる (GHSA-qxr8-q827-836c / GHSA-g3hv-75wg-m249)。
   # ビルド時のソースマップ収集で `glob(patterns, { absolute, nodir, ...})` を呼ぶだけで、14 の破壊的変更に当たらない
   "@sentry/bundler-plugins>glob": ^14.0.7
+  # @serwist/turbopack 9.6.0 が semver を 7.8.5 に固定しているため、修正版の 7.8.6 以上に寄せる (GHSA-rfgr-cjwv-66j6)。
+  # 同じ 7.8 系以降の範囲内の更新で、ビルド時に Next のバージョンを比べるのに使うだけ
+  "@serwist/turbopack>semver": ^7.8.6
 
 auditConfig:
   ignoreGhsas:
