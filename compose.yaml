@@ -110,6 +110,11 @@ services:
         # rewrites の宛先。サービス名 api のままなら指定不要
         # API_URL: http://api:8080
     restart: unless-stopped
+    # メモリの上限。暴走しても同じホストの db などを巻き込まず、このコンテナだけが再起動されるようにする。
+    # memswap_limit はスワップ込みの合計で、同じ値にするとスワップを使わない。
+    # Node.js は上限からヒープの最大値を決めるので、小さくしすぎるとヒープ不足で落ちる
+    mem_limit: ${WEB_MEM_LIMIT:-1536m}
+    memswap_limit: ${WEB_MEM_LIMIT:-1536m}
     logging: *default-logging
     depends_on:
       db:
@@ -166,6 +171,10 @@ services:
       context: .
       dockerfile: bot/Dockerfile
     restart: unless-stopped
+    # メモリの上限 (web と同じ考え方)。参加サーバーの情報をキャッシュに持つので、サーバー数に応じて使用量が増える。
+    # 本番の実測は約 1.5GiB (2026-12)。上限に近づいたら .env の BOT_MEM_LIMIT で上げる
+    mem_limit: ${BOT_MEM_LIMIT:-2g}
+    memswap_limit: ${BOT_MEM_LIMIT:-2g}
     logging: *default-logging
     profiles: ["bot"]
     depends_on:

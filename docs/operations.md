@@ -25,6 +25,9 @@ docker compose logs -f web api
   (必要なら `compose.override.yaml` で `ports` を足す)
 - bot は既定では起動しない。`docker compose --profile bot up -d` で起動する。**同じトークンの Bot が他で動いていると通知が
   二重に届く**ので、ローカルではテスト用 Discord アプリのトークンを使うこと (旧 Bot との入れ替え手順は #12)
+- web / bot にはメモリの上限がある (既定は web 1536m、bot 2g。スワップ込み)。超えるとそのコンテナだけが強制終了され、自動で再起動する。
+  変えるときは `.env` の `WEB_MEM_LIMIT` / `BOT_MEM_LIMIT` を書き換えて `docker compose up -d`。
+  上限で落ちたかどうかはホストの `journalctl -k | grep -i oom` で確認できる
 - DB は compose 内のボリューム `db-data` に保存される。既存の DB を使う場合は各サービスの `DATABASE_URL` を override する
 
 ## サポート用 Bot (support-bot)
