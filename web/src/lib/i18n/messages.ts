@@ -641,6 +641,10 @@ export const english: Readonly<
   "新しい予定に使う初期値です。予定ごとに変更できます":
     "Defaults for new events. You can change them for each event.",
   通知先チャンネル: "Reminder channel",
+  日程調整の投稿先: "Scheduling poll channel",
+  予定の通知先と同じ: "Same as the reminder channel",
+  "日程調整の案内と投票メッセージを投稿します。投稿済みの投票メッセージは、変更後も元のチャンネルに残ります":
+    "Poll announcements and voting messages are posted here. Existing voting messages stay in their original channel after a change.",
   "Bot に「チャンネルを見る」「メッセージを送信」「埋め込みリンク」の権限があるテキストチャンネルを選べます。Discord 側でチャンネルや権限を変えた直後は、反映まで 1 分ほどかかることがあります。":
     "Choose a text channel where the bot has View Channel, Send Messages, and Embed Links permissions. Channel or permission changes in Discord may take about a minute to appear.",
   "チャンネルを読み込み中…": "Loading channels…",

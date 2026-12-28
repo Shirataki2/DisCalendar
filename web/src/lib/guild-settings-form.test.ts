@@ -15,6 +15,8 @@ const config: GuildConfig = {
   notification_channel_id: "400000000000000001",
   locale: "ja",
   notification_channel_configured: true,
+  poll_channel_id: null,
+  poll_channel_configured: false,
 };
 
 describe("configToFormValues / formValuesToConfigInput", () => {
@@ -27,6 +29,7 @@ describe("configToFormValues / formValuesToConfigInput", () => {
       notifyAtStart: false,
       notifications: [{ num: 30, unit: "minutes" }],
       notificationChannelId: "400000000000000001",
+      pollChannelId: "",
     });
     expect(
       formValuesToConfigInput(values, { restricted: true, editorRoles: true }),
@@ -57,6 +60,25 @@ describe("configToFormValues / formValuesToConfigInput", () => {
     expect(values.notificationChannelId).toBe("");
     const input = formValuesToConfigInput(values);
     expect("notification_channel_id" in input).toBe(false);
+  });
+
+  it("日程調整の投稿先は変えたときだけ送り、「通知先と同じ」は null で送る (#478)", () => {
+    const values = configToFormValues({
+      ...config,
+      poll_channel_id: "400000000000000002",
+      poll_channel_configured: true,
+    });
+    expect(values.pollChannelId).toBe("400000000000000002");
+    expect("poll_channel_id" in formValuesToConfigInput(values)).toBe(false);
+    expect(
+      formValuesToConfigInput(values, { pollChannel: true }).poll_channel_id,
+    ).toBe("400000000000000002");
+    expect(
+      formValuesToConfigInput(
+        { ...values, pollChannelId: "" },
+        { pollChannel: true },
+      ).poll_channel_id,
+    ).toBeNull();
   });
 
   it("既定の事前通知は予定ダイアログと同じ検証 (件数と値域)", () => {

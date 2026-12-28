@@ -29,11 +29,17 @@ pub async fn settings(ctx: Context<'_>) -> Result<(), BotError> {
     );
     let diagnosis = match &destination {
         Ok(None) => Diagnosis::Unset,
-        Ok(Some(saved)) => match saved.channel_id.parse::<u64>() {
-            Ok(id) if id != 0 => diagnose(ctx, ChannelId::new(id)).await,
-            _ => Diagnosis::Invalid,
-        },
+        Ok(Some(saved)) => diagnose_saved(ctx, &saved.channel_id).await,
         Err(_) => Diagnosis::Failed,
+    };
+    // 日程調整専用の投稿先 (#478)。無ければ通知先と同じなので、上の診断で足りる
+    let poll_diagnosis = match config
+        .as_ref()
+        .ok()
+        .and_then(|c| c.poll_channel_id.as_ref())
+    {
+        Some(id) => diagnose_saved(ctx, id).await,
+        None => Diagnosis::Unset,
     };
     if let Err(error) = &destination {
         tracing::warn!(%error, "failed to read notification destination");
@@ -48,6 +54,7 @@ pub async fn settings(ctx: Context<'_>) -> Result<(), BotError> {
                 destination.as_ref().ok().and_then(|v| v.as_ref()),
                 config.as_ref().ok(),
                 diagnosis,
+                poll_diagnosis,
             ))
             .allowed_mentions(serenity::CreateAllowedMentions::new())
             .ephemeral(true),
@@ -71,6 +78,14 @@ fn channel_error(code: Option<isize>) -> Diagnosis {
         Some(10003) => Diagnosis::Deleted,
         Some(50001 | 50013) => Diagnosis::Inaccessible,
         _ => Diagnosis::Failed,
+    }
+}
+
+/// 保存済みの ID (制約のない TEXT) を診断する。ID として読めなければ `Invalid`
+async fn diagnose_saved(ctx: Context<'_>, channel_id: &str) -> Diagnosis {
+    match channel_id.parse::<u64>() {
+        Ok(id) if id != 0 => diagnose(ctx, ChannelId::new(id)).await,
+        _ => Diagnosis::Invalid,
     }
 }
 
@@ -132,17 +147,70 @@ async fn diagnose(ctx: Context<'_>, channel_id: ChannelId) -> Diagnosis {
     }
 }
 
+fn describe_channel(locale: crate::i18n::Locale, channel_id: &str) -> String {
+    match channel_id.parse::<u64>() {
+        Ok(id) if id != 0 => format!("<#{id}>（ID: {id}）"),
+        _ => crate::messages::message(locale, "保存されたチャンネル ID が不正です").into(),
+    }
+}
+
+fn describe_missing(locale: crate::i18n::Locale, missing: Permissions) -> String {
+    crate::tr!(
+        locale,
+        "不足する権限: {}。Bot のロールまたはチャンネルの権限設定を変更してください。",
+        "Missing permissions: {}. Update the bot role or channel permissions.",
+        checks::describe_permissions_localized(missing, locale)
+    )
+}
+
+/// 日程調整の投稿先 (#478)。別に設定しているときだけ、投稿できるかも 1 行添える
+fn render_poll_channel(
+    locale: crate::i18n::Locale,
+    config: Option<&guild_config::GuildConfig>,
+    diagnosis: Diagnosis,
+) -> String {
+    let destination = match config.map(|config| config.poll_channel_id.as_deref()) {
+        None => locale.text("取得失敗", "unavailable").to_owned(),
+        Some(None) => locale
+            .text("通知先と同じ", "Same as the notification channel")
+            .to_owned(),
+        Some(Some(id)) => {
+            let status: String = match diagnosis {
+                Diagnosis::Checked(bot) => {
+                    let missing = checks::notification_permissions(bot.is_thread) - bot.permissions;
+                    if missing.is_empty() {
+                        crate::messages::message(locale, "投稿に必要な権限は揃っています。").into()
+                    } else {
+                        describe_missing(locale, missing)
+                    }
+                }
+                Diagnosis::Failed => crate::messages::message(locale, "取得失敗のため投稿権限を確認できません。時間をおいて `/settings` を再実行してください。").into(),
+                Diagnosis::Unset | Diagnosis::Invalid | Diagnosis::Deleted | Diagnosis::Inaccessible => locale
+                    .text(
+                        "投稿先を確認できません。チャンネルの存在と Bot の権限を確認し、必要なら Web のサーバー設定で選び直してください。",
+                        "Could not verify this channel. Check that it exists and the bot can access it, or choose another one in the server settings on the website.",
+                    )
+                    .into(),
+            };
+            format!("{}\n{status}", describe_channel(locale, id))
+        }
+    };
+    crate::tr!(
+        locale,
+        "日程調整の投稿先: {destination}",
+        "Scheduling poll channel: {destination}"
+    )
+}
+
 fn render_localized(
     locale: crate::i18n::Locale,
     destination: Option<&event_settings::EventSettings>,
     config: Option<&guild_config::GuildConfig>,
     diagnosis: Diagnosis,
+    poll_diagnosis: Diagnosis,
 ) -> String {
     let channel = match destination {
-        Some(saved) => match saved.channel_id.parse::<u64>() {
-            Ok(id) if id != 0 => format!("<#{id}>（ID: {id}）"),
-            _ => crate::messages::message(locale, "保存されたチャンネル ID が不正です").into(),
-        },
+        Some(saved) => describe_channel(locale, &saved.channel_id),
         None if diagnosis == Diagnosis::Unset => crate::messages::message(locale, "未設定").into(),
         None => {
             crate::messages::message(locale, "取得失敗（未設定かどうかも確認できません）").into()
@@ -173,15 +241,16 @@ fn render_localized(
             let result = if missing.is_empty() {
                 crate::messages::message(locale, "投稿に必要な権限は揃っています。").into()
             } else {
-                crate::tr!(locale, "不足する権限: {}。Bot のロールまたはチャンネルの権限設定を変更してください。", "Missing permissions: {}. Update the bot role or channel permissions.", checks::describe_permissions_localized(missing, locale))
+                describe_missing(locale, missing)
             };
             format!("{details}\n{result}")
         }
     };
+    let poll = render_poll_channel(locale, config, poll_diagnosis);
     crate::tr!(
         locale,
-        "通知設定の確認\n通知先: {channel}\n{settings}\n\n{status}\n\n既定の事前通知は Web で予定を新規作成するときの初期値です。既存の予定や Bot の `/create`・`/quick` には自動適用されません。\nこの診断は設定・権限を変更せず、テスト投稿もしません。権限の確認結果は通知配信全体の正常性を保証しません。予定ごとの通知設定や Bot の稼働状況、スレッドの参加・アーカイブ状態なども確認してください。",
-        "Notification settings\nChannel: {channel}\n{settings}\n\n{status}\n\nDefault reminders are initial values for new events created on the website. They do not apply automatically to existing events or `/create` and `/quick`.\nThis check does not change settings or permissions or send a test message. Permissions do not guarantee successful notification delivery. Also check event reminders, whether the bot is running, and thread membership and archive status."
+        "通知設定の確認\n通知先: {channel}\n{settings}\n\n{status}\n\n{poll}\n\n既定の事前通知は Web で予定を新規作成するときの初期値です。既存の予定や Bot の `/create`・`/quick` には自動適用されません。\nこの診断は設定・権限を変更せず、テスト投稿もしません。権限の確認結果は通知配信全体の正常性を保証しません。予定ごとの通知設定や Bot の稼働状況、スレッドの参加・アーカイブ状態なども確認してください。",
+        "Notification settings\nChannel: {channel}\n{settings}\n\n{status}\n\n{poll}\n\nDefault reminders are initial values for new events created on the website. They do not apply automatically to existing events or `/create` and `/quick`.\nThis check does not change settings or permissions or send a test message. Permissions do not guarantee successful notification delivery. Also check event reminders, whether the bot is running, and thread membership and archive status."
     )
 }
 
@@ -191,7 +260,13 @@ fn render(
     config: Option<&guild_config::GuildConfig>,
     diagnosis: Diagnosis,
 ) -> String {
-    render_localized(crate::i18n::Locale::Ja, destination, config, diagnosis)
+    render_localized(
+        crate::i18n::Locale::Ja,
+        destination,
+        config,
+        diagnosis,
+        Diagnosis::Unset,
+    )
 }
 #[cfg(test)]
 mod tests {
@@ -207,8 +282,10 @@ mod tests {
                 permissions: Permissions::VIEW_CHANNEL,
                 is_thread: false,
             }),
+            Diagnosis::Unset,
         );
         assert!(text.contains("Notification settings"));
+        assert!(text.contains("Scheduling poll channel: Same as the notification channel"));
         assert!(text.contains("Send Messages"));
         assert!(text.contains("1 day before"));
         assert!(text.contains("do not guarantee"));
@@ -297,6 +374,43 @@ mod tests {
         assert_eq!(channel_error(Some(50013)), Diagnosis::Inaccessible);
         assert_eq!(channel_error(Some(0)), Diagnosis::Failed);
         assert_eq!(channel_error(None), Diagnosis::Failed);
+    }
+
+    #[test]
+    fn separate_poll_channel_is_shown_with_its_own_permissions() {
+        let ja = crate::i18n::Locale::Ja;
+        let config = guild_config::GuildConfig {
+            poll_channel_id: Some("234567890123456789".into()),
+            ..Default::default()
+        };
+        let checked = |permissions| {
+            Diagnosis::Checked(checks::ChannelPermissions {
+                permissions,
+                is_thread: false,
+            })
+        };
+        let text = render_poll_channel(
+            ja,
+            Some(&config),
+            checked(checks::notification_permissions(false)),
+        );
+        assert!(text.contains("日程調整の投稿先: <#234567890123456789>"));
+        assert!(text.contains("権限は揃っています"));
+        let text = render_poll_channel(ja, Some(&config), checked(Permissions::VIEW_CHANNEL));
+        assert!(text.contains("不足する権限: 「メッセージを送信」「埋め込みリンク」"));
+        for diagnosis in [
+            Diagnosis::Deleted,
+            Diagnosis::Inaccessible,
+            Diagnosis::Invalid,
+        ] {
+            let text = render_poll_channel(ja, Some(&config), diagnosis);
+            assert!(text.contains("選び直してください"));
+        }
+        // 別に設定していなければ通知先と同じ。取得に失敗したときは断定しない
+        let same = render_poll_channel(ja, Some(&Default::default()), Diagnosis::Unset);
+        assert_eq!(same, "日程調整の投稿先: 通知先と同じ");
+        let failed = render_poll_channel(ja, None, Diagnosis::Unset);
+        assert_eq!(failed, "日程調整の投稿先: 取得失敗");
     }
 
     #[test]
