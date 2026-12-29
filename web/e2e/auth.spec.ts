@@ -53,6 +53,37 @@ test.describe("未ログイン", () => {
     expect((await request).postDataJSON().callbackURL).toBe("/dashboard");
   });
 
+  test("ログインに失敗すると理由が出て、戻り先を保ったままやり直せる", async ({
+    page,
+  }) => {
+    const returnTo = `/dashboard/${E2E_GUILDS.admin.id}`;
+    const login = `/login?returnTo=${encodeURIComponent(returnTo)}`;
+    await page.goto(`${login}&error=state_mismatch`);
+    const alert = page
+      .getByRole("alert")
+      .filter({ hasText: "ログインできませんでした" });
+    await expect(alert).toContainText("もう一度お試しください");
+    await expect(alert).toContainText("state_mismatch");
+
+    await page.route("**/api/auth/sign-in/social", (route) =>
+      route.fulfill({ json: { redirect: false } }),
+    );
+    const request = page.waitForRequest("**/api/auth/sign-in/social");
+    await page.getByRole("button", { name: "Discordでログイン" }).click();
+    expect((await request).postDataJSON()).toMatchObject({
+      callbackURL: returnTo,
+      errorCallbackURL: login,
+    });
+  });
+
+  test("state を確認できない認可の戻りはログイン画面に理由を出す", async ({
+    page,
+  }) => {
+    await page.goto("/api/auth/callback/discord?code=x&state=missing");
+    await expect(page).toHaveURL(/\/login\?error=state_mismatch$/);
+    await expect(page.getByText("ログインできませんでした")).toBeVisible();
+  });
+
   test("ログイン画面からトップページや使い方へ移動できる", async ({ page }) => {
     await page.goto("/login");
     const header = page.getByRole("banner");
@@ -68,6 +99,13 @@ test.describe("未ログイン", () => {
 });
 
 test.describe("ログイン済み", () => {
+  test("認可の戻りが二重に届いてもエラーにせずサーバー一覧へ進む", async ({
+    page,
+  }) => {
+    await page.goto("/login?error=state_mismatch");
+    await expect(page).toHaveURL(/\/dashboard$/);
+  });
+
   test("サーバー選択に Bot 参加済みのサーバーと招待できるサーバーが出る", async ({
     page,
   }) => {

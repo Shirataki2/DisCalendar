@@ -103,6 +103,15 @@ export const english: Readonly<
   "ブラウザではダッシュボードからカレンダーを開いてください。":
     "In a browser, open the calendar from the dashboard.",
   ログインできませんでした: "Could not sign in",
+  "エラーコード:": "Error code:",
+  "Discordの認可画面でキャンセルされました。ログインするには、もう一度ボタンを押して許可してください。":
+    "Authorization was canceled on Discord. To sign in, press the button again and allow access.",
+  "ログインの途中で時間が経ちすぎたか、別のブラウザに切り替わった可能性があります。もう一度お試しください。続く場合は、アプリ内の画面ではなくSafariやChromeなどのブラウザで開き直してください。":
+    "Sign-in may have taken too long or switched to another browser. Please try again. If this keeps happening, open this page in a browser such as Safari or Chrome instead of inside an app.",
+  "同じメールアドレスで、別のDiscordアカウントがすでに登録されています。以前使っていたDiscordアカウントでログインするか、サポートサーバーで知らせてください。":
+    "Another Discord account is already registered with the same email address. Sign in with the Discord account you used before, or let us know on the support server.",
+  "時間をおいてもう一度お試しください。続く場合は、下のエラーコードを添えてサポートサーバーで知らせてください。":
+    "Please try again later. If this keeps happening, report it on the support server with the error code below.",
   "アクティビティを開き直してください。続く場合は、ブラウザから DisCalendar を開いてください。":
     "Please reopen the Activity. If this keeps happening, open DisCalendar in your browser.",
   サーバーのチャンネルから起動してください: "Launch it from a server channel",

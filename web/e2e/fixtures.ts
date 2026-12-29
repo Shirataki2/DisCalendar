@@ -44,6 +44,13 @@ export const E2E_BOT_TOKEN = "e2e-discord-bot-token";
 /** Discord の Activity (#350) の authorize で得たことにするコード。Discord モックの POST /oauth2/token だけが受け付ける */
 export const E2E_ACTIVITY_CODE = "e2e-activity-code";
 
+/** メールアドレスを登録していない Discord アカウント (#515)。DB には無く、ログイン時に作られる */
+export const E2E_NO_EMAIL_USER = {
+  discordId: "100000000000000515",
+  accessToken: "e2e-no-email-access-token",
+  activityCode: "e2e-no-email-activity-code",
+};
+
 /** Bot 自身の Discord ユーザー ID (`GET /users/@me`。api が Bot の権限計算に使う) */
 export const E2E_BOT_USER_ID = "100000000000000050";
 

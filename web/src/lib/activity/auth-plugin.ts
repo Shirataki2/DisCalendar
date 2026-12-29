@@ -2,6 +2,7 @@ import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthEndpoint } from "better-auth/api";
 import { getOAuth2Tokens, handleOAuthUserInfo } from "better-auth/oauth2";
 import { z } from "zod";
+import { placeholderEmail } from "../placeholder-email";
 import { signSessionToken } from "./session-token";
 
 // E2E では Discord モックに向ける (lib/discord.ts と同じ扱い)
@@ -94,8 +95,7 @@ export function discordActivity() {
             });
           }
           const profile = (await profileRes.json()) as DiscordProfile;
-          // 通常ログインと同じく、メールアドレスの無いアカウントは受け付けない
-          if (!profile.id || !profile.email) {
+          if (!profile.id) {
             throw new APIError("UNAUTHORIZED", {
               message: "Failed to get user info",
             });
@@ -105,8 +105,11 @@ export function discordActivity() {
             userInfo: {
               id: profile.id,
               name: profile.global_name || profile.username || "",
-              email: profile.email,
-              emailVerified: profile.verified ?? false,
+              // 通常ログイン (lib/auth.ts の mapProfileToUser) と同じ扱いにする
+              email: profile.email || placeholderEmail(profile.id),
+              emailVerified: profile.email
+                ? (profile.verified ?? false)
+                : false,
               image: avatarUrl(profile),
             },
             account: {
