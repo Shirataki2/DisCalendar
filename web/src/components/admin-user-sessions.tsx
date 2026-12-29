@@ -27,6 +27,7 @@ import {
   type AdminSession,
   type AdminUserSummary,
 } from "@/lib/api/types";
+import { displayEmail } from "@/lib/placeholder-email";
 import {
   useAdminUserSessions,
   useRevokeUserSessions,
@@ -172,7 +173,8 @@ function SessionList({
           <AlertDialogHeader>
             <AlertDialogTitle>強制ログアウトしますか？</AlertDialogTitle>
             <AlertDialogDescription>
-              {user.name} ({user.email}) のセッションをすべて削除します。
+              {user.name} ({displayEmail(user.email)})
+              のセッションをすべて削除します。
               このユーザーは次のリクエストからログインし直しになります。
               {isSelf && " これはあなた自身のアカウントです。"}
             </AlertDialogDescription>

@@ -10,6 +10,7 @@ import { firstParam, lastPageOf, listHref, parsePage } from "@/lib/admin-list";
 import { serverApi } from "@/lib/api/server";
 import { ADMIN_USERS_MAX_PAGE, type AdminUserSummary } from "@/lib/api/types";
 import { firstChar } from "@/lib/char-count";
+import { displayEmail } from "@/lib/placeholder-email";
 import { ROUTES } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -143,7 +144,9 @@ function UserRow({
                 </span>
               )}
             </p>
-            <p className="truncate text-xs text-neutral-400">{user.email}</p>
+            <p className="truncate text-xs text-neutral-400">
+              {displayEmail(user.email)}
+            </p>
           </div>
         </div>
       </td>

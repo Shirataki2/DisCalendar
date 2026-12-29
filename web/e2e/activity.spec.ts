@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { E2E_ACTIVITY_CODE, E2E_GUILDS } from "./fixtures";
+import { E2E_ACTIVITY_CODE, E2E_GUILDS, E2E_NO_EMAIL_USER } from "./fixtures";
 
 // Discord の Activity (#350)。SDK は Discord の iframe の外では動かないので、
 // 画面は入口の振り分けまで、認証はコード交換 → Bearer で api を呼べるところまでを確かめる
@@ -38,6 +38,16 @@ test.describe("Activity のログイン", () => {
       { headers: { authorization: `Bearer ${token}` } },
     );
     expect(notJoined.status()).toBe(403);
+  });
+
+  test("メールアドレスのない Discord アカウントでもログインできる", async ({
+    request,
+  }) => {
+    const signIn = await request.post("/api/auth/discord-activity/sign-in", {
+      data: { code: E2E_NO_EMAIL_USER.activityCode },
+    });
+    expect(signIn.status()).toBe(200);
+    expect(((await signIn.json()) as { token: string }).token).toContain(".");
   });
 
   test("不正なコードは 401 になる", async ({ request }) => {

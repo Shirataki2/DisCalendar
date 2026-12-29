@@ -10,6 +10,7 @@ import {
   E2E_EDITOR_ROLES,
   E2E_GUILDS,
   E2E_MANAGER_ROLE_ID,
+  E2E_NO_EMAIL_USER,
   E2E_USER,
   E2E_USER_ROLE_ID,
   type E2EGuild,
@@ -502,14 +503,17 @@ export function startDiscordMock(port: number): Promise<Server> {
       req.on("data", (chunk: Buffer) => chunks.push(chunk));
       req.on("end", () => {
         const form = new URLSearchParams(Buffer.concat(chunks).toString());
+        const noEmail = form.get("code") === E2E_NO_EMAIL_USER.activityCode;
         if (
           form.get("grant_type") !== "authorization_code" ||
-          form.get("code") !== E2E_ACTIVITY_CODE
+          (form.get("code") !== E2E_ACTIVITY_CODE && !noEmail)
         ) {
           return json(400, { error: "invalid_grant" });
         }
         json(200, {
-          access_token: E2E_USER.accessToken,
+          access_token: noEmail
+            ? E2E_NO_EMAIL_USER.accessToken
+            : E2E_USER.accessToken,
           token_type: "Bearer",
           expires_in: 604800,
           refresh_token: "e2e-activity-refresh-token",
@@ -538,6 +542,17 @@ export function startDiscordMock(port: number): Promise<Server> {
           discriminator: "0",
           email: E2E_USER.email,
           verified: true,
+        });
+      }
+      if (auth === `Bearer ${E2E_NO_EMAIL_USER.accessToken}`) {
+        return json(200, {
+          id: E2E_NO_EMAIL_USER.discordId,
+          username: "e2e-no-email",
+          global_name: null,
+          avatar: null,
+          discriminator: "0",
+          email: null,
+          verified: false,
         });
       }
       return json(401, { message: "401: Unauthorized", code: 0 });
