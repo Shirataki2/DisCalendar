@@ -75,7 +75,8 @@ import {
 
 const RESTRICTED_CHECKBOX_ID = "guild-settings-restricted";
 const NOTIFY_AT_START_CHECKBOX_ID = "guild-settings-notify-at-start";
-const CHANNEL_SELECT_ID = "guild-settings-channel";
+/** 投稿先の選択肢のうち「予定の通知先と同じ」の値 (フォームでは "")。チャンネル ID (数字) とは重ならない */
+const SAME_AS_NOTIFICATIONS = "same";
 
 /** 設定を取れていないときのフォーム初期値 (通常は RSC で hydrate 済みなので使われない) */
 const FALLBACK_CONFIG: Omit<GuildConfig, "guild_id"> = {
@@ -86,6 +87,8 @@ const FALLBACK_CONFIG: Omit<GuildConfig, "guild_id"> = {
   default_notifications: [],
   notification_channel_id: null,
   notification_channel_configured: false,
+  poll_channel_id: null,
+  poll_channel_configured: false,
 };
 
 /**
@@ -129,7 +132,7 @@ export function GuildGeneralSettings({ guildId }: { guildId: string }) {
     void refetchConfig();
   }, [refetchConfig]);
   // 取り直した設定をフォームに反映する。まだ何も触っていないときだけ置き換え、編集中の入力は消さない
-  // (編集後に届いた変更のうち、自分が触っていない編集制限・編集ロールは送らないので上書きしない (#456)。
+  // (編集後に届いた変更のうち、自分が触っていない編集制限・編集ロール・日程調整の投稿先は送らないので上書きしない (#456)。
   // それ以外の項目は「保存」で上書きされる。競合の解決までは持ち込まない)
   useEffect(() => {
     if (config && !isDirty) reset(configToFormValues(config));
@@ -186,6 +189,7 @@ export function GuildGeneralSettings({ guildId }: { guildId: string }) {
         formValuesToConfigInput(values, {
           editorRoles: rolesChanged,
           restricted: !!dirtyFields.restricted,
+          pollChannel: !!dirtyFields.pollChannelId,
         }),
       );
       reset(configToFormValues(updated));
@@ -359,6 +363,8 @@ export function GuildGeneralSettings({ guildId }: { guildId: string }) {
           canManage={canManage}
           currentChannelId={config?.notification_channel_id ?? null}
           configured={config?.notification_channel_configured ?? false}
+          currentPollChannelId={config?.poll_channel_id ?? null}
+          pollChannelConfigured={config?.poll_channel_configured ?? false}
         />
 
         <Separator />
@@ -469,19 +475,24 @@ export function GuildGeneralSettings({ guildId }: { guildId: string }) {
 
 /**
  * 通知の節 (#181): 通知先チャンネル (`/init` と同じ設定)、開始時刻の通知の ON/OFF、
- * 新しい予定の既定の事前通知。いずれも「保存」で反映する
+ * 日程調整の投稿先 (#478)、新しい予定の既定の事前通知。いずれも「保存」で反映する
  */
 function NotificationSection({
   guildId,
   canManage,
   currentChannelId,
   configured,
+  currentPollChannelId,
+  pollChannelConfigured,
 }: {
   guildId: string;
   canManage: boolean;
   currentChannelId: string | null;
   /** 通知先が設定済みか (管理権限が無いと ID は返らないので、これで案内を出し分ける) */
   configured: boolean;
+  currentPollChannelId: string | null;
+  /** 日程調整の投稿先が通知先とは別に設定されているか */
+  pollChannelConfigured: boolean;
 }) {
   const { t, language } = useLanguage();
   const { control } = useFormContext<GuildSettingsFormValues>();
@@ -510,6 +521,8 @@ function NotificationSection({
           name="notificationChannelId"
           render={({ field }) => (
             <ChannelField
+              id="guild-settings-channel"
+              label={t("通知先チャンネル")}
               guildId={guildId}
               value={field.value}
               onChange={field.onChange}
@@ -549,6 +562,27 @@ function NotificationSection({
             </div>
           </FieldContent>
         </Field>
+
+        <Controller
+          control={control}
+          name="pollChannelId"
+          render={({ field }) => (
+            <ChannelField
+              id="guild-settings-poll-channel"
+              label={t("日程調整の投稿先")}
+              description={t(
+                "日程調整の案内と投票メッセージを投稿します。投稿済みの投票メッセージは、変更後も元のチャンネルに残ります",
+              )}
+              sameAsNotifications
+              guildId={guildId}
+              value={field.value}
+              onChange={field.onChange}
+              currentChannelId={currentPollChannelId}
+              configured={pollChannelConfigured}
+              disabled={!canManage}
+            />
+          )}
+        />
       </div>
       <NotificationsField
         label={t("既定の事前通知")}
@@ -563,8 +597,12 @@ function NotificationSection({
   );
 }
 
-/** 通知先チャンネルの選択。Bot が投稿できないチャンネルは選べず、足りない権限を添える */
+/** 通知先・日程調整の投稿先チャンネルの選択。Bot が投稿できないチャンネルは選べず、足りない権限を添える */
 function ChannelField({
+  id,
+  label,
+  description,
+  sameAsNotifications = false,
   guildId,
   value,
   onChange,
@@ -572,13 +610,18 @@ function ChannelField({
   configured,
   disabled,
 }: {
+  id: string;
+  label: string;
+  description?: string;
+  /** 「予定の通知先と同じ」を選択肢に加える (value が "" のときの意味が「未設定」からこれに変わる) */
+  sameAsNotifications?: boolean;
   guildId: string;
   /** "" は未設定 */
   value: string;
   onChange: (value: string) => void;
-  /** 保存済みの通知先。一覧に無い (スレッドや削除済みの) チャンネルでも選択肢として残す */
+  /** 保存済みのチャンネル。一覧に無い (スレッドや削除済みの) チャンネルでも選択肢として残す */
   currentChannelId: string | null;
-  /** 通知先が設定済みか。管理権限が無いと ID (currentChannelId) は返らないので、これで表示を分ける */
+  /** チャンネルが設定済みか。管理権限が無いと ID (currentChannelId) は返らないので、これで表示を分ける */
   configured: boolean;
   disabled: boolean;
 }) {
@@ -592,7 +635,12 @@ function ChannelField({
     !channels.some((channel) => channel.id === currentChannelId)
       ? currentChannelId
       : null;
+  // 別のチャンネルが設定済みなのに ID が伏せられている人には「同じ」と見せず、設定済みの案内を出す
+  const showsSame = sameAsNotifications && (!configured || !disabled);
   const items = [
+    ...(showsSame
+      ? [{ value: SAME_AS_NOTIFICATIONS, label: t("予定の通知先と同じ") }]
+      : []),
     ...channels.map((channel) => ({
       value: channel.id,
       label: channelLabel(channel),
@@ -613,22 +661,22 @@ function ChannelField({
     <TooltipProvider>
       <Field data-disabled={disabled || undefined}>
         <div className="flex items-center gap-1">
-          <FieldLabel htmlFor={CHANNEL_SELECT_ID}>
-            {t("通知先チャンネル")}
-          </FieldLabel>
-          <SettingsHint label={t("通知先チャンネル")}>
+          <FieldLabel htmlFor={id}>{label}</FieldLabel>
+          <SettingsHint label={label}>
             {t(
               "Bot に「チャンネルを見る」「メッセージを送信」「埋め込みリンク」の権限があるテキストチャンネルを選べます。Discord 側でチャンネルや権限を変えた直後は、反映まで 1 分ほどかかることがあります。",
             )}
           </SettingsHint>
         </div>
         <Select
-          value={value || null}
-          onValueChange={(next) => onChange(next ?? "")}
+          value={value || (showsSame ? SAME_AS_NOTIFICATIONS : null)}
+          onValueChange={(next) =>
+            onChange(next === SAME_AS_NOTIFICATIONS ? "" : (next ?? ""))
+          }
           items={items}
           disabled={disabled || channelsQuery.isPending}
         >
-          <SelectTrigger id={CHANNEL_SELECT_ID} className="w-full min-w-0">
+          <SelectTrigger id={id} className="w-full min-w-0">
             <SelectValue
               placeholder={
                 channelsQuery.isPending
@@ -642,6 +690,11 @@ function ChannelField({
             />
           </SelectTrigger>
           <SelectContent lang={language}>
+            {showsSame && (
+              <SelectItem value={SAME_AS_NOTIFICATIONS}>
+                {t("予定の通知先と同じ")}
+              </SelectItem>
+            )}
             {groups.map((group) => (
               <SelectGroup key={group.category ?? ""}>
                 {group.category !== null && (
@@ -677,7 +730,10 @@ function ChannelField({
               { error: describeApiError(channelsQuery.error, language) },
             )}
           </FieldDescription>
-        ) : value === "" && !channelsQuery.isPending && !configured ? (
+        ) : value === "" &&
+          !sameAsNotifications &&
+          !channelsQuery.isPending &&
+          !configured ? (
           <FieldDescription>
             {t(
               "通知先が未設定のため、予定を作っても通知は届きません。チャンネルを選んで保存してください",
@@ -695,6 +751,8 @@ function ChannelField({
               },
             )}
           </FieldDescription>
+        ) : description ? (
+          <FieldDescription>{description}</FieldDescription>
         ) : null}
       </Field>
     </TooltipProvider>

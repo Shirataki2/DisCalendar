@@ -19,6 +19,8 @@ export const guildSettingsSchema = z.object({
   notifications: notificationsInputSchema,
   /** 通知先チャンネルの ID。"" は未設定 */
   notificationChannelId: z.string(),
+  /** 日程調整の投稿先チャンネルの ID (#478)。"" は予定の通知先と同じ */
+  pollChannelId: z.string(),
 });
 
 export type GuildSettingsFormValues = z.infer<typeof guildSettingsSchema>;
@@ -36,6 +38,7 @@ export function configToFormValues(
       ({ num, unit }) => ({ num, unit }),
     ),
     notificationChannelId: config.notification_channel_id ?? "",
+    pollChannelId: config.poll_channel_id ?? "",
   };
 }
 
@@ -43,12 +46,13 @@ export function configToFormValues(
 export interface ChangedGuildSettings {
   editorRoles?: boolean;
   restricted?: boolean;
+  pollChannel?: boolean;
 }
 
 /**
  * 未設定 ("") のままなら通知先は送らない (api 側で「変更しない」扱い)。
- * 編集制限と編集ロールは変えたときだけ送る。古いフォームから通知の設定などを保存したときに、
- * 別の管理者がその間に変えた編集制限を巻き戻さないため (#456)
+ * 編集制限・編集ロール・日程調整の投稿先は変えたときだけ送る。古いフォームから通知の設定などを保存したときに、
+ * 別の管理者がその間に変えた値を巻き戻さないため (#456)
  */
 export function formValuesToConfigInput(
   values: GuildSettingsFormValues,
@@ -62,6 +66,9 @@ export function formValuesToConfigInput(
     default_notifications: values.notifications,
     ...(values.notificationChannelId
       ? { notification_channel_id: values.notificationChannelId }
+      : {}),
+    ...(changed.pollChannel
+      ? { poll_channel_id: values.pollChannelId || null }
       : {}),
   };
 }

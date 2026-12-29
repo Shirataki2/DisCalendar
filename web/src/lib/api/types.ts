@@ -259,6 +259,13 @@ export interface GuildConfig {
   notification_channel_id: string | null;
   /** 通知先チャンネルが設定されているか。false なら通知は届かない */
   notification_channel_configured: boolean;
+  /**
+   * 日程調整の投稿先チャンネルの ID (#478)。null なら予定の通知先と同じ。
+   * notification_channel_id と同じく、サーバー管理権限を持つ人にだけ返る
+   */
+  poll_channel_id: string | null;
+  /** 日程調整の投稿先が通知先とは別に設定されているか (ID が伏せられていても分かるように) */
+  poll_channel_configured: boolean;
 }
 
 /**
@@ -272,6 +279,8 @@ export interface GuildConfigInput {
   notify_at_start?: boolean;
   default_notifications?: Notification[];
   notification_channel_id?: string;
+  /** 日程調整の投稿先 (#478)。null で予定の通知先と同じに戻す */
+  poll_channel_id?: string | null;
 }
 
 /** 通知の投稿に必要な権限 (api の `NotificationPermission`)。表示名は `lib/channel-permissions.ts` */

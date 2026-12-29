@@ -328,11 +328,11 @@ pub async fn get_config(
 ) -> Result<web::Json<GuildConfig>, ApiError> {
     let config = guilds::get_config(&state.pool, member.guild_id()).await?;
     // 一般メンバーには通知先の ID を見せない (`/init` でスタッフ専用チャンネルが設定されていると、
-    // チャンネル一覧では見えないチャンネルの ID がここから分かってしまう)
+    // チャンネル一覧では見えないチャンネルの ID がここから分かってしまう)。日程調整の投稿先も同じ
     Ok(web::Json(if member.permissions().can_manage_server() {
         config
     } else {
-        config.without_channel_id()
+        config.without_channel_ids()
     }))
 }
 
@@ -359,6 +359,14 @@ pub struct GuildConfigInput {
     #[serde(default)]
     #[schema(example = "782502586817314820")]
     pub notification_channel_id: Option<String>,
+    /// 日程調整の投稿先チャンネルの ID (#478)。条件は `notification_channel_id` と同じ。
+    /// `None` (省略) は維持、`Some(None)` (明示 `null`) は予定の通知先と同じに戻す
+    #[serde(
+        default,
+        deserialize_with = "crate::models::events::deserialize_optional_nullable_string"
+    )]
+    #[schema(value_type = Option<String>, example = "782502586817314821")]
+    pub poll_channel_id: Option<Option<String>>,
 }
 
 impl GuildConfigInput {
@@ -382,12 +390,19 @@ impl GuildConfigInput {
         if let Some(list) = &self.default_notifications {
             Notification::validate_list(list, "default_notifications", NOTIFICATIONS_MAX)?;
         }
-        if let Some(channel_id) = &self.notification_channel_id
-            && !is_snowflake(channel_id)
-        {
-            return Err(ApiError::BadRequest(
-                "notification_channel_id must be a snowflake".into(),
-            ));
+        for (field, channel_id) in [
+            (
+                "notification_channel_id",
+                self.notification_channel_id.as_deref(),
+            ),
+            (
+                "poll_channel_id",
+                self.poll_channel_id.as_ref().and_then(Option::as_deref),
+            ),
+        ] {
+            if channel_id.is_some_and(|id| !is_snowflake(id)) {
+                return Err(ApiError::BadRequest(format!("{field} must be a snowflake")));
+            }
         }
         Ok(())
     }
@@ -436,31 +451,27 @@ pub async fn put_config(
     let guild_id = member.guild_id();
     let current = guilds::get_config(&state.pool, guild_id).await?;
 
-    // 通知先は変えるときだけ Bot の投稿可否を確かめる。`/init` で設定したスレッドなど一覧に無い
+    // 通知先・日程調整の投稿先は変えるときだけ Bot の投稿可否を確かめる。`/init` で設定したスレッドなど一覧に無い
     // チャンネルが入っていても、他の設定の保存が止まらないようにする。
     // 一覧は本人に見えるチャンネルに絞ったもの (見えないチャンネルは「このギルドのチャンネルではない」と同じ扱い)
     let new_channel = body
         .notification_channel_id
         .as_deref()
         .filter(|id| current.notification_channel_id.as_deref() != Some(*id));
-    if let Some(channel_id) = new_channel {
+    let new_poll_channel = body
+        .poll_channel_id
+        .as_ref()
+        .map(Option::as_deref)
+        .filter(|id| current.poll_channel_id.as_deref() != *id);
+    if new_channel.is_some() || new_poll_channel.flatten().is_some() {
         let list = fetch_channels(&state, &member).await?;
-        let channel = list.iter().find(|c| c.id == channel_id).ok_or_else(|| {
-            ApiError::BadRequest(
-                "notification_channel_id must be a text or announcement channel of this guild"
-                    .into(),
-            )
-        })?;
-        if !channel.can_post {
-            return Err(ApiError::BadRequest(format!(
-                "the bot cannot post to this channel (missing permissions: {})",
-                channel
-                    .missing_permissions
-                    .iter()
-                    .map(|p| p.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )));
+        for (field, channel_id) in [
+            ("notification_channel_id", new_channel),
+            ("poll_channel_id", new_poll_channel.flatten()),
+        ] {
+            if let Some(channel_id) = channel_id {
+                ensure_postable(&list, field, channel_id)?;
+            }
         }
     }
 
@@ -486,6 +497,16 @@ pub async fn put_config(
             "notification channel set from the web"
         );
     }
+    if let Some(channel_id) = new_poll_channel {
+        guilds::set_poll_channel(&mut tx, guild_id, channel_id).await?;
+        tracing::info!(
+            guild_id,
+            channel_id = channel_id.unwrap_or("-"),
+            previous = current.poll_channel_id.as_deref().unwrap_or("-"),
+            user_id = %member.user.discord_user_id,
+            "poll channel set from the web"
+        );
+    }
     if let Some(locale) = &body.locale {
         // guilds は退出時に消えるため、利用者の設定は guild_config にも保持する。
         sqlx::query("UPDATE guild_config SET locale=$2 WHERE guild_id=$1")
@@ -502,6 +523,27 @@ pub async fn put_config(
     let config = guilds::get_config(&mut *tx, guild_id).await?;
     tx.commit().await?;
     Ok(web::Json(config))
+}
+
+/// 投稿先に指定されたチャンネルが一覧 (本人に見えるもの) にあり、Bot が投稿できることを確かめる
+fn ensure_postable(list: &[GuildChannel], field: &str, channel_id: &str) -> Result<(), ApiError> {
+    let channel = list.iter().find(|c| c.id == channel_id).ok_or_else(|| {
+        ApiError::BadRequest(format!(
+            "{field} must be a text or announcement channel of this guild"
+        ))
+    })?;
+    if !channel.can_post {
+        return Err(ApiError::BadRequest(format!(
+            "the bot cannot post to this channel (missing permissions: {})",
+            channel
+                .missing_permissions
+                .iter()
+                .map(|p| p.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )));
+    }
+    Ok(())
 }
 
 /// ギルドの予定の有無 (#377)
@@ -587,6 +629,7 @@ mod tests {
                 unit: NotificationUnit::Minutes,
             }]),
             notification_channel_id: Some("782502586817314820".to_owned()),
+            poll_channel_id: Some(Some("782502586817314821".to_owned())),
         }
     }
 
@@ -618,6 +661,11 @@ mod tests {
         assert_eq!(minimal.notify_at_start, None);
         assert_eq!(minimal.default_notifications, None);
         assert_eq!(minimal.notification_channel_id, None);
+        assert_eq!(minimal.poll_channel_id, None);
+        // 明示的な null は「通知先と同じに戻す」で、省略とは区別する (#478)
+        let reset: GuildConfigInput = serde_json::from_str(r#"{"poll_channel_id": null}"#).unwrap();
+        assert!(reset.validate().is_ok());
+        assert_eq!(reset.poll_channel_id, Some(None));
     }
 
     #[test]
@@ -657,6 +705,9 @@ mod tests {
         for id in ["", "general", "1/2", "-1", "123456789012345678901"] {
             let mut i = input();
             i.notification_channel_id = Some(id.to_owned());
+            assert!(i.validate().is_err(), "{id}");
+            let mut i = input();
+            i.poll_channel_id = Some(Some(id.to_owned()));
             assert!(i.validate().is_err(), "{id}");
         }
     }

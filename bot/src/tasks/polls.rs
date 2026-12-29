@@ -56,7 +56,8 @@ async fn tick(http: &serenity::Http, data: &Data) -> Result<(), BotError> {
         AND (s.message_id IS NOT NULL OR (p.status='open' AND (p.deadline IS NULL OR p.deadline>$1)))
         AND (s.poll_id IS NULL OR s.synced_revision<>p.discord_revision
              OR (NOT s.closed AND (p.status<>'open' OR p.deadline<=$1)))
-        AND (s.message_id IS NOT NULL OR EXISTS (SELECT 1 FROM event_settings es WHERE es.guild_id=p.guild_id))
+        AND (s.message_id IS NOT NULL OR EXISTS (SELECT 1 FROM event_settings es WHERE es.guild_id=p.guild_id)
+             OR EXISTS (SELECT 1 FROM guild_config gc WHERE gc.guild_id=p.guild_id AND gc.poll_channel_id IS NOT NULL))
         ORDER BY COALESCE(s.next_attempt_at,'epoch'),p.id LIMIT 20
     "#).bind(now_jst()).fetch_all(&data.pool).await?;
     // ponytail: 15秒ごとに最大20件を逐次処理。滞留が観測されたら同時送信を最大4件にする。
@@ -123,11 +124,12 @@ pub(crate) async fn sync_one(
     let channel = if let Some(post) = post.as_ref().filter(|post| post.message_id.is_some()) {
         post.channel_id.clone()
     } else {
+        // 日程調整専用の投稿先が無ければ予定の通知先 (#478)。api の GuildConfig::poll_destination と同じ決め方
         let channel: Option<String> = sqlx::query_scalar(
-            "SELECT channel_id FROM event_settings WHERE guild_id=$1 ORDER BY id LIMIT 1",
+            "SELECT COALESCE((SELECT poll_channel_id FROM guild_config WHERE guild_id=$1),(SELECT channel_id FROM event_settings WHERE guild_id=$1 ORDER BY id LIMIT 1))",
         )
         .bind(&poll.guild_id)
-        .fetch_optional(&mut *tx)
+        .fetch_one(&mut *tx)
         .await?;
         let Some(channel) = channel else {
             return Ok(());
@@ -569,6 +571,41 @@ mod db_tests {
             .proxy("http://127.0.0.1:1")
             .ratelimiter_disabled(true)
             .build();
+
+        // 日程調整専用の投稿先があればそちらを優先し、通知先が未設定のサーバーでも投稿の対象にする (#478)。
+        sqlx::query(
+            "INSERT INTO guild_config(guild_id,poll_channel_id) VALUES ('1','8'),('3','9')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE schedule_poll_posts SET next_attempt_at='epoch' WHERE poll_id=1")
+            .execute(&pool)
+            .await
+            .unwrap();
+        tick(&http, &data).await.unwrap();
+        let channels: Vec<(i32, String)> =
+            sqlx::query_as("SELECT poll_id,channel_id FROM schedule_poll_posts ORDER BY poll_id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(channels, [(1, "8".to_owned()), (3, "9".to_owned())]);
+        // 専用の投稿先を外すと、予定の通知先に戻る。
+        sqlx::query("UPDATE guild_config SET poll_channel_id=NULL WHERE guild_id='1'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE schedule_poll_posts SET next_attempt_at='epoch' WHERE poll_id=1")
+            .execute(&pool)
+            .await
+            .unwrap();
+        tick(&http, &data).await.unwrap();
+        let channel: String =
+            sqlx::query_scalar("SELECT channel_id FROM schedule_poll_posts WHERE poll_id=1")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(channel, "6");
 
         // 初回失敗後に締切を迎えた調整は、キューにも送信直前にも除外する。
         sqlx::query("UPDATE schedule_polls SET status='closed' WHERE id=1")

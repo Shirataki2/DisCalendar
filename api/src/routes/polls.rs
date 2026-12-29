@@ -211,7 +211,7 @@ pub async fn confirm(
 async fn announce(state: &AppState, poll: &PollDetail, confirmed: bool) -> String {
     let result: Result<&str, ApiError> = async {
         let config = guilds::get_config(&state.pool, &poll.poll.guild_id).await?;
-        let Some(channel) = config.notification_channel_id else {
+        let Some(channel) = config.poll_destination() else {
             return Ok("not_configured");
         };
         let locale = crate::i18n::Locale::resolve(&config.locale);
@@ -234,10 +234,7 @@ async fn announce(state: &AppState, poll: &PollDetail, confirmed: bool) -> Strin
         );
         state
             .discord
-            .post_poll_announcement(
-                &channel,
-                &announcement(locale, poll, label, &deadline, &url),
-            )
+            .post_poll_announcement(channel, &announcement(locale, poll, label, &deadline, &url))
             .await?;
         Ok("sent")
     }

@@ -43,8 +43,8 @@ curl などからは cookie の値をそのまま `Authorization: Bearer <value>
 | GET | `/guilds/{guild_id}/@me/permissions` | 自分のギルド権限 (`can_manage_server` と、編集ロール・restricted を含む `can_edit_events` など) |
 | GET | `/guilds/{guild_id}/roles` | 編集許可に選べるロール (ID・名前・色・位置)。所属メンバーのみ。@everyone・managed は除外、位置の降順。ギルドの既存キャッシュを共有 (#170) |
 | GET | `/guilds/{guild_id}/channels` | 通知先に選べるチャンネル (テキスト / アナウンス) と Bot がそこに投稿できるか (`can_post` と足りない権限)。返すのは呼び出した本人に「チャンネルを見る」があるチャンネルだけ。Discord の応答を 1 分キャッシュ (#181) |
-| GET | `/guilds/{guild_id}/config` | ギルド設定 (`restricted` / `editor_role_ids` / `notify_at_start` / `default_notifications` / `notification_channel_id` / `notification_channel_configured`)。通知先は `/init` と同じ `event_settings` の先頭の行で、ID は管理権限を持つ呼び出し元にだけ返す (それ以外は設定済みかどうかだけ) |
-| PUT | `/guilds/{guild_id}/config` | ギルド設定の更新 (管理権限が必要)。`restricted` 以外は省略すると変更しない。`editor_role_ids` は最大25件、空配列で全解除。指定されたロールは同一ギルドの選択可能なロールか確認する。通知先を変えるときは Bot が投稿できるチャンネルか確認し、できなければ 400 (#181) |
+| GET | `/guilds/{guild_id}/config` | ギルド設定 (`restricted` / `editor_role_ids` / `notify_at_start` / `default_notifications` / `notification_channel_id` / `notification_channel_configured` / `poll_channel_id` / `poll_channel_configured`)。通知先は `/init` と同じ `event_settings` の先頭の行で、ID は管理権限を持つ呼び出し元にだけ返す (それ以外は設定済みかどうかだけ)。`poll_channel_id` は日程調整の投稿先で、null なら通知先と同じ。ID の扱いは通知先と同じ (#478) |
+| PUT | `/guilds/{guild_id}/config` | ギルド設定の更新 (管理権限が必要)。`restricted` 以外は省略すると変更しない。`editor_role_ids` は最大25件、空配列で全解除。指定されたロールは同一ギルドの選択可能なロールか確認する。通知先を変えるときは Bot が投稿できるチャンネルか確認し、できなければ 400 (#181)。`poll_channel_id` も同じ確認をし、明示的な `null` で通知先と同じに戻す (#478) |
 | GET / PUT | `/guilds/{guild_id}/digest` | まとめ投稿の設定。GET はメンバー、PUT はサーバー管理権限が必要。`daily_enabled` / `daily_time` / `weekly_enabled` / `weekly_day` / `weekly_time` / `skip_empty` を全て指定。時刻は JST の `HH:mm`、曜日は月曜=0〜日曜=6。有効化には通知先設定が必要。Bot の投稿済み日付は変更しない |
 | GET | `/events/{guild_id}?start=&end=` | 期間に重なる予定 |
 | POST | `/events/{guild_id}` | 予定の作成 (201) |
@@ -206,6 +206,7 @@ PUT は `expected_version` を必須とし、未変更の候補IDと回答を保
 既存の予定作成処理を通し、予定・確定状態・Webhookを同じトランザクションで保存する。
 編集・削除・確定は既存のギルド単位writerロックで直列化し、投票とは親の行ロックで排他する。
 メンバー名照会は予定の操作者に加え、同じギルドの日程調整の作成者・回答者だけを許可する。
+案内は `guild_config.poll_channel_id` (無ければ予定の通知先) に投稿する (#478)。
 作成・確定レスポンスの `announcement` は `sent` / `not_configured` / `failed`。投稿失敗で保存は取り消さない。
 戻す場合は `rollback/20260929092000_drop_poll_vote_user_index.sql` →
 `rollback/20260929091000_drop_poll_confirmed_event_index.sql` →

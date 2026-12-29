@@ -11,6 +11,7 @@ const RESTRICTED_LABEL =
   "予定の編集を管理権限または指定ロールのあるメンバーに限定する";
 const NOTIFY_AT_START_LABEL = "開始時刻に通知する";
 const CHANNEL_LABEL = "通知先チャンネル";
+const POLL_CHANNEL_LABEL = "日程調整の投稿先";
 const configApi = `/local/api/guilds/${E2E_GUILDS.admin.id}/config`;
 
 const openSettings = (page: Page) => openGuildSettings(page);
@@ -301,6 +302,64 @@ test.describe("通知の設定 (#181)", () => {
     expect(await after.json()).toMatchObject({
       notification_channel_id: E2E_CHANNELS.general.id,
     });
+  });
+
+  test("日程調整の投稿先を別のチャンネルにでき、通知先と同じに戻せる (#478)", async ({
+    page,
+  }) => {
+    const reset = await page.request.put(configApi, {
+      data: {
+        notification_channel_id: E2E_CHANNELS.general.id,
+        poll_channel_id: null,
+      },
+    });
+    expect(reset.status()).toBe(200);
+    await page.goto(`/dashboard/${E2E_GUILDS.admin.id}`);
+    const settings = await openSettings(page);
+    const select = settings.getByRole("combobox", { name: POLL_CHANNEL_LABEL });
+    await expect(select).toContainText("予定の通知先と同じ");
+    await expect(select).toBeEnabled();
+    await select.click();
+    await page
+      .getByRole("listbox")
+      .getByRole("option", { name: `#${E2E_CHANNELS.notices.name}` })
+      .click();
+    await saveSettings(page, settings);
+    const config = await page.request.get(configApi);
+    expect(await config.json()).toMatchObject({
+      notification_channel_id: E2E_CHANNELS.general.id,
+      poll_channel_id: E2E_CHANNELS.notices.id,
+    });
+
+    // 開いている間に別の管理者が変えても、触っていない投稿先は送らないので巻き戻さない
+    await page.reload();
+    const reopened = page.getByRole("main");
+    const again = reopened.getByRole("combobox", { name: POLL_CHANNEL_LABEL });
+    await expect(again).toContainText(`#${E2E_CHANNELS.notices.name}`);
+    const save = reopened.getByRole("button", { name: "保存", exact: true });
+    await expect(save).toBeEnabled();
+    await page.request.put(configApi, {
+      data: { poll_channel_id: E2E_CHANNELS.general.id },
+    });
+    await saveSettings(page, reopened);
+    expect(await (await page.request.get(configApi)).json()).toMatchObject({
+      poll_channel_id: E2E_CHANNELS.general.id,
+    });
+    await expect(again).toContainText(`#${E2E_CHANNELS.general.name}`);
+
+    await again.click();
+    await page.getByRole("option", { name: "予定の通知先と同じ" }).click();
+    await saveSettings(page, reopened);
+    expect(await (await page.request.get(configApi)).json()).toMatchObject({
+      notification_channel_id: E2E_CHANNELS.general.id,
+      poll_channel_id: null,
+      poll_channel_configured: false,
+    });
+
+    const staffOnly = await page.request.put(configApi, {
+      data: { poll_channel_id: E2E_CHANNELS.staffOnly.id },
+    });
+    expect(staffOnly.status()).toBe(400);
   });
 
   test("API は Bot が投稿できないチャンネルや不正な通知設定を拒否する (表示だけの制御ではない)", async ({

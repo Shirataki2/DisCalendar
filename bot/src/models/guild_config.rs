@@ -15,6 +15,8 @@ pub struct GuildConfig {
     /// web で予定を新規作成するときの事前通知の初期値 (#181)。Bot の `/create` では使わない
     /// (引数で指定しなければ事前通知なし、のままにしておく)
     pub default_notifications: Vec<Notification>,
+    /// 日程調整の投稿先チャンネル (#478)。`None` なら予定の通知先 (`event_settings`) に投稿する
+    pub poll_channel_id: Option<String>,
 }
 
 impl Default for GuildConfig {
@@ -28,6 +30,7 @@ impl Default for GuildConfig {
                 Notification::new(1, super::notifications::NotificationUnit::Days),
                 Notification::new(1, super::notifications::NotificationUnit::Hours),
             ],
+            poll_channel_id: None,
         }
     }
 }
@@ -35,7 +38,7 @@ impl Default for GuildConfig {
 /// ギルドの設定。行が無ければ既定値 (restricted = false、開始時刻に通知する)
 pub async fn get(pool: &PgPool, guild_id: &str) -> sqlx::Result<GuildConfig> {
     let row = sqlx::query!(
-        "SELECT restricted, editor_role_ids, notify_at_start, default_notifications FROM guild_config WHERE guild_id = $1",
+        "SELECT restricted, editor_role_ids, notify_at_start, default_notifications, poll_channel_id FROM guild_config WHERE guild_id = $1",
         guild_id
     )
     .fetch_optional(pool)
@@ -45,6 +48,7 @@ pub async fn get(pool: &PgPool, guild_id: &str) -> sqlx::Result<GuildConfig> {
         editor_role_ids: row.editor_role_ids,
         notify_at_start: row.notify_at_start,
         default_notifications: Notification::decode_all(&row.default_notifications),
+        poll_channel_id: row.poll_channel_id,
     }))
 }
 

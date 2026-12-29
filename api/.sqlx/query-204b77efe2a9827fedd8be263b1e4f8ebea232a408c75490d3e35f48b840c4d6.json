@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO guild_config (guild_id, poll_channel_id) VALUES ($1, $2)\n        ON CONFLICT (guild_id) DO UPDATE SET poll_channel_id = EXCLUDED.poll_channel_id\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "204b77efe2a9827fedd8be263b1e4f8ebea232a408c75490d3e35f48b840c4d6"
+}

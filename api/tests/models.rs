@@ -609,7 +609,7 @@ async fn notification_channel_is_shared_with_the_bot_init_rows(pool: PgPool) {
     );
     assert!(config.notification_channel_configured);
     // 管理権限のない呼び出し元には ID を伏せるが、設定済みであることは残る
-    let masked = config.without_channel_id();
+    let masked = config.without_channel_ids();
     assert_eq!(masked.notification_channel_id, None);
     assert!(masked.notification_channel_configured);
 
@@ -642,6 +642,56 @@ async fn notification_channel_is_shared_with_the_bot_init_rows(pool: PgPool) {
             .notification_channel_id,
         None
     );
+}
+
+/// 日程調整の投稿先 (#478): 未設定なら予定の通知先を使い、設定しても通知先は変わらない
+#[sqlx::test(migrations = "./migrations")]
+async fn poll_channel_falls_back_to_the_notification_channel(pool: PgPool) {
+    let mut conn = pool.acquire().await.unwrap();
+    let config = guilds::get_config(&pool, GUILD).await.unwrap();
+    assert_eq!(config.poll_destination(), None);
+    assert!(!config.poll_channel_configured);
+
+    guilds::set_notification_channel(&mut conn, GUILD, "333333333333333333")
+        .await
+        .unwrap();
+    let config = guilds::get_config(&pool, GUILD).await.unwrap();
+    assert_eq!(config.poll_destination(), Some("333333333333333333"));
+    assert!(!config.poll_channel_configured);
+
+    // 行が無いギルドでも設定でき、他の項目は既定値のまま
+    guilds::set_poll_channel(&mut conn, GUILD, Some("444444444444444444"))
+        .await
+        .unwrap();
+    let config = guilds::get_config(&pool, GUILD).await.unwrap();
+    assert_eq!(config.poll_destination(), Some("444444444444444444"));
+    assert!(config.poll_channel_configured);
+    assert_eq!(
+        config.notification_channel_id.as_deref(),
+        Some("333333333333333333")
+    );
+    assert!(!config.restricted);
+    assert!(config.notify_at_start);
+
+    // 他の設定の保存では消えない
+    set_restricted(&pool, true).await;
+    let config = guilds::get_config(&pool, GUILD).await.unwrap();
+    assert_eq!(
+        config.poll_channel_id.as_deref(),
+        Some("444444444444444444")
+    );
+    // 管理権限のない呼び出し元には ID を伏せるが、設定済みであることは残る
+    let masked = config.without_channel_ids();
+    assert_eq!(masked.poll_channel_id, None);
+    assert!(masked.poll_channel_configured);
+
+    // 通知先と同じに戻せる
+    guilds::set_poll_channel(&mut conn, GUILD, None)
+        .await
+        .unwrap();
+    let config = guilds::get_config(&pool, GUILD).await.unwrap();
+    assert_eq!(config.poll_destination(), Some("333333333333333333"));
+    assert!(config.restricted);
 }
 
 #[sqlx::test(migrations = "./migrations")]

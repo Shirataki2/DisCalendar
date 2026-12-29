@@ -124,7 +124,7 @@ impl From<EventRow> for Event {
 }
 
 /// JSON でキー省略 (`None`) と明示的な `null` (`Some(None)`) を区別するデシリアライザ
-fn deserialize_optional_nullable_string<'de, D>(
+pub(crate) fn deserialize_optional_nullable_string<'de, D>(
     deserializer: D,
 ) -> Result<Option<Option<String>>, D::Error>
 where

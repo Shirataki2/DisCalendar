@@ -17,6 +17,8 @@ test("編集ロールは変更時だけ送り、空配列で解除する", () =>
     notification_channel_id: null,
     locale: "ja",
     notification_channel_configured: false,
+    poll_channel_id: null,
+    poll_channel_configured: false,
   });
   expect(values.editorRoleIds).toEqual(["123"]);
   expect(formValuesToConfigInput(values)).not.toHaveProperty("editor_role_ids");
