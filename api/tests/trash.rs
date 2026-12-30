@@ -122,6 +122,18 @@ async fn trashed_events_do_not_appear_anywhere(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(joined.iter().map(|e| e.id).collect::<Vec<_>>(), [kept]);
+    // 予定検索 (#488)
+    let found = events::search(
+        &pool,
+        GUILD,
+        "予定",
+        events::SearchScope::All,
+        from,
+        events::SEARCH_LIMIT,
+    )
+    .await
+    .unwrap();
+    assert_eq!(found.iter().map(|e| e.id).collect::<Vec<_>>(), [kept]);
     // iCal フィード
     let feed = events::list_for_feed(&pool, GUILD, from).await.unwrap();
     assert_eq!(feed.iter().map(|e| e.id).collect::<Vec<_>>(), [kept]);

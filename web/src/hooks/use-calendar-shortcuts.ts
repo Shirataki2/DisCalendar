@@ -12,13 +12,15 @@ interface Options {
   calendarRef: RefObject<CalendarRef | null>;
   /** "n" で呼ぶ。渡さなければ (閲覧のみ・横断カレンダー) "n" は何もしない */
   onCreate?: () => void;
+  /** "/" で呼ぶ。渡さなければ (横断カレンダー・管理コンソール・練習用) "/" は何もしない */
+  onSearch?: () => void;
 }
 
 /**
  * 開いているダイアログ・ドロワー (Sheet)・確認ダイアログ。モーダルはフォーカスを閉じ込めるので
  * 普段は keydown の target で弾けるが、開く途中などフォーカスが外にある瞬間の保険として DOM でも見る
  */
-const OPEN_OVERLAY_SELECTOR =
+export const OPEN_OVERLAY_SELECTOR =
   ':is([data-slot="dialog-content"], [data-slot="sheet-content"], [data-slot="alert-dialog-content"])[data-open]';
 
 /**
@@ -27,10 +29,14 @@ const OPEN_OVERLAY_SELECTOR =
  * 期間の移動とビューの切替は FullCalendar の API を呼ぶだけで、ビューや予定の取得の仕組みは変えない。
  * Esc は Base UI のダイアログ / ポップオーバーが既定で閉じるので、ここでは扱わない
  */
-export function useCalendarShortcuts({ calendarRef, onCreate }: Options): void {
+export function useCalendarShortcuts({
+  calendarRef,
+  onCreate,
+  onSearch,
+}: Options): void {
   const openHelp = useOpenKeyboardShortcuts();
 
-  // 最新の onCreate / openHelp を使いつつ、リスナーの付け外しは 1 回で済ませる
+  // 最新の onCreate / onSearch / openHelp を使いつつ、リスナーの付け外しは 1 回で済ませる
   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented) return;
     const action = resolveCalendarShortcut(event);
@@ -59,6 +65,10 @@ export function useCalendarShortcuts({ calendarRef, onCreate }: Options): void {
       case "create":
         if (!onCreate) return;
         onCreate();
+        break;
+      case "search":
+        if (!onSearch) return;
+        onSearch();
         break;
       case "help":
         if (!openHelp) return;

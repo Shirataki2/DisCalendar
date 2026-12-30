@@ -15,9 +15,11 @@ import jaLocale from "@fullcalendar/react/locales/ja";
 import classicThemePlugin from "@fullcalendar/react/themes/classic";
 import timeGridPlugin from "@fullcalendar/react/timegrid";
 import { addHours, format, startOfHour } from "date-fns";
+import { SearchIcon } from "lucide-react";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDateJump } from "@/components/calendar-date-jump";
 import { useLanguage } from "@/components/language-provider";
+import { Button } from "@/components/ui/button";
 import {
   readCalendarSettings,
   readLastCalendarView,
@@ -170,8 +172,9 @@ export const calendarBaseOptions = {
   listDayHeaderClass,
   headerToolbar: {
     start: "prev,next today",
-    // dateJump は日付を指定して移動するボタン (#59)。中身は useCalendarToolbarElements が渡す
-    center: "title dateJump",
+    // dateJump は日付を指定して移動するボタン (#59)、search は予定の検索 (#488)。
+    // 中身は useCalendarToolbarElements が渡す (渡さない要素は何も出ない)
+    center: "title dateJump search",
     end: "dayGridMonth,timeGridWeek,timeGridFourDay,timeGridDay,listMonth",
   },
   views: {
@@ -282,15 +285,33 @@ export function useLocalizedCalendarOptions(): CalendarOptions {
 }
 
 /**
- * ヘッダツールバーに置く独自の要素 (headerToolbar の dateJump)。
- * 中身がカレンダーの API を呼ぶので、calendarBaseOptions (静的) ではなく各コンポーネントから渡す
+ * ヘッダツールバーに置く独自の要素 (headerToolbar の dateJump / search)。
+ * 中身がカレンダーの API を呼ぶので、calendarBaseOptions (静的) ではなく各コンポーネントから渡す。
+ * `onSearch` は参照を固定して渡す。渡さなければ (横断カレンダーなど) 検索ボタンは出ない
  */
 export function useCalendarToolbarElements(
   calendarRef: RefObject<CalendarRef | null>,
+  onSearch?: () => void,
 ): NonNullable<CalendarOptions["toolbarElements"]> {
+  const { t } = useLanguage();
   return useMemo(
-    () => ({ dateJump: <CalendarDateJump calendarRef={calendarRef} /> }),
-    [calendarRef],
+    () => ({
+      dateJump: <CalendarDateJump calendarRef={calendarRef} />,
+      ...(onSearch && {
+        search: (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t("予定を検索")}
+            title={`${t("予定を検索")} (/)`}
+            onClick={onSearch}
+          >
+            <SearchIcon />
+          </Button>
+        ),
+      }),
+    }),
+    [calendarRef, onSearch, t],
   );
 }
 

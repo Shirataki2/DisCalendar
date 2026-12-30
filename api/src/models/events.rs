@@ -1,16 +1,18 @@
-use chrono::NaiveDateTime;
+use chrono::{Duration, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{PgExecutor, PgPool};
 use utoipa::ToSchema;
 
 use super::{
+    like_pattern,
     notification_mentions::{self, NotificationMention},
     notifications::{NOTIFICATION_NUM_MAX, NOTIFICATION_NUM_MIN, Notification},
 };
 use crate::{
     discord::{DiscordEventEntityType, is_snowflake},
     error::ApiError,
+    recurrence::{LOOKAHEAD_DAYS, LOOKBACK_DAYS},
 };
 
 /// タイトルの最大文字数 (旧 Web のフォームと同じ)
@@ -18,6 +20,10 @@ pub const NAME_MAX_CHARS: usize = 32;
 pub const DESCRIPTION_MAX_CHARS: usize = 1000;
 pub const LOCATION_MAX_CHARS: usize = 200;
 pub const NOTIFICATIONS_MAX: usize = 10;
+/// 予定検索 (#488) のキーワードの最大文字数 (Bot の `/search` と同じ)
+pub const SEARCH_KEYWORD_MAX_CHARS: usize = 100;
+/// 予定検索 (#488) が返す件数の上限 (Bot の `/search` と同じ)
+pub const SEARCH_LIMIT: i64 = 100;
 
 /// `events` テーブルの行
 #[derive(Debug, Serialize, sqlx::FromRow)]
@@ -391,6 +397,64 @@ pub async fn list_between(
         guild_id,
         start,
         end
+    )
+    .fetch_all(pool)
+    .await
+}
+
+/// 予定検索 (#488) の範囲。判定は Bot の `/search` と同じく開始日時で分ける
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum SearchScope {
+    /// これから始まる予定
+    #[default]
+    Future,
+    /// すでに始まった予定
+    Past,
+    All,
+}
+
+/// タイトル・説明・場所のいずれかにキーワードを含む予定 (大文字・小文字を区別しない部分一致、#488)。
+/// 過去は新しい順、それ以外は開始日時順で、最大 `limit` 件。
+///
+/// 繰り返し予定は、過去 [`LOOKBACK_DAYS`] 日〜未来 [`LOOKAHEAD_DAYS`] 日の回だけを対象にする。
+/// その外の回は「誰かがその月を開いたことがあるか」で行の有無が変わり、結果が安定しないため (Bot と同じ)
+pub async fn search(
+    pool: &PgPool,
+    guild_id: &str,
+    keyword: &str,
+    scope: SearchScope,
+    now: NaiveDateTime,
+    limit: i64,
+) -> sqlx::Result<Vec<EventRow>> {
+    let from = (scope == SearchScope::Future).then_some(now);
+    let until = (scope == SearchScope::Past).then_some(now);
+    sqlx::query_as!(
+        EventRow,
+        r#"
+        SELECT e.id, e.guild_id, e.name, e.description, e.location, e.notifications, e.notification_mentions, e.color, e.is_all_day,
+               e.start_at, e.end_at, e.created_at, e.created_by, e.updated_by, e.updated_at,
+               l.scheduled_event_id AS "discord_scheduled_event_id?",
+               l.entity_type AS "discord_scheduled_event_entity_type?",
+               l.channel_id AS "discord_scheduled_event_channel_id?"
+        FROM events e
+        LEFT JOIN event_discord_links l ON l.event_id = e.id
+        WHERE e.guild_id = $1 AND e.deleted_at IS NULL
+          AND (e.name ILIKE $2 ESCAPE '\' OR e.description ILIKE $2 ESCAPE '\' OR e.location ILIKE $2 ESCAPE '\')
+          AND ($3::timestamp IS NULL OR e.start_at >= $3)
+          AND ($4::timestamp IS NULL OR e.start_at <= $4)
+          AND (e.series_id IS NULL OR (e.end_at >= $5 AND e.start_at < $6))
+        ORDER BY CASE WHEN $7 THEN e.start_at END DESC, CASE WHEN $7 THEN e.id END DESC, e.start_at, e.id
+        LIMIT $8
+        "#,
+        guild_id,
+        like_pattern(keyword),
+        from,
+        until,
+        now - Duration::days(LOOKBACK_DAYS),
+        now + Duration::days(LOOKAHEAD_DAYS),
+        scope == SearchScope::Past,
+        limit
     )
     .fetch_all(pool)
     .await

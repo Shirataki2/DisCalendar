@@ -22,7 +22,7 @@ use crate::{
         attachments,
         event_history::{self as history_model, EventHistoryEntry},
         event_links,
-        events::{self, Event, EventInput, TrashCursor, TrashedEvent},
+        events::{self, Event, EventInput, SearchScope, TrashCursor, TrashedEvent},
         guilds, now_jst,
     },
     state::AppState,
@@ -217,6 +217,95 @@ pub async fn list(
     )
     .await;
     Ok(web::Json(events))
+}
+
+#[derive(Deserialize, IntoParams)]
+pub struct SearchQuery {
+    /// キーワード (前後の空白を除いて 1〜100 文字。タイトル・説明・場所の部分一致で、大文字・小文字は区別しない)
+    #[param(example = "定例")]
+    pub q: String,
+    /// 検索する予定の範囲 (省略時は未来)
+    #[serde(default)]
+    #[param(inline)]
+    pub scope: SearchScope,
+}
+
+impl SearchQuery {
+    /// 検証済みのキーワード
+    fn keyword(&self) -> Result<&str, ApiError> {
+        let keyword = self.q.trim();
+        if keyword.is_empty() {
+            return Err(ApiError::BadRequest("q is required".into()));
+        }
+        if keyword.chars().count() > events::SEARCH_KEYWORD_MAX_CHARS {
+            return Err(ApiError::BadRequest(format!(
+                "q must be at most {} characters",
+                events::SEARCH_KEYWORD_MAX_CHARS
+            )));
+        }
+        // Postgres の text は NUL を持てず、そのまま渡すと 500 になる
+        if keyword.contains('\0') {
+            return Err(ApiError::BadRequest(
+                "q must not contain NUL characters".into(),
+            ));
+        }
+        Ok(keyword)
+    }
+}
+
+/// 予定検索 (#488) の結果
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SearchResult {
+    /// 過去は新しい順、それ以外は開始日時順
+    pub events: Vec<Event>,
+    /// 上限 ([`events::SEARCH_LIMIT`] 件) を超えて切り詰めたか
+    pub truncated: bool,
+}
+
+/// サーバー内の全期間の予定をキーワードで検索する (#488)。
+/// 閲覧は予定の一覧と同じくメンバー全員。範囲・上限・繰り返し予定の扱いは Bot の `/search` と揃える
+/// (web は場所も対象にする)
+#[utoipa::path(
+    tag = "events",
+    params(("guild_id" = String, Path, description = "ギルド ID"), SearchQuery),
+    responses(
+        (status = 200, body = SearchResult),
+        (status = 400, body = ErrorBody),
+        (status = 401, body = ErrorBody),
+        (status = 403, body = ErrorBody),
+    )
+)]
+#[get("/{guild_id}/search")]
+pub async fn search(
+    member: GuildMember,
+    query: web::Query<SearchQuery>,
+    state: web::Data<AppState>,
+) -> Result<web::Json<SearchResult>, ApiError> {
+    let keyword = query.keyword()?;
+    let guild_id = member.guild_id();
+    let now = now_jst();
+    crate::recurring_events::ensure_range(
+        &state.pool,
+        guild_id,
+        now - Duration::days(crate::recurrence::LOOKBACK_DAYS),
+        now + Duration::days(crate::recurrence::LOOKAHEAD_DAYS),
+    )
+    .await?;
+    // 上限を超えたかを知るために 1 件多く読む
+    let mut rows = events::search(
+        &state.pool,
+        guild_id,
+        keyword,
+        query.scope,
+        now,
+        events::SEARCH_LIMIT + 1,
+    )
+    .await?;
+    let truncated = rows.len() as i64 > events::SEARCH_LIMIT;
+    rows.truncate(events::SEARCH_LIMIT as usize);
+    let mut events = crate::recurring::decorate_all(&state.pool, rows).await?;
+    redact_event_channels(&state.discord, guild_id, &member.access, &mut events).await;
+    Ok(web::Json(SearchResult { events, truncated }))
 }
 
 /// 予定の作成

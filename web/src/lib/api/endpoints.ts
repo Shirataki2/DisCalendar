@@ -23,6 +23,8 @@ import type {
   EventAttachment,
   EventChannel,
   EventHistoryEntry,
+  EventSearchResult,
+  EventSearchScope,
   ExternalCalendar,
   ExternalCalendarInput,
   ExternalCalendarResult,
@@ -214,6 +216,17 @@ export function createApi(request: ApiFetcher) {
           method: "DELETE",
         }),
     },
+    /** サーバー内の全期間の予定のキーワード検索 (#488)。最大 100 件 */
+    searchEvents: (
+      guildId: string,
+      keyword: string,
+      scope: EventSearchScope,
+      signal?: AbortSignal,
+    ) =>
+      request<EventSearchResult>(
+        `/events/${guildId}/search?${new URLSearchParams({ q: keyword, scope })}`,
+        { signal },
+      ),
     /** 予定の変更履歴 (#165)。新しい順に最大 50 件 */
     eventHistory: (guildId: string, eventId: number, signal?: AbortSignal) =>
       request<EventHistoryEntry[]>(`/events/${guildId}/${eventId}/history`, {

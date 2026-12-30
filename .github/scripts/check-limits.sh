@@ -16,6 +16,8 @@ LIMITS=(
   "タイトルの文字数|web/src/lib/event-form.ts:NAME_MAX_CHARS|api/src/models/events.rs:NAME_MAX_CHARS|bot/src/models/events.rs:NAME_MAX_CHARS"
   "説明の文字数|web/src/lib/event-form.ts:DESCRIPTION_MAX_CHARS|api/src/models/events.rs:DESCRIPTION_MAX_CHARS|bot/src/models/events.rs:DESCRIPTION_MAX_CHARS"
   "場所の文字数|web/src/lib/event-form.ts:LOCATION_MAX_CHARS|api/src/models/events.rs:LOCATION_MAX_CHARS|bot/src/models/events.rs:LOCATION_MAX_CHARS"
+  "予定検索のキーワードの文字数|web/src/lib/api/types.ts:EVENT_SEARCH_KEYWORD_MAX_CHARS|api/src/models/events.rs:SEARCH_KEYWORD_MAX_CHARS|bot/src/commands/search.rs:KEYWORD_MAX_CHARS"
+  "予定検索の件数|api/src/models/events.rs:SEARCH_LIMIT|bot/src/models/events.rs:SEARCH_LIMIT"
   "通知の件数|web/src/lib/event-form.ts:NOTIFICATIONS_MAX|api/src/models/events.rs:NOTIFICATIONS_MAX"
   "通知の数値の上限|web/src/lib/event-form.ts:NOTIFICATION_NUM_MAX|api/src/models/notifications.rs:NOTIFICATION_NUM_MAX"
   "通知のメンション数|web/src/lib/event-form.ts:MENTIONS_MAX|api/src/models/notification_mentions.rs:MENTIONS_MAX"

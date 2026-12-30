@@ -503,6 +503,30 @@ export const english: Readonly<
   "前 / 次の期間へ移動": "Go to the previous / next period",
   "予定を新規作成 (予定を編集できるサーバーのカレンダーのみ)":
     "Create a new event (only in servers where you can edit events)",
+  "予定をキーワードで検索 (サーバーのカレンダーのみ)":
+    "Search events by keyword (only in a server's calendar)",
+  予定を検索: "Search events",
+  "このサーバーの予定を、タイトル・説明・場所から探します。":
+    "Find events in this server by title, description, or location.",
+  キーワード: "Keyword",
+  キーワードを入力: "Enter a keyword",
+  検索する範囲: "Date range",
+  未来: "Upcoming",
+  過去: "Past",
+  すべて: "All",
+  検索結果: "Search results",
+  "検索中…": "Searching…",
+  "予定を検索できませんでした:": "Could not search events:",
+  "一致する予定はありません。キーワードや範囲を変えてお試しください。":
+    "No matching events. Try another keyword or range.",
+  "一致する予定が多いため、先頭の {count} 件だけを表示しています。キーワードを絞り込んでください。":
+    "Too many matches, so only the first {count} are shown. Try a more specific keyword.",
+  "{count} 件見つかりました": {
+    one: "{count} event found",
+    other: "{count} events found",
+  },
+  "選んだ予定が見つかりませんでした。変更または削除された可能性があります。":
+    "That event could not be found. It may have been changed or deleted.",
   月表示に切り替え: "Switch to month view",
   週表示に切り替え: "Switch to week view",
   "4日表示に切り替え": "Switch to 4-day view",

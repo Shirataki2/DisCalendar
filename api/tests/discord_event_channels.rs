@@ -631,6 +631,28 @@ async fn redacts_private_channel_ids_and_enforces_fresh_channel_auth(pool: PgPoo
     let plain_pub = plain_list.iter().find(|e| e["name"] == "公開雑談").unwrap();
     assert_eq!(plain_pub["discord_scheduled_event_channel_id"], VOICE_OK);
 
+    // 予定検索 (#488) でも同じように伏せる
+    for (user, expected) in [
+        (CREATOR_ID, json!(VOICE_PRIVATE)),
+        (PLAIN_MEMBER_ID, Value::Null),
+    ] {
+        let req = test::TestRequest::get()
+            .uri(&format!(
+                "/events/{GUILD}/search?q=%E9%99%90%E5%AE%9A&scope=all"
+            ))
+            .to_request();
+        req.extensions_mut().insert(auth_user(user));
+        let res = test::call_service(&app, req).await;
+        assert_eq!(res.status(), StatusCode::OK);
+        let result: Value = test::read_body_json(res).await;
+        assert_eq!(result["events"].as_array().unwrap().len(), 1);
+        assert_eq!(result["events"][0]["id"], private_event_id);
+        assert_eq!(
+            result["events"][0]["discord_scheduled_event_channel_id"],
+            expected
+        );
+    }
+
     // 3. 変更履歴: PLAIN_MEMBER_ID には VOICE_PRIVATE の ID が伏せられる
     let req = test::TestRequest::get()
         .uri(&format!("/events/{GUILD}/{private_event_id}/history"))

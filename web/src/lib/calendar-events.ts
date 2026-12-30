@@ -28,6 +28,14 @@ export function parseApiDateTime(value: string): Date {
   return parseISO(value);
 }
 
+/** API の日時が `[start, end)` に入るか。同じ形式の文字列なので、そのまま比べられる */
+export function isWithinRange(
+  value: string,
+  range: { start: string; end: string },
+): boolean {
+  return range.start <= value && value < range.end;
+}
+
 export interface ApiDateRange {
   start_at: string;
   end_at: string;

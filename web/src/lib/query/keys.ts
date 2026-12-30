@@ -1,4 +1,5 @@
 import type { QueryKey } from "@tanstack/react-query";
+import type { EventSearchScope } from "@/lib/api/types";
 
 /** TanStack Query のキー。無効化は前方一致なので、ギルド単位でまとめて無効化できる */
 export const queryKeys = {
@@ -21,6 +22,12 @@ export const queryKeys = {
     all: (guildId: string) => ["event-history", guildId] as const,
     event: (guildId: string, eventId: number) =>
       ["event-history", guildId, eventId] as const,
+  },
+  /** 予定検索 (#488)。結果の形が一覧と違うので、`setQueriesData` に巻き込まれないよう別の先頭キーにする */
+  eventSearch: {
+    all: (guildId: string) => ["event-search", guildId] as const,
+    query: (guildId: string, scope: EventSearchScope, keyword: string) =>
+      ["event-search", guildId, { scope, keyword }] as const,
   },
   /** 削除した予定 (ゴミ箱、#159)。予定一覧向けの `setQueriesData` に巻き込まれないよう別の先頭キーにする */
   trash: {
