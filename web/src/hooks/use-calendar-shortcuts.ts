@@ -20,7 +20,7 @@ interface Options {
  * 開いているダイアログ・ドロワー (Sheet)・確認ダイアログ。モーダルはフォーカスを閉じ込めるので
  * 普段は keydown の target で弾けるが、開く途中などフォーカスが外にある瞬間の保険として DOM でも見る
  */
-const OPEN_OVERLAY_SELECTOR =
+export const OPEN_OVERLAY_SELECTOR =
   ':is([data-slot="dialog-content"], [data-slot="sheet-content"], [data-slot="alert-dialog-content"])[data-open]';
 
 /**

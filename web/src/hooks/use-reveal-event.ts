@@ -12,6 +12,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { OPEN_OVERLAY_SELECTOR } from "@/hooks/use-calendar-shortcuts";
 import type { ApiEvent } from "@/lib/api/types";
 import {
   isWithinRange,
@@ -78,6 +79,8 @@ export function useRevealEvent({
         () => findEventElement(shellRef.current, event),
         (el) => {
           setTarget(null);
+          // 待っている間に別のダイアログが開いたら、その操作を邪魔しない
+          if (document.querySelector(OPEN_OVERLAY_SELECTOR)) return;
           const anchor =
             el ?? findDayElement(shellRef.current, event) ?? shellRef.current;
           if (!anchor) return;
