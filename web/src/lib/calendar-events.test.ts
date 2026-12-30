@@ -4,6 +4,7 @@ import type { ApiEvent } from "@/lib/api/types";
 import {
   describeEventRange,
   describeNotification,
+  isWithinRange,
   notificationMinutes,
   notificationsInFiringOrder,
   nowInJst,
@@ -83,6 +84,16 @@ describe("toApiDateTime / parseApiDateTime", () => {
   it("タイムゾーンなしの JST 文字列と相互変換する", () => {
     expect(toApiDateTime(day(23, 9, 5))).toBe("2026-08-23T09:05:00");
     expect(parseApiDateTime("2026-08-23T09:05:00")).toEqual(day(23, 9, 5));
+  });
+});
+
+describe("isWithinRange", () => {
+  it("開始は含み、終了は含まない", () => {
+    const range = { start: "2026-09-01T00:00:00", end: "2026-10-01T00:00:00" };
+    expect(isWithinRange("2026-08-31T23:59:59", range)).toBe(false);
+    expect(isWithinRange("2026-09-01T00:00:00", range)).toBe(true);
+    expect(isWithinRange("2026-09-30T23:59:59", range)).toBe(true);
+    expect(isWithinRange("2026-10-01T00:00:00", range)).toBe(false);
   });
 });
 

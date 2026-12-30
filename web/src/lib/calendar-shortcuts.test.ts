@@ -22,13 +22,14 @@ function key(key: string, extra: Partial<ShortcutKeyInput> = {}) {
 }
 
 describe("resolveCalendarShortcut", () => {
-  it("期間の移動・新規作成・一覧", () => {
+  it("期間の移動・新規作成・検索・一覧", () => {
     expect(resolveCalendarShortcut(key("t"))).toEqual({ type: "today" });
     expect(resolveCalendarShortcut(key("ArrowLeft"))).toEqual({ type: "prev" });
     expect(resolveCalendarShortcut(key("ArrowRight"))).toEqual({
       type: "next",
     });
     expect(resolveCalendarShortcut(key("n"))).toEqual({ type: "create" });
+    expect(resolveCalendarShortcut(key("/"))).toEqual({ type: "search" });
     expect(resolveCalendarShortcut(key("?"))).toEqual({ type: "help" });
   });
 
@@ -55,6 +56,13 @@ describe("resolveCalendarShortcut", () => {
     expect(resolveCalendarShortcut(key("?", { shiftKey: true }))).toEqual({
       type: "help",
     });
+    // "/" を Shift 付きで打つキー配列 (ドイツ語など) でも検索を開ける
+    expect(resolveCalendarShortcut(key("/", { shiftKey: true }))).toEqual({
+      type: "search",
+    });
+    // Cmd/Ctrl+K はブラウザのショートカットなので奪わない
+    expect(resolveCalendarShortcut(key("k", { metaKey: true }))).toBeNull();
+    expect(resolveCalendarShortcut(key("k", { ctrlKey: true }))).toBeNull();
     // 一部ブラウザが変換中に送るキー
     expect(resolveCalendarShortcut(key("Process"))).toBeNull();
     expect(resolveCalendarShortcut(key("x"))).toBeNull();

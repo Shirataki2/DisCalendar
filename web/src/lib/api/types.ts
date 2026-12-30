@@ -79,6 +79,20 @@ export interface ApiEvent {
   discord_scheduled_event_channel_id?: string | null;
 }
 
+/** 予定検索 (#488) の範囲。開始日時が現在より後か前かで分ける */
+export type EventSearchScope = "future" | "past" | "all";
+
+/** 予定検索 (#488) のキーワードの最大文字数 (api の `events::SEARCH_KEYWORD_MAX_CHARS`。超えると 400) */
+export const EVENT_SEARCH_KEYWORD_MAX_CHARS = 100;
+
+/** 予定検索 (#488) の結果 (`GET /events/{guild_id}/search`) */
+export interface EventSearchResult {
+  /** 過去は新しい順、それ以外は開始日時順 */
+  events: ApiEvent[];
+  /** 上限 (100 件) を超えて切り詰めたか */
+  truncated: boolean;
+}
+
 /**
  * 変更履歴 (#165) に残る予定のスナップショット。api / bot が SQL で組み立てる
  * (`shared/event_history.rs`)。日時は予定と同じ JST naive

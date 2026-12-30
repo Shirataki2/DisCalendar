@@ -39,6 +39,7 @@ import {
   EventFormDialog,
 } from "@/components/event-form-dialog";
 import { EventPopover, type PopoverAnchor } from "@/components/event-popover";
+import { EventSearchDialog } from "@/components/event-search-dialog";
 import { IcsImportDialog } from "@/components/ics-import-dialog";
 import { useLanguage } from "@/components/language-provider";
 import {
@@ -72,6 +73,7 @@ import {
 } from "@/hooks/use-calendar-settings";
 import { useCalendarShortcuts } from "@/hooks/use-calendar-shortcuts";
 import { useLastValue } from "@/hooks/use-last-value";
+import { useRevealEvent } from "@/hooks/use-reveal-event";
 import { describeApiError } from "@/lib/api";
 import type {
   ApiEvent,
@@ -302,7 +304,13 @@ export function EventCalendar({
   const currentSettings = () => settingsOverride ?? readCalendarSettings();
   const calendarRef = useRef<CalendarRef>(null);
   const calendarOptions = useLocalizedCalendarOptions();
-  const toolbarElements = useCalendarToolbarElements(calendarRef);
+  // 予定の検索 (#488)。管理コンソールと練習用のカレンダーには検索の API が無い
+  const [searchOpen, setSearchOpen] = useState(false);
+  const openSearch = useCallback(() => setSearchOpen(true), []);
+  const onSearch =
+    eventsSource === dashboardEventsSource ? openSearch : undefined;
+  const toolbarElements = useCalendarToolbarElements(calendarRef, onSearch);
+  const shellRef = useRef<HTMLDivElement>(null);
   const eventToOpen = useRef(initialEventId);
   const quickAddId = useRef(0);
   const [range, setRange] = useState<EventRange | null>(null);
@@ -318,6 +326,7 @@ export function EventCalendar({
   const [dialog, setDialog] = useState<EventDialogState | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ApiEvent | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
+  const [searchTargetMissing, setSearchTargetMissing] = useState(false);
   // 削除直後の「元に戻す」(#159)。対象は直前に消した 1 件だけ
   const [undo, setUndo] = useState<{ id: number; name: string } | null>(null);
   const [importDefaultColor, setImportDefaultColor] = useState<string | null>(
@@ -356,6 +365,15 @@ export function EventCalendar({
     [eventsSource, guildId, dialog],
   );
   const eventsQuery = useEventsQuery(guildId, range, eventsSource);
+  const { reveal, cancelReveal, ...revealHandlers } = useRevealEvent({
+    calendarRef,
+    shellRef,
+    range,
+    eventsQuery,
+    onReveal: (eventId, rect) =>
+      setPopover({ eventId, anchor: { getBoundingClientRect: () => rect } }),
+    onMissing: () => setSearchTargetMissing(true),
+  });
   const externalEnabled =
     eventsSource === dashboardEventsSource && !settingsOverride;
   const externalQuery = useExternalEvents(guildId, range, externalEnabled);
@@ -453,6 +471,7 @@ export function EventCalendar({
   const handleDatesSet = (info: DatesSetInfo) => {
     setRange(datesSetToRange(info, settingsOverride === undefined));
     setQuickAdd(null);
+    revealHandlers.handleDatesSet(info);
     onDisplayDateChange?.(format(info.view.currentStart, "yyyy-MM-dd"));
   };
 
@@ -487,6 +506,7 @@ export function EventCalendar({
   // クリックで概要ポップオーバー (旧実装の右クリック / 長押し相当)。
   // 予定の要素は再描画で差し替わるので、クリック時点の位置を仮想要素として覚えておく
   const handleEventClick = (info: EventClickInfo) => {
+    cancelReveal();
     const external = info.event.extendedProps.externalSource as
       | ExternalEvent
       | undefined;
@@ -510,7 +530,16 @@ export function EventCalendar({
     });
   };
 
+  // 検索の候補を選んだら、その日付へ移動して詳細を開く (#488)
+  const handleSearchSelect = (event: ApiEvent) => {
+    setPopover(null);
+    setExternalPopover(null);
+    setSearchTargetMissing(false);
+    reveal(event);
+  };
+
   const openCreate = (values: EventFormValues) => {
+    cancelReveal();
     setPopover(null);
     setQuickAdd(null);
     setDialog({ mode: "create", values });
@@ -524,6 +553,7 @@ export function EventCalendar({
     const rect = event
       ? new DOMRect(event.clientX, event.clientY)
       : (fallback?.getBoundingClientRect() ?? new DOMRect());
+    cancelReveal();
     setPopover(null);
     setQuickAdd({
       id: ++quickAddId.current,
@@ -547,6 +577,7 @@ export function EventCalendar({
   useCalendarShortcuts({
     calendarRef,
     onCreate: canEdit ? openCreateDefault : undefined,
+    onSearch,
   });
 
   const handleSelect = (info: DateSelectInfo) => {
@@ -794,6 +825,23 @@ export function EventCalendar({
             </span>
           )}
         </div>
+        {searchTargetMissing && (
+          <p
+            role="alert"
+            className="flex flex-wrap items-center gap-2 rounded-md bg-destructive/10 px-3 py-1.5 text-sm text-destructive"
+          >
+            {t(
+              "選んだ予定が見つかりませんでした。変更または削除された可能性があります。",
+            )}
+            <button
+              type="button"
+              onClick={() => setSearchTargetMissing(false)}
+              className="rounded-xs underline outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              {t("閉じる")}
+            </button>
+          </p>
+        )}
         {notice?.({ openCreate: openCreateDefault })}
         {externalEnabled && (externalQuery.data?.length ?? 0) > 0 && (
           <ul
@@ -847,6 +895,7 @@ export function EventCalendar({
         )}
         {/* calendar-shell は globals.css の微調整の起点 (FullCalendar のクラス名はハッシュで指せない) */}
         <div
+          ref={shellRef}
           className="calendar-shell min-h-0 flex-1"
           style={
             {
@@ -874,6 +923,7 @@ export function EventCalendar({
               dateClick={handleDateClick}
               eventClick={handleEventClick}
               eventDidMount={(info) => {
+                revealHandlers.markEventElement(info);
                 const source = sourceOf(info.event);
                 if (!source || source.id !== eventToOpen.current) return;
                 eventToOpen.current = undefined;
@@ -884,6 +934,14 @@ export function EventCalendar({
           )}
         </div>
 
+        {onSearch && (
+          <EventSearchDialog
+            guildId={guildId}
+            open={searchOpen}
+            onOpenChange={setSearchOpen}
+            onSelect={handleSearchSelect}
+          />
+        )}
         <EventPopover
           guidance={
             popoverEvent && !dialog && !deleteTarget

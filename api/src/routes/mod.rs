@@ -122,6 +122,7 @@ pub fn configure(cfg: &mut ServiceConfig) {
                 .service(attachments::set_cover)
                 .service(events::list_joined)
                 .service(events::history)
+                .service(events::search)
                 // ゴミ箱 (#159)
                 .service(events::trash)
                 .service(events::restore)

@@ -13,6 +13,7 @@ import type {
   ApiEvent,
   ApiEventInput,
   ChangeScope,
+  EventSearchScope,
   ImportEventInput,
   MyPermissions,
 } from "@/lib/api/types";
@@ -164,6 +165,23 @@ export function useEventHistoryQuery(
   });
 }
 
+/** サーバー内の全期間の予定のキーワード検索 (#488)。keyword は前後の空白を除いた 1 文字以上 */
+export function useEventSearchQuery(
+  guildId: string,
+  keyword: string,
+  scope: EventSearchScope,
+) {
+  return useQuery({
+    queryKey: queryKeys.eventSearch.query(guildId, scope, keyword),
+    queryFn: ({ signal }) => api.searchEvents(guildId, keyword, scope, signal),
+    // 入力の続きを打っている間、候補が消えてちらつかないようにする
+    placeholderData: keepPreviousData,
+    // 開き直したときに、変更・削除する前の候補を一瞬でも出さない
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
 /**
  * 予定一覧と、同じ予定を見ている他のキャッシュ (`keys.onChanged`: もう一方の一覧、
  * `keys.onCountChanged`: 件数に依存するもの) をまとめて無効化する。
@@ -180,6 +198,8 @@ export function invalidateEvents(
     ...(keys.onChanged?.(guildId) ?? []),
     // 変更履歴 (#165) は変更のたびに 1 行増える。開いていない予定の分もまとめて捨てる
     queryKeys.eventHistory.all(guildId),
+    // 保存が終わる前に検索 (#488) を開いたとき、変更前の候補を残さない
+    queryKeys.eventSearch.all(guildId),
   ];
   // 削除・復元・完全削除でゴミ箱 (#159) の中身が変わる
   if (countChanged) targets.push(queryKeys.trash.list(guildId));

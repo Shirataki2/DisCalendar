@@ -25,6 +25,7 @@ export type CalendarShortcutAction =
   | { type: "prev" }
   | { type: "next" }
   | { type: "create" }
+  | { type: "search" }
   | { type: "view"; view: CalendarView }
   | { type: "help" };
 
@@ -41,7 +42,7 @@ export interface ShortcutKeyInput {
 /**
  * 押されたキーに対応する操作。該当しなければ null。
  * 修飾キー (Ctrl / Cmd / Alt) 付きはブラウザや OS のショートカットなので奪わない。
- * Shift は "?" を打つのに要るのでそのときだけ許す (Shift+← は範囲選択などに使われる。
+ * Shift は "?" (配列によっては "/" も) を打つのに要るのでそのときだけ許す (Shift+← は範囲選択などに使われる。
  * 文字キーは実ブラウザなら "W" になって一致しないが、Playwright は "w" + shiftKey で送る)。
  * 日本語入力の変換中 (isComposing) は無視する
  */
@@ -51,7 +52,7 @@ export function resolveCalendarShortcut(
   if (input.ctrlKey || input.metaKey || input.altKey || input.isComposing) {
     return null;
   }
-  if (input.shiftKey && input.key !== "?") return null;
+  if (input.shiftKey && input.key !== "?" && input.key !== "/") return null;
   switch (input.key) {
     case "t":
       return { type: "today" };
@@ -61,6 +62,8 @@ export function resolveCalendarShortcut(
       return { type: "next" };
     case "n":
       return { type: "create" };
+    case "/":
+      return { type: "search" };
     case "?":
       return { type: "help" };
   }
@@ -99,6 +102,10 @@ export const CALENDAR_SHORTCUT_HELP: readonly CalendarShortcutHelp[] = [
   {
     keys: ["n"],
     description: "予定を新規作成 (予定を編集できるサーバーのカレンダーのみ)",
+  },
+  {
+    keys: ["/"],
+    description: "予定をキーワードで検索 (サーバーのカレンダーのみ)",
   },
   ...CALENDAR_VIEWS.map((view) => ({
     keys: [CALENDAR_VIEW_SHORTCUT_KEYS[view]],

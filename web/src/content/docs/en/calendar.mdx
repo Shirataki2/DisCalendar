@@ -11,6 +11,7 @@ import createDialogShot from "@/assets/docs/create-dialog.png";
 
 - **Previous / Next / Today**: move between periods or return to the period containing today.
 - **Calendar icon beside the period heading**: choose a date to jump to. Year and month dropdowns make distant dates easier to reach.
+- **Magnifying glass icon**: find events in the server by keyword, regardless of the period shown ([Search events](#search)).
 - **Month / Week / 4 days / Day / List**: switch views. Timed views show a red current-time line. List view shows only days with events in the month.
 - **New event**: open the event editor directly. Its separate arrow opens options such as ICS import.
 - **Gear beside the server name**: open Server settings (reminders, editing restrictions, external calendars, Webhooks, deleted events, and more).
@@ -29,10 +30,22 @@ On desktop, these work in server calendars and All events. Open **Keyboard short
 | `←` / `→` | Previous / next period |
 | `n` | Create an event in an editable server calendar; unavailable in All events |
 | `m` / `w` / `4` / `d` / `l` | Month / week / 4 days / day / list |
+| `/` | Search events by keyword in a server calendar; unavailable in All events |
 | `?` | Show shortcuts |
 | `Esc` | Close event details or a dialog |
 
 Shortcuts are disabled while typing, composing text, or using dialogs and menus. Ctrl / Cmd / Alt combinations retain their browser behavior.
+
+<h2 id="search">Search events</h2>
+
+Select the **magnifying glass icon** beside the period heading or press `/`, then enter a keyword to search all events in that server, whatever their date. Members who cannot edit events can search too.
+
+- Finds events whose **title, description, or location** contains the keyword. Keywords can be up to 100 characters and ignore letter case.
+- Only events that have not started yet are searched at first. Switch the range to **Past** or **All** to find events that have already started or ended.
+- Results show dates and locations so you can tell events with the same name apart. Select one to move the calendar to its date and open its details.
+- If more than 100 events match, only the first 100 are shown, so try a narrower keyword.
+
+Deleted events and events from connected external calendars are not included. On Discord, the [`/search` command](/docs/commands) searches titles and descriptions.
 
 ## View events across servers
 
