@@ -34,6 +34,7 @@ import {
   useLocalizedCalendarOptions,
 } from "@/components/calendar-base";
 import { CalendarLegendChip } from "@/components/calendar-legend-chip";
+import { EventDeleteDialog } from "@/components/event-delete-dialog";
 import {
   type EventDialogState,
   EventFormDialog,
@@ -44,7 +45,6 @@ import { IcsImportDialog } from "@/components/ics-import-dialog";
 import { useLanguage } from "@/components/language-provider";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -72,7 +72,6 @@ import {
   useCalendarSettings,
 } from "@/hooks/use-calendar-settings";
 import { useCalendarShortcuts } from "@/hooks/use-calendar-shortcuts";
-import { useLastValue } from "@/hooks/use-last-value";
 import { useRevealEvent } from "@/hooks/use-reveal-event";
 import { describeApiError } from "@/lib/api";
 import type {
@@ -468,8 +467,6 @@ export function EventCalendar({
         : null,
     [eventsQuery.data, popover],
   );
-  // 確認ダイアログを閉じるアニメーションの間も名前を出しておく
-  const deleteShown = useLastValue(deleteTarget);
 
   const handleDatesSet = (info: DatesSetInfo) => {
     setRange(datesSetToRange(info, settingsOverride === undefined));
@@ -1030,67 +1027,16 @@ export function EventCalendar({
             defaultColor={importDefaultColor}
           />
         )}
-        <AlertDialog
-          open={deleteTarget !== null}
-          onOpenChange={(open) => {
-            if (!open) setDeleteTarget(null);
-          }}
+        <EventDeleteDialog
+          target={deleteTarget}
+          scope={deleteScope}
+          onScopeChange={setDeleteScope}
+          keepsTrash={eventsSource.keepsTrash}
+          onConfirm={confirmDelete}
+          onCancel={() => setDeleteTarget(null)}
         >
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{t("予定を削除しますか？")}</AlertDialogTitle>
-              <AlertDialogDescription>
-                {deleteTarget?.recurrence && deleteScope === "future"
-                  ? t("「{name}」を削除します。この操作は取り消せません。", {
-                      name: deleteShown?.name ?? "",
-                    })
-                  : eventsSource.keepsTrash
-                    ? t(
-                        "「{name}」を削除します。削除してから 30 日間は、サーバー設定の「削除した予定」から元に戻せます。",
-                        { name: deleteShown?.name ?? "" },
-                      )
-                    : t("「{name}」を削除します。", {
-                        name: deleteShown?.name ?? "",
-                      })}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            {deleteTarget?.recurrence && (
-              <fieldset className="space-y-2">
-                <legend>{t("削除する予定")}</legend>
-                {(["this", "future"] as const).map((scope) => (
-                  <label
-                    key={scope}
-                    className="flex min-h-11 items-center gap-2"
-                  >
-                    <input
-                      type="radio"
-                      name="delete-scope"
-                      checked={deleteScope === scope}
-                      onChange={() => setDeleteScope(scope)}
-                    />
-                    {scope === "this" ? t("この回のみ") : t("この回以降")}
-                  </label>
-                ))}
-                {deleteScope === "future" && (
-                  <p className="text-sm text-destructive">
-                    {t(
-                      "元の開催日がこの回以降の予定を、個別編集済みの回と添付ファイルも含めて削除します。",
-                    )}
-                  </p>
-                )}
-              </fieldset>
-            )}
-            {deleteTarget && guide?.inlineContent && (
-              <div>{guide.inlineContent}</div>
-            )}
-            <AlertDialogFooter>
-              <AlertDialogCancel>{t("キャンセル")}</AlertDialogCancel>
-              <AlertDialogAction variant="destructive" onClick={confirmDelete}>
-                {t("削除")}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+          {guide?.inlineContent}
+        </EventDeleteDialog>
         {undo && (
           <div className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex justify-center px-4">
             <div

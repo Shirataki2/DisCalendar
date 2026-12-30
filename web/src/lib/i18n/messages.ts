@@ -418,12 +418,23 @@ export const english: Readonly<
     one: "Events from {count} server",
     other: "Events from {count} servers",
   },
-  "{count} サーバーの予定をまとめて表示しています。予定の作成・編集は各サーバーのカレンダーで行えます":
+  "{count} サーバーの予定をまとめて表示しています。予定の編集・削除は各サーバーのカレンダーで行えます":
     {
-      one: "Showing events from {count} server. Create and edit events in each server’s calendar.",
+      one: "Showing events from {count} server. Edit and delete events in each server’s calendar.",
       other:
-        "Showing events from {count} servers. Create and edit events in each server’s calendar.",
+        "Showing events from {count} servers. Edit and delete events in each server’s calendar.",
     },
+  保存先のサーバーを選択: "Choose a server to save to",
+  非表示中: "Hidden",
+  "ほかのサーバーの権限を確認しています…":
+    "Checking your permissions in other servers…",
+  "保存先のサーバーの設定を取得できませんでした:":
+    "Could not load that server’s settings:",
+  "予定を作成できるサーバーを確認しています…":
+    "Checking which servers you can create events in…",
+  "「{name}」を作成しました。「{guild}」は非表示にしているため、カレンダーには表示されていません":
+    "Created “{name}”. It is not shown on the calendar because {guild} is hidden.",
+  このサーバーを表示: "Show this server",
   "Discordのイベントのカバーにできるのは JPEG・PNG・WebP の画像です":
     "Only JPEG, PNG or WebP images can be used as the Discord event cover",
   Discordのイベントのカバーにできる画像は8MiBまでです:
@@ -501,7 +512,7 @@ export const english: Readonly<
   "招待 ↗": "Invite ↗",
   今日に戻る: "Go to today",
   "前 / 次の期間へ移動": "Go to the previous / next period",
-  "予定を新規作成 (予定を編集できるサーバーのカレンダーのみ)":
+  "予定を新規作成 (予定を編集できるサーバーのみ)":
     "Create a new event (only in servers where you can edit events)",
   "予定をキーワードで検索 (サーバーのカレンダーのみ)":
     "Search events by keyword (only in a server's calendar)",

@@ -27,7 +27,8 @@ export function CalendarLegendChip({
       title={title}
       onClick={onClick}
       className={cn(
-        "flex min-h-9 items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs transition-colors hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-ring",
+        // max-w-full: 凡例の幅がチップより狭いとき (スマホ幅で長い名前) は、はみ出さずに名前を省略する
+        "flex min-h-9 max-w-full items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs transition-colors hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-ring",
         !shown && "opacity-50",
       )}
     >

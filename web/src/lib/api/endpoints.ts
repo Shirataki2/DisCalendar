@@ -426,8 +426,10 @@ export function createApi(request: ApiFetcher) {
         request<EventChannel[]>(`/guilds/${guildId}/event-channels`, {
           signal,
         }),
-      myPermissions: (guildId: string) =>
-        request<MyPermissions>(`/guilds/${guildId}/@me/permissions`),
+      myPermissions: (guildId: string, signal?: AbortSignal) =>
+        request<MyPermissions>(`/guilds/${guildId}/@me/permissions`, {
+          signal,
+        }),
       /**
        * 権限のキャッシュを捨てて取り直す (#122)。Bot を招待し直したりロールを付けてもらった直後に、
        * api 側のキャッシュ (最大 5 分) の期限を待たずに反映させる
