@@ -33,8 +33,10 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { readCalendarSettings } from "@/hooks/use-calendar-settings";
+import { useLastValue } from "@/hooks/use-last-value";
 import { api, describeApiError } from "@/lib/api";
 import type {
+  ApiEvent,
   MemberProfile,
   PollAnnouncement,
   PollAnswer,
@@ -49,6 +51,7 @@ import {
   dashboardEventsSource,
   invalidateEvents,
   refetchPermissionsOnBotError,
+  useUpdateEvent,
 } from "@/lib/query/events";
 import {
   canEditEvents,
@@ -314,6 +317,9 @@ export function PollPage({
     version: number;
     state: EventDialogState;
   } | null>(null);
+  // 閉じるアニメーションの間も、案内文の有無を直前の表示と揃える
+  const dialogMode = useLastValue(confirmation?.state ?? null)?.mode;
+  const updateEvent = useUpdateEvent(guildId);
   const [announcement, setAnnouncement] = useState(initialAnnouncement);
   useEffect(() => {
     if (initialAnnouncement)
@@ -660,13 +666,14 @@ export function PollPage({
             mentionGuildId={guildId}
             state={confirmation?.state ?? null}
             onClose={() => setConfirmation(null)}
-            onDelete={() => {}}
             guidance={
-              <p className="rounded border p-3 text-sm">
-                {t(
-                  "選んだ候補で予定を作成します。色・通知・Discordイベント連携を設定できます。",
-                )}
-              </p>
+              dialogMode === "create" && (
+                <p className="rounded border p-3 text-sm">
+                  {t(
+                    "選んだ候補で予定を作成します。色・通知・Discordイベント連携を設定できます。",
+                  )}
+                </p>
+              )
             }
             discordSync={{
               botCreateEvents: permissions.data?.bot_create_events ?? false,
@@ -675,6 +682,23 @@ export function PollPage({
             }}
             onSubmit={async (input) => {
               if (!confirmation) throw new Error("候補を選択してください");
+              // 確定した後に添付だけが失敗しても、次の保存では作成済みの予定を更新する (#464)。
+              // 確定を送り直すと、確定済みの日程調整なので 409 になる
+              const switchToEdit = (event: ApiEvent) =>
+                setConfirmation((current) =>
+                  // 待っている間に閉じたり別の候補を開いたりしていたら、古い応答で上書きしない
+                  current === confirmation
+                    ? { ...confirmation, state: { mode: "edit", event } }
+                    : current,
+                );
+              if (confirmation.state.mode === "edit") {
+                const saved = await updateEvent.mutateAsync({
+                  id: confirmation.state.event.id,
+                  input,
+                });
+                switchToEdit(saved);
+                return saved;
+              }
               const result = await api.polls
                 .confirm(
                   guildId,
@@ -692,6 +716,7 @@ export function PollPage({
                 changed(),
                 invalidateEvents(client, dashboardEventsSource, guildId, true),
               ]);
+              switchToEdit(result.event);
               return result.event;
             }}
           />

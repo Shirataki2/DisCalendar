@@ -131,8 +131,8 @@ interface Props {
   onClose: () => void;
   /** 予定を保存し、添付の送信先になる予定を返す。失敗時はフォームにエラーを表示する */
   onSubmit: (input: ApiEventInput) => Promise<ApiEvent>;
-  /** 編集中の予定の削除ボタン (確認ダイアログは呼び出し側が出す) */
-  onDelete: (event: ApiEvent) => void;
+  /** 編集中の予定の削除ボタン (確認ダイアログは呼び出し側が出す)。未指定ならボタンを出さない */
+  onDelete?: (event: ApiEvent) => void;
   /**
    * 「Discord のイベントとしても作成する」(#94) の表示設定。
    * 未指定 (管理コンソールなど連携を扱わない画面) ならチェックボックス自体を出さない
@@ -1195,7 +1195,7 @@ function EventForm({
         )}
 
         <DialogFooter className="m-0 shrink-0 flex-row flex-wrap justify-end [&>button]:min-h-11">
-          {isEdit && (
+          {isEdit && onDelete && (
             <Button
               type="button"
               variant="destructive"
