@@ -200,6 +200,47 @@ test("検索した後に消された予定を選ぶと、見つからないこ�
   await expect(popoverOf(page, name)).toHaveCount(0);
 });
 
+test("移動先の読み込み中に検索を開き直したら、前に選んだ予定の詳細は割り込まない", async ({
+  page,
+}) => {
+  const today = await openCalendar(page);
+  const name = `検索 割り込み ${stamp}`;
+  const date = monthsLater(today, 7);
+  await seed(name, date);
+  const dialog = await search(page, name);
+  const item = dialog.getByRole("button", { name: new RegExp(name) });
+  await expect(item).toBeVisible();
+
+  // 移動先の月の予定を、合図するまで返さない
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    (url) =>
+      url.pathname.endsWith(`/events/${guildId}`) &&
+      url.searchParams.has("start"),
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+  );
+  await item.click();
+  await expect(toolbarTitle(page)).toHaveText(titleOf(date));
+  await expect(dialog).toHaveCount(0);
+  await page.keyboard.press("/");
+  await expect(dialog).toBeVisible();
+  release();
+  // モーダルの背後はロールで辿れないので、要素に付けた予定 ID で待つ
+  await expect(
+    page.locator("[data-event-id]").filter({ hasText: name }),
+  ).toHaveCount(1);
+  // 描画が落ち着くのを待つ時間 (最大 500ms) を過ぎても開かない
+  await page.waitForTimeout(800);
+  await expect(popoverOf(page, name)).toHaveCount(0);
+  await expect(dialog.getByLabel("キーワード")).toBeFocused();
+});
+
 test("同じ日に予定が多くて隠れていても詳細を開ける", async ({ page }) => {
   const today = await openCalendar(page);
   const date = monthsLater(today, 3);

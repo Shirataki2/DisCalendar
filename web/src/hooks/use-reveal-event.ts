@@ -5,7 +5,13 @@ import type {
   DatesSetInfo,
   EventDisplayInfo,
 } from "@fullcalendar/react";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ApiEvent } from "@/lib/api/types";
 import {
   isWithinRange,
@@ -101,13 +107,16 @@ export function useRevealEvent({
     refetch,
   ]);
 
+  // ツールバーの要素 (useMemo) の依存に入るので、参照を固定する
+  const cancelReveal = useCallback(() => setTarget(null), []);
+
   return {
     reveal: (event: ApiEvent) => {
       setTarget(event);
       calendarRef.current?.getApi().gotoDate(parseApiDateTime(event.start_at));
     },
     /** 待っている間に別の操作を始めたとき、後から詳細が割り込まないようにする */
-    cancelReveal: () => setTarget(null),
+    cancelReveal,
     /** 待っている間に別の期間へ動いたら取りやめる */
     handleDatesSet: (info: DatesSetInfo) => {
       const next = {

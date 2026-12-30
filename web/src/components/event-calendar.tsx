@@ -306,10 +306,6 @@ export function EventCalendar({
   const calendarOptions = useLocalizedCalendarOptions();
   // 予定の検索 (#488)。管理コンソールと練習用のカレンダーには検索の API が無い
   const [searchOpen, setSearchOpen] = useState(false);
-  const openSearch = useCallback(() => setSearchOpen(true), []);
-  const onSearch =
-    eventsSource === dashboardEventsSource ? openSearch : undefined;
-  const toolbarElements = useCalendarToolbarElements(calendarRef, onSearch);
   const shellRef = useRef<HTMLDivElement>(null);
   const eventToOpen = useRef(initialEventId);
   const quickAddId = useRef(0);
@@ -374,6 +370,13 @@ export function EventCalendar({
       setPopover({ eventId, anchor: { getBoundingClientRect: () => rect } }),
     onMissing: () => setSearchTargetMissing(true),
   });
+  const openSearch = useCallback(() => {
+    cancelReveal();
+    setSearchOpen(true);
+  }, [cancelReveal]);
+  const onSearch =
+    eventsSource === dashboardEventsSource ? openSearch : undefined;
+  const toolbarElements = useCalendarToolbarElements(calendarRef, onSearch);
   const externalEnabled =
     eventsSource === dashboardEventsSource && !settingsOverride;
   const externalQuery = useExternalEvents(guildId, range, externalEnabled);
@@ -753,9 +756,10 @@ export function EventCalendar({
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     className="min-h-11"
-                    onClick={() =>
-                      setImportDefaultColor(currentSettings().defaultColor)
-                    }
+                    onClick={() => {
+                      cancelReveal();
+                      setImportDefaultColor(currentSettings().defaultColor);
+                    }}
                   >
                     <FileUpIcon />
 
