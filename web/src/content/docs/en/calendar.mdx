@@ -28,7 +28,7 @@ On desktop, these work in server calendars and All events. Open **Keyboard short
 | --- | --- |
 | `t` | Return to today |
 | `←` / `→` | Previous / next period |
-| `n` | Create an event in an editable server calendar; unavailable in All events |
+| `n` | Create an event in a server where you can edit events; in All events, choose the server to save to |
 | `m` / `w` / `4` / `d` / `l` | Month / week / 4 days / day / list |
 | `/` | Search events by keyword in a server calendar; unavailable in All events |
 | `?` | Show shortcuts |
@@ -55,9 +55,20 @@ Open **All events** from the server list or sidebar (menu on phones) to combine 
 - Select a legend entry to temporarily hide or show that server. This choice is not saved. Expand the legend when there are many servers.
 - Open an event for details and follow its server-calendar link to edit it.
 
-This view is read-only. Create, edit, and delete events in their own server calendars. Only servers you belong to are included.
+Only servers you belong to are included.
 
-## Create an event
+<h3 id="create-from-all">Create an event from All events</h3>
+
+You can create an event without leaving this view. Select **New event**, click a date or time (drag in week, 4-day, and day views), or press `n`.
+
+- First choose the **server to save to**. Only servers where you can edit events are listed (when [editing is restricted](/docs/edit), you need management permissions or a selected editing role).
+- If you can edit events in only one server, this step is skipped and the editor opens for that server. If there are none, New event is not shown.
+- The same editor as [Create an event](#create) opens. Default reminders, mention targets, and Discord sync follow the chosen server's settings and your permissions there. The server is shown at the top of the editor.
+- The new event appears on the calendar right away. If you saved it to a server hidden in the legend, a notice appears at the bottom; select **Show this server** to show that server's events again.
+
+Clicking a date here does not open quick add. Edit, move, and delete existing events in their own server calendars.
+
+<h2 id="create">Create an event</h2>
 
 Click a date or time to open quick add. A temporary event previews the selected dates and entered title until creation. Enter a title and press Enter to create. In week, 4-day, and day views, drag to select a range. On phones, tap or long-press.
 

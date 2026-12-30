@@ -1,4 +1,5 @@
 import {
+  queryOptions,
   useMutation,
   useQueries,
   useQuery,
@@ -13,18 +14,27 @@ import type {
   GuildFeed,
   MyPermissions,
 } from "@/lib/api/types";
+import { createLimiter } from "@/lib/concurrency";
 import { syncAdminGuildConfig } from "./admin-cache";
 import { queryKeys } from "./keys";
 
 // 初回の値は dashboard/[id]/page.tsx (RSC) が取得して hydrate するので、
 // クライアントでは再取得 (サーバー設定の「再読込」や staleTime 経過後) にだけ API を呼ぶ
 
-/** ギルド設定 (restricted かどうか) */
-export function useGuildConfigQuery(guildId: string) {
-  return useQuery({
+/**
+ * ギルド設定の取得。フック ({@link useGuildConfigQuery}) のほか、横断カレンダー (#490) が保存先を選んだ時点で
+ * そのサーバーの設定を読み込む (`queryClient.fetchQuery`) のにも使う
+ */
+export function guildConfigQueryOptions(guildId: string) {
+  return queryOptions({
     queryKey: queryKeys.guild.config(guildId),
     queryFn: () => api.guilds.config(guildId),
   });
+}
+
+/** ギルド設定 (restricted かどうか) */
+export function useGuildConfigQuery(guildId: string) {
+  return useQuery(guildConfigQueryOptions(guildId));
 }
 
 /** ギルドに予定があるか (#377)。予定の作成・削除のたびに onCountChanged で取り直す */
@@ -44,6 +54,61 @@ export function useMyPermissionsQuery(guildId: string) {
   return useQuery({
     queryKey: queryKeys.guild.myPermissions(guildId),
     queryFn: () => api.guilds.myPermissions(guildId),
+  });
+}
+
+/**
+ * 横断カレンダー (#490) が同時に取りに行く権限の数。api が横断カレンダーの予定を返すときのメンバー確認
+ * (`MEMBER_ACCESS_CONCURRENCY`) と同じにして、参加サーバーが多い利用者でも Discord のレート制限に当たりにくくする
+ */
+const JOINED_PERMISSIONS_CONCURRENCY = 4;
+const limitJoinedPermissions = createLimiter(JOINED_PERMISSIONS_CONCURRENCY);
+
+/**
+ * 横断カレンダーが権限を使い回す時間。api 側の権限キャッシュ (最大 5 分) と揃え、タブへ戻るたびに
+ * 全サーバー分を取り直さないようにする。古い権限で作成しても api が 403 を返すので、認可はここに頼らない
+ */
+const JOINED_PERMISSIONS_STALE_MS = 5 * 60_000;
+
+/** {@link useJoinedPermissions} の結果のうち、まとめるのに使う項目 */
+interface PermissionsResult {
+  data: MyPermissions | undefined;
+  isError: boolean;
+  isPending: boolean;
+}
+
+/**
+ * サーバーごとの権限の取得結果をまとめる。`permissions` は渡したサーバーと同じ並びで、
+ * 取得できていない・失敗したサーバーは undefined (閲覧のみ扱い。取り直しに失敗したときも、直前に成功した
+ * 「編集できる」を使い続けない)。`isChecking` はまだ一度も結果が出ていないサーバーがあるか
+ */
+export function summarizeJoinedPermissions(
+  results: readonly PermissionsResult[],
+): { permissions: (MyPermissions | undefined)[]; isChecking: boolean } {
+  return {
+    permissions: results.map((result) =>
+      result.isError ? undefined : result.data,
+    ),
+    isChecking: results.some((result) => result.isPending),
+  };
+}
+
+/**
+ * 参加している各サーバーでの自分の権限 (#490)。横断カレンダーで、予定を作成できるサーバーを求めるのに使う。
+ * サーバーごとの既存の API を、同時に {@link JOINED_PERMISSIONS_CONCURRENCY} 件までに絞って呼ぶ。
+ * キャッシュのキーは {@link useMyPermissionsQuery} と同じなので、各サーバーのカレンダーで取った値も使い回す。
+ * 1 つのサーバーの失敗は、そのサーバーの結果にだけ影響する
+ */
+export function useJoinedPermissions(guildIds: readonly string[]) {
+  return useQueries({
+    queries: guildIds.map((guildId) => ({
+      queryKey: queryKeys.guild.myPermissions(guildId),
+      // signal を渡しておくと、画面を離れたときに順番待ちの分まで取り消される
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        limitJoinedPermissions(() => api.guilds.myPermissions(guildId, signal)),
+      staleTime: JOINED_PERMISSIONS_STALE_MS,
+    })),
+    combine: summarizeJoinedPermissions,
   });
 }
 
@@ -198,6 +263,33 @@ export function useRevokeGuildFeed(guildId: string) {
  */
 export function canEditEvents(permissions: MyPermissions | undefined): boolean {
   return permissions?.can_edit_events ?? false;
+}
+
+/**
+ * 予定を作成できるサーバー (#490)。`permissions` は `guilds` と同じ並び ({@link useJoinedPermissions} の結果)。
+ * 権限を取得できていない・取得に失敗したサーバーは含めない (閲覧のみに倒す)
+ */
+export function editableGuilds<T>(
+  guilds: readonly T[],
+  permissions: readonly (MyPermissions | undefined)[],
+): T[] {
+  return guilds.filter((_, index) => canEditEvents(permissions[index]));
+}
+
+/**
+ * 横断カレンダーの作成の導線の出し方 (#490)。
+ * - `available`: 作成できるサーバーが 1 つ以上分かっている (残りを確認中でも、分かった分から選べる)
+ * - `checking`: まだ 1 つも分かっておらず、確認が残っている
+ * - `unavailable`: 確認が済んで、作成できるサーバーが無い (導線を出さない)
+ */
+export type CreateEntry = "available" | "checking" | "unavailable";
+
+export function createEntry(
+  editableCount: number,
+  isChecking: boolean,
+): CreateEntry {
+  if (editableCount > 0) return "available";
+  return isChecking ? "checking" : "unavailable";
 }
 
 /** 詳細を開いたときだけ必要な人を取得する。ギルドと ID の組でキャッシュする。 */

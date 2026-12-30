@@ -10,7 +10,7 @@ import {
 
 interface Options {
   calendarRef: RefObject<CalendarRef | null>;
-  /** "n" で呼ぶ。渡さなければ (閲覧のみ・横断カレンダー) "n" は何もしない */
+  /** "n" で呼ぶ。渡さなければ (閲覧のみ・予定を作成できるサーバーが無い横断カレンダー) "n" は何もしない */
   onCreate?: () => void;
   /** "/" で呼ぶ。渡さなければ (横断カレンダー・管理コンソール・練習用) "/" は何もしない */
   onSearch?: () => void;

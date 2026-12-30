@@ -86,8 +86,9 @@ export function useEventsQuery(
 
 /**
  * 横断カレンダー (#98) の予定。参加している複数ギルドの予定を 1 回の問い合わせでまとめて取る。
- * guildIds はページ内で固定 (呼び出し側が useMemo で参照を保つ)。閲覧専用なので mutation は無い。
- * 単独カレンダー / 管理コンソールでの変更は `keys.onChanged` 経由でこのキャッシュも無効化する
+ * guildIds はページ内で固定 (呼び出し側が useMemo で参照を保つ)。専用の mutation は持たず、
+ * 横断カレンダーからの作成 (#490) も保存先のギルドの `useCreateEvent` を使う。
+ * どの画面での変更も `keys.onChanged` 経由でこのキャッシュを無効化する
  */
 export function useJoinedEventsQuery(
   guildIds: readonly string[],

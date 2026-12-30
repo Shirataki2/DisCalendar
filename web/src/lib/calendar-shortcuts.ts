@@ -101,7 +101,7 @@ export const CALENDAR_SHORTCUT_HELP: readonly CalendarShortcutHelp[] = [
   { keys: ["←", "→"], description: "前 / 次の期間へ移動" },
   {
     keys: ["n"],
-    description: "予定を新規作成 (予定を編集できるサーバーのカレンダーのみ)",
+    description: "予定を新規作成 (予定を編集できるサーバーのみ)",
   },
   {
     keys: ["/"],

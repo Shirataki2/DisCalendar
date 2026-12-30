@@ -152,7 +152,7 @@ test("編集権限が無いサーバーでは n が効かない (他のキーは
   await expect(page.getByRole("dialog", { name: "予定を作成" })).toHaveCount(0);
 });
 
-test("「すべての予定」でも期間の移動とビューの切替ができ、n は効かない", async ({
+test("「すべての予定」でも期間の移動とビューの切替ができ、n で保存先を選べる", async ({
   page,
 }) => {
   await page.goto("/dashboard/all");
@@ -164,7 +164,13 @@ test("「すべての予定」でも期間の移動とビューの切替がで�
   await page.keyboard.press("t");
   await expect(toolbarTitle(page)).toHaveText(initial ?? "");
 
+  // 予定を編集できるサーバーが分かってから n が効く (#490)。Esc で閉じればショートカットに戻る
+  await expect(page.getByRole("button", { name: "新規作成" })).toBeEnabled();
   await page.keyboard.press("n");
+  const picker = page.getByRole("dialog", { name: "保存先のサーバーを選択" });
+  await expect(picker).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
   await page.keyboard.press("d");
   await expect(viewTab(page, "日")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("dialog")).toHaveCount(0);

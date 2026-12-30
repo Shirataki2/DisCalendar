@@ -16,8 +16,9 @@ export const metadata: Metadata = {
 
 /**
  * 参加している全サーバーの予定をまとめて見る画面 (#98)。
- * サーバー選択画面と同じ手順で Bot 参加済みのサーバーを求め、その一覧を閲覧専用のカレンダーに渡す
- * (予定の取得と各サーバーのメンバー確認は api の `/events/@me` が行う)
+ * サーバー選択画面と同じ手順で Bot 参加済みのサーバーを求め、その一覧をカレンダーに渡す
+ * (予定の取得と各サーバーのメンバー確認は api の `/events/@me` が行う)。
+ * 予定を作成できるサーバーはここでは求めず、カレンダーがサーバーごとの権限を取得して決める (#490)
  */
 export default async function AllEventsPage() {
   const guilds = await getUserGuilds().catch(() => null);
@@ -69,7 +70,7 @@ export default async function AllEventsPage() {
         {/* スマホ幅ではカレンダーの高さを優先して説明は出さない */}
         <span className="hidden text-xs text-muted-foreground tabular-nums sm:inline">
           <Message
-            message="{count} サーバーの予定をまとめて表示しています。予定の作成・編集は各サーバーのカレンダーで行えます"
+            message="{count} サーバーの予定をまとめて表示しています。予定の編集・削除は各サーバーのカレンダーで行えます"
             values={{ count: available.length }}
           />
         </span>
