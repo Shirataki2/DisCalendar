@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { Pool } from "pg";
-import { setGuildEventPermissions } from "./discord-mock";
+import { ATTACHMENT_MOCK_URL } from "./attachment-storage";
+import { eventOn, openEventTab } from "./calendar";
+import { scheduledEventState, setGuildEventPermissions } from "./discord-mock";
 import { DATABASE_URL } from "./env";
 import { E2E_CHANNELS, E2E_GUILDS } from "./fixtures";
 
@@ -352,6 +354,246 @@ test("確定中にBotの権限が失われたら再確認の導線を表示す�
     );
     await page.request.delete(`/local/api/polls/${guild}/${poll.id}`);
   }
+});
+
+test.describe("確定後の添付の送り直し (#464)", () => {
+  // 直前のテストが権限を変えるギルドは、戻した後も api のキャッシュに古い権限が残ることがある
+  // (取り直しは 10 秒に 1 回まで) ので、権限を差し替えないギルドを使う
+  const guild = E2E_GUILDS.admin.id;
+  const option = {
+    start_at: "2099-01-01T10:00:00",
+    end_at: "2099-01-01T11:00:00",
+    is_all_day: false,
+  };
+  const pdf = {
+    name: "資料.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.7\n日程調整の添付\n%%EOF"),
+  };
+
+  test("添付だけ失敗した後の「保存」は、確定し直さず作成済みの予定を更新する", async ({
+    page,
+  }) => {
+    const title = `確定後の保存 ${Date.now().toString(36)}`;
+    const created = await page.request.post(`/local/api/polls/${guild}`, {
+      data: { title, options: [option] },
+    });
+    const { poll } = await created.json();
+    let eventId: number | undefined;
+    let confirms = 0;
+    page.on("request", (request) => {
+      if (request.url().endsWith("/confirm") && request.method() === "POST")
+        confirms++;
+    });
+    let fail = true;
+    await page.route(`${ATTACHMENT_MOCK_URL}/**`, (route) =>
+      fail && route.request().method() === "PUT"
+        ? route.abort()
+        : route.continue(),
+    );
+    try {
+      await page.goto(`/dashboard/${guild}/polls/${poll.id}`);
+      await page.getByRole("button", { name: "この候補で確定" }).click();
+      const create = page.getByRole("dialog", { name: "予定を作成" });
+      const guidance = page.getByText("選んだ候補で予定を作成します。", {
+        exact: false,
+      });
+      await expect(guidance).toBeVisible();
+      // Discord イベント連携も、更新で作り直したり外したりしない
+      await create
+        .getByRole("checkbox", { name: "Discord のイベントとしても作成する" })
+        .check();
+      await openEventTab(create, "添付・共有");
+      await create
+        .getByLabel("ファイルを添付", { exact: true })
+        .setInputFiles(pdf);
+      const confirmed = page.waitForResponse((r) =>
+        r.url().endsWith("/confirm"),
+      );
+      await create.getByRole("button", { name: "作成", exact: true }).click();
+      const response = await confirmed;
+      expect(response.status()).toBe(201);
+      const { event } = await response.json();
+      eventId = event.id;
+      expect(event.discord_scheduled_event_id).toBeTruthy();
+
+      const edit = page.getByRole("dialog", { name: "予定を編集" });
+      await expect(
+        edit.getByText("予定は保存済みです。", { exact: false }),
+      ).toBeVisible();
+      await expect(guidance).toHaveCount(0);
+      // 日程調整の画面では予定を削除できないので、ボタンも出さない
+      await expect(
+        edit.getByRole("button", { name: "削除", exact: true }),
+      ).toHaveCount(0);
+
+      // 送信がまた失敗しても、同じ予定を更新するだけで何度でもやり直せる
+      const update = () =>
+        page.waitForResponse(
+          (r) =>
+            r.url().endsWith(`/local/api/events/${guild}/${eventId}`) &&
+            r.request().method() === "PUT",
+        );
+      const save = edit.getByRole("button", { name: "保存", exact: true });
+      let updated = update();
+      await save.click();
+      expect((await updated).status()).toBe(200);
+      await expect(
+        edit.getByRole("button", { name: "添付を再試行" }),
+      ).toBeEnabled();
+
+      // 保存後も候補の日時は変えられず、ほかの入力は変えられる
+      await openEventTab(edit, "基本");
+      await expect(edit.getByLabel("開始日", { exact: true })).toBeDisabled();
+      await expect(edit.getByLabel("開始時刻", { exact: true })).toBeDisabled();
+      const renamed = `${title} 変更後`;
+      await edit.getByRole("textbox", { name: "タイトル" }).fill(renamed);
+      fail = false;
+      updated = update();
+      await save.click();
+      const result = await (await updated).json();
+      expect(result).toMatchObject({
+        ...option,
+        name: renamed,
+        discord_scheduled_event_id: event.discord_scheduled_event_id,
+      });
+      await expect(edit).toBeHidden();
+      expect(confirms).toBe(1);
+      expect(
+        await scheduledEventState(event.discord_scheduled_event_id),
+      ).toBeDefined();
+      expect(
+        await (
+          await page.request.get(
+            `/local/api/events/${guild}/${eventId}/attachments`,
+          )
+        ).json(),
+      ).toHaveLength(1);
+
+      // 予定は二重に作られず、更新後の内容で 1 件だけ残る
+      const listed = await page.request.get(
+        `/local/api/events/${guild}?start=2099-01-01T00:00:00&end=2099-01-02T00:00:00`,
+      );
+      expect(listed.status()).toBe(200);
+      const names = (await listed.json())
+        .map((row: { name: string }) => row.name)
+        .filter((name: string) => name.startsWith(title));
+      expect(names).toEqual([renamed]);
+      await page.goto(`/dashboard/${guild}?date=2099-01-01`);
+      await expect(eventOn(page, renamed)).toBeVisible();
+    } finally {
+      await page.request.delete(`/local/api/polls/${guild}/${poll.id}`);
+      if (eventId)
+        await page.request.delete(`/local/api/events/${guild}/${eventId}`);
+    }
+  });
+
+  test("「添付を再試行」で送り直した後も「保存」で閉じられる", async ({
+    page,
+  }) => {
+    const created = await page.request.post(`/local/api/polls/${guild}`, {
+      data: { title: "確定後の再試行", options: [option] },
+    });
+    const { poll } = await created.json();
+    let eventId: number | undefined;
+    let confirms = 0;
+    page.on("request", (request) => {
+      if (request.url().endsWith("/confirm") && request.method() === "POST")
+        confirms++;
+    });
+    let fail = true;
+    await page.route(`${ATTACHMENT_MOCK_URL}/**`, (route) =>
+      fail && route.request().method() === "PUT"
+        ? route.abort()
+        : route.continue(),
+    );
+    try {
+      await page.goto(`/dashboard/${guild}/polls/${poll.id}`);
+      await page.getByRole("button", { name: "この候補で確定" }).click();
+      const create = page.getByRole("dialog", { name: "予定を作成" });
+      await openEventTab(create, "添付・共有");
+      await create
+        .getByLabel("ファイルを添付", { exact: true })
+        .setInputFiles(pdf);
+      const confirmed = page.waitForResponse((r) =>
+        r.url().endsWith("/confirm"),
+      );
+      await create.getByRole("button", { name: "作成", exact: true }).click();
+      eventId = (await (await confirmed).json()).event.id;
+      const edit = page.getByRole("dialog", { name: "予定を編集" });
+      const retry = edit.getByRole("button", { name: "添付を再試行" });
+      await expect(retry).toBeEnabled();
+      fail = false;
+      await retry.click();
+      await expect(
+        edit.getByRole("button", { name: "ダウンロード" }),
+      ).toHaveCount(1);
+      await edit.getByRole("button", { name: "保存", exact: true }).click();
+      await expect(edit).toBeHidden();
+      expect(confirms).toBe(1);
+    } finally {
+      await page.request.delete(`/local/api/polls/${guild}/${poll.id}`);
+      if (eventId)
+        await page.request.delete(`/local/api/events/${guild}/${eventId}`);
+    }
+  });
+
+  test("確定を待つ間に別の候補を開いたら、遅れて届いた応答で上書きしない", async ({
+    page,
+  }) => {
+    const created = await page.request.post(`/local/api/polls/${guild}`, {
+      data: {
+        title: "遅れて届く確定",
+        options: [
+          option,
+          {
+            ...option,
+            start_at: "2099-01-02T15:00:00",
+            end_at: "2099-01-02T16:00:00",
+          },
+        ],
+      },
+    });
+    const { poll } = await created.json();
+    let eventId: number | undefined;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/confirm", async (route) => {
+      const response = await route.fetch();
+      eventId = (await response.json()).event.id;
+      await held;
+      await route.fulfill({ response });
+    });
+    try {
+      await page.goto(`/dashboard/${guild}/polls/${poll.id}`);
+      const pick = page.getByRole("button", { name: "この候補で確定" });
+      await pick.first().click();
+      const dialog = page.getByRole("dialog", { name: "予定を作成" });
+      await dialog.getByRole("button", { name: "作成", exact: true }).click();
+      await expect.poll(() => eventId).toBeTruthy();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await pick.last().click();
+      const start = dialog.getByLabel("開始時刻", { exact: true });
+      await expect(start).toHaveValue("15:00");
+      release();
+      await expect(
+        page.getByText("日程が確定しました。", { exact: false }),
+      ).toBeVisible();
+      await expect(dialog).toBeVisible();
+      await expect(start).toHaveValue("15:00");
+      await expect(
+        page.getByRole("dialog", { name: "予定を編集" }),
+      ).toHaveCount(0);
+    } finally {
+      release();
+      await page.request.delete(`/local/api/polls/${guild}/${poll.id}`);
+      if (eventId)
+        await page.request.delete(`/local/api/events/${guild}/${eventId}`);
+    }
+  });
 });
 
 test.describe("JST候補と個人設定の引継ぎ", () => {
