@@ -293,10 +293,13 @@ export function JoinedEventsCalendar({ guilds }: Props) {
       anchor: createButtonRef.current ?? pointAnchor(null),
     });
 
-  // キーボードショートカット (#160)。"n" は「新規作成」ボタンと同じで、作成できるサーバーが無ければ効かない
+  // キーボードショートカット (#160)。"n" は「新規作成」ボタンと同じで、作成できるサーバーが無ければ効かない。
+  // 保存先を選んでいる間 (ポップオーバーを開いている・選んだサーバーの設定を読み込んでいる) は、
+  // 後ろのカレンダーを切り替えないよう止める
   useCalendarShortcuts({
     calendarRef,
     onCreate: canCreate ? openCreateDefault : undefined,
+    disabled: request !== null || loadingGuildId !== null,
   });
 
   const describeRange = (values: EventFormValues) =>

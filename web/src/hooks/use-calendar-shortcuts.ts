@@ -14,6 +14,11 @@ interface Options {
   onCreate?: () => void;
   /** "/" で呼ぶ。渡さなければ (横断カレンダー・管理コンソール・練習用) "/" は何もしない */
   onSearch?: () => void;
+  /**
+   * true の間はどのキーも扱わない。フォーカスを閉じ込めないもの (横断カレンダーの保存先を選ぶポップオーバー) を
+   * 開いている間に使う。開いた直後はフォーカスがまだ外にあり、keydown の target では弾けないため
+   */
+  disabled?: boolean;
 }
 
 /**
@@ -33,12 +38,13 @@ export function useCalendarShortcuts({
   calendarRef,
   onCreate,
   onSearch,
+  disabled = false,
 }: Options): void {
   const openHelp = useOpenKeyboardShortcuts();
 
   // 最新の onCreate / onSearch / openHelp を使いつつ、リスナーの付け外しは 1 回で済ませる
   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.defaultPrevented) return;
+    if (event.defaultPrevented || disabled) return;
     const action = resolveCalendarShortcut(event);
     if (!action) return;
     if (

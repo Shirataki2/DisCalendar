@@ -463,7 +463,12 @@ test("日付のクリックと n キーからも保存先を選べて、選ん�
   // n キー: 「新規作成」と同じ
   await page.keyboard.press("n");
   await expect(picker).toBeVisible();
-  // ポップオーバーを開いている間は、ほかのショートカットで画面を切り替えない
+  // ポップオーバーを開いている間は、ほかのショートカットで画面を切り替えない。
+  // 開いた直後のようにフォーカスがポップオーバーの外にあっても同じ
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement)
+      document.activeElement.blur();
+  });
   await page.keyboard.press("d");
   await expect(
     page.getByRole("tab", { name: "日", exact: true }),
