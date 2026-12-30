@@ -581,8 +581,24 @@ test("凡例で隠したサーバーに作成すると知らせが出て、そ�
   await destination.click();
   const form = page.getByRole("dialog", { name: "予定を作成" });
   await form.getByLabel("タイトル").fill(hiddenTitle);
+  // 保存の応答を待たずに閉じても、作成された予定の知らせは出る
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    `**/local/api/events/${E2E_GUILDS.admin.id}`,
+    async (route) => {
+      if (route.request().method() === "POST") await held;
+      await route.continue();
+    },
+  );
   await form.getByRole("button", { name: "作成", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "破棄して閉じる" }).click();
   await expect(form).toBeHidden();
+  await expect(page.getByRole("status")).toHaveCount(0);
+  release();
 
   // 隠しているサーバーなのでカレンダーには出ず、その旨を知らせる
   const notice = page.getByRole("status").filter({ hasText: hiddenTitle });

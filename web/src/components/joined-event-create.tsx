@@ -181,6 +181,8 @@ export function JoinedEventCreateDialog({
   const [deleteScope, setDeleteScope] = useState<ChangeScope>("this");
   // このダイアログで作成した予定。閉じたときに呼び出し側へ知らせる (削除したら知らせない)
   const created = useRef<ApiEvent | null>(null);
+  // ダイアログを閉じたか。保存の応答より先に閉じられたときは、応答が返った時点で知らせる
+  const closed = useRef(false);
   const createEvent = useCreateEvent(guildId);
   const updateEvent = useUpdateEvent(guildId);
   const deleteEvent = useDeleteEvent(guildId);
@@ -199,6 +201,7 @@ export function JoinedEventCreateDialog({
 
   const close = () => {
     setDialog(null);
+    closed.current = true;
     if (created.current) onCreated(created.current);
     created.current = null;
   };
@@ -210,7 +213,9 @@ export function JoinedEventCreateDialog({
         dialog?.mode === "edit"
           ? await updateEvent.mutateAsync({ id: dialog.event.id, input })
           : await createEvent.mutateAsync(input);
-      created.current = saved;
+      // 応答の前に閉じられていたら、閉じたときには知らせられていないのでここで知らせる
+      if (closed.current) onCreated(saved);
+      else created.current = saved;
       // 添付だけが失敗しても、押し直しで二重に作らず同じ予定を更新する (サーバーのカレンダーと同じ)
       setDialog((current) =>
         current === dialog ? { mode: "edit", event: saved } : current,
@@ -239,6 +244,7 @@ export function JoinedEventCreateDialog({
     const target = deleteTarget;
     setDeleteTarget(null);
     setDialog(null);
+    closed.current = true;
     created.current = null;
     try {
       await deleteEvent.mutateAsync({
