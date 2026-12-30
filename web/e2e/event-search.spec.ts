@@ -1,8 +1,13 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { calendarToday, dayCell, eventOn, isoDate } from "./calendar";
-import { DATABASE_URL } from "./env";
+import { BETTER_AUTH_SECRET, DATABASE_URL } from "./env";
 import { E2E_GUILDS } from "./fixtures";
-import { deleteEventsNamed, insertEvent } from "./seed";
+import {
+  createAdminSession,
+  deleteEventsNamed,
+  insertEvent,
+  sessionCookie,
+} from "./seed";
 
 // サーバー内の全期間の予定検索 (#488)。検索から日付の移動・詳細の表示までを、
 // 予定が後から読み込まれる・月表示で隠れている・画面の外にある場合も含めて確かめる。
@@ -305,12 +310,27 @@ async function seedMany(name: string, date: Date, count: number) {
   for (let i = 0; i < count; i++) await seed(name, date);
 }
 
+/**
+ * 検索を使えない画面のツールバー。FullCalendar は中身を渡していない要素を、名前 ("search") を
+ * そのままラベルにした押しても何も起きないボタンとして描画する (#520) ので、その名前でも探す
+ */
+async function expectNoSearchButton(page: Page) {
+  const shell = page.locator(".calendar-shell");
+  await expect(page.getByRole("table")).toBeVisible();
+  // 同じ並びに置く日付ジャンプは出ている (ツールバーを描画し終えている)
+  await expect(
+    shell.getByRole("button", { name: "日付を指定して移動" }),
+  ).toBeVisible();
+  await expect(
+    shell.getByRole("button", { name: /^(search|予定を検索)$/i }),
+  ).toHaveCount(0);
+}
+
 test("「すべての予定」には検索がなく、/ を押しても何も起きない", async ({
   page,
 }) => {
   await page.goto("/dashboard/all");
-  await expect(page.getByRole("table")).toBeVisible();
-  await expect(page.getByRole("button", { name: "予定を検索" })).toHaveCount(0);
+  await expectNoSearchButton(page);
   await page.keyboard.press("/");
   // 続けて押したキーは効く (リスナー自体は生きている)
   await page.keyboard.press("d");
@@ -320,8 +340,26 @@ test("「すべての予定」には検索がなく、/ を押しても何も起
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
+test("練習用カレンダーと管理コンソールにも検索のボタンは出ない", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/tutorial");
+  await expectNoSearchButton(page);
+
+  const token = await createAdminSession(DATABASE_URL);
+  await context.addCookies([sessionCookie(token, BETTER_AUTH_SECRET)]);
+  await page.goto(`/admin/guilds/${guildId}`);
+  await expectNoSearchButton(page);
+});
+
 test.describe("スマートフォンの幅", () => {
   test.use({ viewport: { width: 375, height: 812 }, hasTouch: true });
+
+  test("「すべての予定」にも検索のボタンは出ない", async ({ page }) => {
+    await page.goto("/dashboard/all");
+    await expectNoSearchButton(page);
+  });
 
   test("ツールバーから検索して詳細を開け、英語でも使える", async ({ page }) => {
     await page.addInitScript(() =>
