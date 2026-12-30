@@ -15,7 +15,7 @@ import {
 import {
   datesSetToRange,
   useCalendarBase,
-  useCalendarToolbarElements,
+  useCalendarToolbar,
   useLocalizedCalendarOptions,
 } from "@/components/calendar-base";
 import { CalendarLegendChip } from "@/components/calendar-legend-chip";
@@ -90,7 +90,7 @@ export function JoinedEventsCalendar({ guilds }: Props) {
   const { t, language } = useLanguage();
   const calendarRef = useRef<CalendarRef>(null);
   const calendarOptions = useLocalizedCalendarOptions();
-  const toolbarElements = useCalendarToolbarElements(calendarRef);
+  const toolbar = useCalendarToolbar(calendarRef);
   const { initialView, firstDay, scrollTime } = useCalendarBase();
   // キーボードショートカット (#160)。閲覧専用なので "n" (新規作成) は渡さない
   useCalendarShortcuts({ calendarRef });
@@ -249,7 +249,7 @@ export function JoinedEventsCalendar({ guilds }: Props) {
           <Calendar
             ref={calendarRef}
             {...calendarOptions}
-            toolbarElements={toolbarElements}
+            {...toolbar}
             initialView={initialView}
             firstDay={firstDay}
             scrollTime={scrollTime}

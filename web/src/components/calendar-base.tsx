@@ -172,9 +172,10 @@ export const calendarBaseOptions = {
   listDayHeaderClass,
   headerToolbar: {
     start: "prev,next today",
-    // dateJump は日付を指定して移動するボタン (#59)、search は予定の検索 (#488)。
-    // 中身は useCalendarToolbarElements が渡す (渡さない要素は何も出ない)
-    center: "title dateJump search",
+    // 独自の要素 (日付ジャンプ・検索) は、中身を渡す useCalendarToolbar が title の後ろに足す。
+    // FullCalendar は toolbarElements に無い名前を、名前をそのままラベルにした既定のボタンとして
+    // 描画する (#520) ので、中身の無い名前をここに書かない
+    center: "title",
     end: "dayGridMonth,timeGridWeek,timeGridFourDay,timeGridDay,listMonth",
   },
   views: {
@@ -285,17 +286,20 @@ export function useLocalizedCalendarOptions(): CalendarOptions {
 }
 
 /**
- * ヘッダツールバーに置く独自の要素 (headerToolbar の dateJump / search)。
- * 中身がカレンダーの API を呼ぶので、calendarBaseOptions (静的) ではなく各コンポーネントから渡す。
+ * ヘッダツールバーに置く独自の要素: 日付を指定して移動するボタン (dateJump、#59) と
+ * 予定の検索 (search、#488)。中身がカレンダーの API を呼ぶので、calendarBaseOptions (静的) ではなく
+ * 各コンポーネントから `{...calendarOptions}` の後ろに展開して渡す。
+ * 並び (headerToolbar) は渡す中身 (toolbarElements) の名前から組み立てるので、中身の無い名前が
+ * ツールバーに残ることはない。
  * `onSearch` は参照を固定して渡す。渡さなければ (横断カレンダーなど) 検索ボタンは出ない
  */
-export function useCalendarToolbarElements(
+export function useCalendarToolbar(
   calendarRef: RefObject<CalendarRef | null>,
   onSearch?: () => void,
-): NonNullable<CalendarOptions["toolbarElements"]> {
+): Required<Pick<CalendarOptions, "headerToolbar" | "toolbarElements">> {
   const { t } = useLanguage();
-  return useMemo(
-    () => ({
+  return useMemo(() => {
+    const toolbarElements = {
       dateJump: <CalendarDateJump calendarRef={calendarRef} />,
       ...(onSearch && {
         search: (
@@ -310,9 +314,18 @@ export function useCalendarToolbarElements(
           </Button>
         ),
       }),
-    }),
-    [calendarRef, onSearch, t],
-  );
+    };
+    return {
+      headerToolbar: {
+        ...calendarBaseOptions.headerToolbar,
+        center: [
+          calendarBaseOptions.headerToolbar.center,
+          ...Object.keys(toolbarElements),
+        ].join(" "),
+      },
+      toolbarElements,
+    };
+  }, [calendarRef, onSearch, t]);
 }
 
 /**
