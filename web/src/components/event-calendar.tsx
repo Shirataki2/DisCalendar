@@ -30,7 +30,7 @@ import {
 import {
   datesSetToRange,
   useCalendarBase,
-  useCalendarToolbarElements,
+  useCalendarToolbar,
   useLocalizedCalendarOptions,
 } from "@/components/calendar-base";
 import { CalendarLegendChip } from "@/components/calendar-legend-chip";
@@ -376,7 +376,7 @@ export function EventCalendar({
   }, [cancelReveal]);
   const onSearch =
     eventsSource === dashboardEventsSource ? openSearch : undefined;
-  const toolbarElements = useCalendarToolbarElements(calendarRef, onSearch);
+  const toolbar = useCalendarToolbar(calendarRef, onSearch);
   const externalEnabled =
     eventsSource === dashboardEventsSource && !settingsOverride;
   const externalQuery = useExternalEvents(guildId, range, externalEnabled);
@@ -911,7 +911,7 @@ export function EventCalendar({
             <Calendar
               ref={calendarRef}
               {...calendarOptions}
-              toolbarElements={toolbarElements}
+              {...toolbar}
               initialView={initialView}
               initialDate={initialDate}
               firstDay={firstDay}
