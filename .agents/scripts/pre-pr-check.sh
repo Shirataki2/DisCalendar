@@ -211,12 +211,14 @@ database_url_for() {
 
 if ! $detect_only; then
   if has_changes '^web/'; then
+    # pnpm は必ず web/ に移動してから呼ぶ。Corepack は起動したディレクトリから packageManager を探すので、
+    # ルートから pnpm -C web で呼ぶと web/package.json の固定版ではなく最新版が選ばれ、版違い (ERR_PNPM_BAD_PM_VERSION) で落ちる
     if [ -d web/node_modules ]; then
-      run "web: pnpm lint" pnpm -C web lint
+      run "web: pnpm lint" bash -c 'cd web && pnpm lint'
       run "web: tsc --noEmit" bash -c 'cd web && pnpm exec next typegen >/dev/null 2>&1; pnpm exec tsc --noEmit'
-      run "web: pnpm test" pnpm -C web test
+      run "web: pnpm test" bash -c 'cd web && pnpm test'
     else
-      warn "web/node_modules が無いので web の検証を飛ばしました (pnpm -C web install --frozen-lockfile)。"
+      warn "web/node_modules が無いので web の検証を飛ばしました (cd web && pnpm install --frozen-lockfile)。"
     fi
   fi
   if has_changes '^(api/|bot/|support-bot/|shared/|Cargo\.toml|Cargo\.lock)'; then
