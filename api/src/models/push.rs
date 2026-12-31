@@ -54,6 +54,13 @@ pub struct PushSettings {
     pub subscriptions: Vec<Subscription>,
 }
 
+/// 現在の端末が、ログイン中の本人の登録として残っているか
+#[derive(Serialize, ToSchema)]
+pub struct DeviceStatus {
+    /// `false` は未登録か他人の登録。どちらなのかは返さない
+    pub registered: bool,
+}
+
 /// 任意 URL への送信を防ぐ。主要ブラウザのプッシュサービスだけを受け付け、転送も追わない。
 pub fn validate_endpoint(endpoint: &str) -> bool {
     let Ok(url) = reqwest::Url::parse(endpoint) else {
@@ -198,17 +205,20 @@ pub async fn remove_endpoint(pool: &PgPool, user: &str, endpoint: &str) -> sqlx:
 }
 
 /// 他の利用者の端末を変更できないよう、本人と現在端末の endpoint を両方照合する。
+///
+/// 返り値は本人の登録があったか。未登録と他人の登録は区別せず、他人の行にも触らない (#531)
 pub async fn set_locale(
     pool: &PgPool,
     user: &str,
     endpoint: &str,
     locale: &str,
-) -> sqlx::Result<()> {
-    sqlx::query("UPDATE push_subscriptions SET locale=$3 WHERE user_id=$1 AND endpoint=$2")
-        .bind(user)
-        .bind(endpoint)
-        .bind(crate::i18n::Locale::resolve(locale).as_str())
-        .execute(pool)
-        .await?;
-    Ok(())
+) -> sqlx::Result<bool> {
+    let updated =
+        sqlx::query("UPDATE push_subscriptions SET locale=$3 WHERE user_id=$1 AND endpoint=$2")
+            .bind(user)
+            .bind(endpoint)
+            .bind(crate::i18n::Locale::resolve(locale).as_str())
+            .execute(pool)
+            .await?;
+    Ok(updated.rows_affected() > 0)
 }

@@ -309,9 +309,17 @@ async fn subscription_language_follows_each_device_and_preserves_ownership(pool:
             .await
             .unwrap();
     assert_eq!(locales, ["en", "ja"]);
-    push::set_locale(&pool, "u2", &english.endpoint, "ja")
-        .await
-        .unwrap();
+    // 他人の登録と、誰の登録でもない端末は同じ結果になる (登録の有無を他人に教えない)
+    assert!(
+        !push::set_locale(&pool, "u2", &english.endpoint, "ja")
+            .await
+            .unwrap()
+    );
+    assert!(
+        !push::set_locale(&pool, "u2", &input(3).endpoint, "ja")
+            .await
+            .unwrap()
+    );
     let locale: String =
         sqlx::query_scalar("SELECT locale FROM push_subscriptions WHERE endpoint=$1")
             .bind(&english.endpoint)
@@ -319,9 +327,16 @@ async fn subscription_language_follows_each_device_and_preserves_ownership(pool:
             .await
             .unwrap();
     assert_eq!(locale, "en", "他人の端末は更新できない");
-    push::set_locale(&pool, "u1", &english.endpoint, "fr")
-        .await
-        .unwrap();
+    assert_eq!(
+        push::get(&pool, "u1").await.unwrap().subscriptions.len(),
+        2,
+        "他人が確認しても登録は消えない"
+    );
+    assert!(
+        push::set_locale(&pool, "u1", &english.endpoint, "fr")
+            .await
+            .unwrap()
+    );
     let locale: String =
         sqlx::query_scalar("SELECT locale FROM push_subscriptions WHERE endpoint=$1")
             .bind(&english.endpoint)

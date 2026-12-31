@@ -2,7 +2,7 @@
 use crate::{
     auth::AuthUser,
     error::{ApiError, ErrorBody},
-    models::push::{self, PushScope, PushSettings, SubscriptionInput},
+    models::push::{self, DeviceStatus, PushScope, PushSettings, SubscriptionInput},
     state::AppState,
 };
 use actix_web::{HttpResponse, delete, get, post, put, web};
@@ -78,13 +78,15 @@ pub struct LocaleInput {
     pub endpoint: String,
     pub locale: String,
 }
-#[utoipa::path(tag = "push", request_body = LocaleInput, responses((status = 204), (status = 401, body = ErrorBody)))]
+/// 現在の端末の言語を更新し、本人の登録かどうかを返す。
+/// web は `registered` が `false` ならブラウザの購読を解除し、前にログインしていた人宛ての通知を止める (#531)
+#[utoipa::path(tag = "push", request_body = LocaleInput, responses((status = 200, body = DeviceStatus), (status = 401, body = ErrorBody)))]
 #[put("/users/@me/push-subscriptions")]
 pub async fn locale(
     user: AuthUser,
     state: web::Data<AppState>,
     body: web::Json<LocaleInput>,
-) -> Result<HttpResponse, ApiError> {
-    push::set_locale(&state.pool, &user.id, &body.endpoint, &body.locale).await?;
-    Ok(HttpResponse::NoContent().finish())
+) -> Result<web::Json<DeviceStatus>, ApiError> {
+    let registered = push::set_locale(&state.pool, &user.id, &body.endpoint, &body.locale).await?;
+    Ok(web::Json(DeviceStatus { registered }))
 }
