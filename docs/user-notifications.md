@@ -2,8 +2,7 @@
 
 [README に戻る](../README.md)
 
-**状態: 一部実装済み (#526)。** 表・API・🔔 の画面・`poll_confirmed`・掃除は実装済み。
-[プッシュ通知への配信](#プッシュ通知)と、[参加受付](event-rsvp.md) (#235) が書き込む `rsvp_*` の種類は未実装。
+**状態: 実装済み (#526)。** [参加受付](event-rsvp.md) (#235) が書き込む `rsvp_*` の種類だけが未実装。
 パスは特記がなければリポジトリルートを基準に記載する。
 
 ## 目的
@@ -62,6 +61,7 @@ CREATE INDEX ON user_notifications (event_id) WHERE event_id IS NOT NULL;
   [削除の請求への対応手順](operations.md#利用者情報の削除の請求への対応)とプライバシーポリシーにこの表を含める。
   運営者は、ほかの表と同じく管理コンソールの SQL から読める。
 - 対になる rollback SQL は `api/rollback/20261231090000_drop_user_notifications.sql`。
+  プッシュ通知の分 (`20261231093020_drop_user_notification_push.sql`) を先に流す。
 
 ## API
 
@@ -94,13 +94,13 @@ ID は採番順と確定順が入れ替わることがあり、一覧の取得�
   (`web/src/components/event-calendar.tsx` は `initialEventId` を初回の表示でだけ読む)。そこで、表示中のカレンダーが予定を開く関数を
   `web/src/hooks/use-open-calendar-event.ts` の context に登録し、🔔 からはそれを呼ぶ (検索結果を選んだときと同じ処理)。
   ほかのページ・ほかのサーバーからは、`?date=...&event=...` のリンクで移動する。
-- **開いただけでは既読にしない** (行を押すか「すべて既読」で既読)。
+- **開いただけでは既読にしない** (行を押すか「すべて既読」で既読)。端末のプッシュ通知を押して予定を開いたときも、未読のまま残る。
 - 未読数は 5 分ごと (お知らせバナーと同じ。画面が裏にある間は止める) と、画面に戻ったときに取り直す。
   回答や既読の mutation の後は、対応するクエリを更新する。
 
 ## プッシュ通知
 
-端末を登録している人には、同じ知らせを端末にも送る。既存の `push_outbox` は予定と通知時刻が単位で、
+端末を登録している人には、同じ知らせを端末にも送る (`api/src/push/personal.rs`)。既存の `push_outbox` は予定と通知時刻が単位で、
 配信直前に「まだその時刻に通知する予定か」を検査するため、特定の人宛てには使えない。配信待ちの表だけを分ける。
 
 ```sql
@@ -114,23 +114,35 @@ CREATE TABLE user_notification_deliveries (
 );
 CREATE INDEX ON user_notification_deliveries (next_attempt_at) WHERE NOT done;
 CREATE INDEX ON user_notification_deliveries (subscription_id);
-ALTER TABLE user_notifications ADD COLUMN push_expanded BOOLEAN NOT NULL DEFAULT false;
-ALTER TABLE user_push_settings ADD COLUMN personal BOOLEAN NOT NULL DEFAULT false;
-UPDATE user_push_settings SET personal = (scope <> 'off');
+-- 既定値を true で足してから false に変え、既存の行を書き換えずに「展開済み」にする
+ALTER TABLE user_notifications ADD COLUMN push_expanded BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE user_notifications ALTER COLUMN push_expanded SET DEFAULT false;
+-- 15 秒ごとに未展開の分だけを探す
+CREATE INDEX ON user_notifications (id) WHERE NOT push_expanded;
+ALTER TABLE user_push_settings ADD COLUMN personal BOOLEAN NOT NULL DEFAULT true;
+UPDATE user_push_settings SET personal = false WHERE scope = 'off';
+INSERT INTO user_push_settings (user_id, personal)
+    SELECT DISTINCT user_id, false FROM push_subscriptions ON CONFLICT (user_id) DO NOTHING;
 ```
 
-- 暗号化・送信・再試行・購読の停止は `api/src/push.rs` の処理を共用する。1 時間を過ぎたら送らない。
-- 送信直前に所属をキャッシュなしで確認し、既読なら送らない。`rsvp_promoted` は、今も参加中で `promoted_at` が一致し、
-  予定がゴミ箱に無いことも確かめる (辞退した後に「参加になりました」を届けない)。
-- 「自分宛てのお知らせ」のオン / オフを通知範囲とは別に設ける。いま範囲をオフにしている人には、移行後も勝手に送らない。
-  移行後に初めて端末を登録した人はオンにする。いまは範囲を保存するまで設定の行ができないので、端末の登録時に
-  `scope = 'off', personal = true` の行を作る (既に行がある人は変えない)。
+- 暗号化・送信・試行回数 (5 回)・購読の停止は `api/src/push.rs` の処理を共用する。連続して失敗した件数は予定の通知と合わせて数える。
+  15 秒ごとに未送信の分を端末ごとに展開して送り、1 時間を過ぎたら送らない。送信の記録は 1 日で消す。
+  知らせより後に登録した端末には、予定の通知と同じく送らない。
+- 送信直前に所属をキャッシュなしで確認し、既読なら送らない。`poll_confirmed` は、予定が消えていれば (ゴミ箱を含む) 送らない (🔔 には残る)。
+  `rsvp_promoted` は、今も参加中で `promoted_at` が一致し、予定がゴミ箱に無いことも確かめる (辞退した後に「参加になりました」を届けない)。
+- 文は端末の言語で api が組み立てる (Service Worker は受け取った文を出すだけ)。題名は 🔔 と同じ文、日時とリンク先は予定の**現在の**開始日時にする。
+  **種類を足すときは `personal.rs` の `payload` にも文を足す。** 足さないと 🔔 には出るが、端末には送られない。
+- 「自分宛てのお知らせ」のオン / オフ (`personal`) を通知範囲とは別に設ける。いま範囲をオフにしている人には、移行後も勝手に送らない。
+  範囲を保存せずに端末だけを登録していた人 (設定の行が無い) もオフとみなし、移行時に行を作る。
+- 移行後に使い始めた人はオンにする。端末の登録時に、設定の行が無ければ既定値 (`scope = 'off', personal = true`) で作る。
+  **`personal` の既定値は `true` にする。** 設定画面では端末の登録より先に「通知する予定」を選ぶことが多く、そのときに行ができる。
+  既定値が `false` だと、登録時にはもう行があるので、初めて使う人までオフになってしまう。
 - 適用時点より前の知らせは `push_expanded = true` にし、過去分をまとめて送らない。
 
 ## PR の分け方
 
 1. 表・共有モジュール・API・🔔 の画面・`poll_confirmed`・掃除・使い方・プライバシーポリシー・更新履歴 (実装済み)
-2. プッシュ通知への配信と設定 (未実装)
+2. プッシュ通知への配信と設定 (実装済み)
 
 ## 確認すること
 
@@ -138,3 +150,4 @@ UPDATE user_push_settings SET personal = (scope <> 'off');
 - 日程調整の確定が失敗・ロールバックしたとき、知らせが残らない
 - 予定を完全に削除しても `rsvp_event_deleted` が残り、壊れたリンクにならない
 - 「すべて既読」と新着が同時に起きても、新着が未読のまま残る
+- 既読にした・設定をオフにした・退出した後は、端末に届かない。過去の知らせがまとめて届かない

@@ -43,6 +43,11 @@ test("通知範囲と端末の登録・再読込・解除", async ({ page, conte
       return current;
     };
   });
+  // 途中で失敗して再試行したときも、同じ設定 (初めて使うときと同じ値) から始める
+  const reset = await page.request.put("/local/api/users/@me/push-settings", {
+    data: { scope: "off", personal: true },
+  });
+  expect(reset.status()).toBe(204);
   await page.goto(`/dashboard/${E2E_GUILDS.admin.id}`);
   await expect(page.getByRole("table")).toBeVisible();
   await context.grantPermissions(["notifications"], {
@@ -60,12 +65,25 @@ test("通知範囲と端末の登録・再読込・解除", async ({ page, conte
   };
   await open();
   const dialog = page.getByRole("dialog", { name: "プッシュ通知" });
+  const personal = dialog.getByRole("checkbox", { name: "自分宛てのお知らせ" });
+  const register = dialog.getByRole("button", { name: "この端末で受け取る" });
+  // 予定の通知と自分宛てのお知らせは別々に選べる。両方オフの間だけ、端末を登録できない
+  await expect(personal).toBeChecked();
+  await expect(register).toBeEnabled();
+  await expect(
+    dialog.getByText("自分宛てのお知らせだけが届きます"),
+  ).toBeVisible();
+  await personal.click();
+  await expect(personal).not.toBeChecked();
+  await expect(register).toBeDisabled();
   await dialog.getByRole("radio", { name: "自分が作った予定だけ" }).click();
   await expect(
     dialog.getByRole("radio", { name: "自分が作った予定だけ" }),
   ).toBeChecked();
+  await expect(personal).not.toBeChecked();
+  await expect(register).toBeEnabled();
   await dialog.getByLabel("端末名").fill("E2E の端末");
-  await dialog.getByRole("button", { name: "この端末で受け取る" }).click();
+  await register.click();
   await expect(
     dialog.getByRole("button", { name: "E2E の端末の登録を解除" }),
   ).toBeVisible();
@@ -78,12 +96,16 @@ test("通知範囲と端末の登録・再読込・解除", async ({ page, conte
   await expect(
     dialog.getByRole("radio", { name: "自分が作った予定だけ" }),
   ).toBeChecked();
+  // 端末を登録しても、先にオフにした自分宛てのお知らせはオンに戻らない
+  await expect(personal).not.toBeChecked();
   await dialog.getByRole("button", { name: "E2E の端末の登録を解除" }).click();
   await expect(dialog.getByText("登録された端末はありません。")).toBeVisible();
   await dialog.getByRole("radio", { name: "オフ", exact: true }).click();
   await expect(
     dialog.getByRole("radio", { name: "オフ", exact: true }),
   ).toBeChecked();
+  await personal.click();
+  await expect(personal).toBeChecked();
   await page.screenshot({
     path: "/tmp/issue176-push-settings.png",
     animations: "disabled",
@@ -131,6 +153,7 @@ test("購読 API は未ログインのアクセスを拒否する", async ({
         },
       ],
       ["PUT", "/local/api/users/@me/push-settings", { scope: "all" }],
+      ["PUT", "/local/api/users/@me/push-settings", { personal: true }],
       ["DELETE", "/local/api/users/@me/push-subscriptions/1", undefined],
       [
         "DELETE",

@@ -52,6 +52,26 @@ describe("プッシュ通知", () => {
       expect(notificationUrl(bad, origin)).toBe(`${origin}/dashboard`);
     expect(notificationUrl(url, origin)).toBe(url);
   });
+  it("自分宛てのお知らせでは、該当日に加えて予定の詳細を開く", async () => {
+    const event = "/dashboard/123?date=2026-09-07&event=45";
+    const { worker, showNotification, openWindow } = fixture();
+    await showPush(worker, {
+      json: () => ({
+        title: "「定例会」の日時が決まりました",
+        body: "サーバー\n2026/09/07 20:00 JST",
+        url: event,
+        tag: "notification-9",
+      }),
+    } as PushMessageData);
+    const [title, options] = showNotification.mock.calls[0];
+    expect(title).toBe("「定例会」の日時が決まりました");
+    expect(options.tag).toBe("notification-9");
+    await openPush(worker, {
+      data: options.data,
+      close: vi.fn(),
+    } as unknown as Notification);
+    expect(openWindow).toHaveBeenCalledWith(`${origin}${event}`);
+  });
   it.each([`${origin}/dashboard`, url])(
     "開いているタブ %s を該当日に移動して前面に出す",
     async (tabUrl) => {

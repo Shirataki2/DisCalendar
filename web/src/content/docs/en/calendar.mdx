@@ -179,17 +179,20 @@ The bot posts embeds at the start time and each configured advance reminder time
 Configure a reminder channel first; see [Initial setup](/docs/initialize).
 </Callout>
 
-### Receive push notifications
+<h3 id="push">Receive push notifications</h3>
 
 1. Open **Push notifications** from the account menu or sidebar.
-2. Choose events from all your servers or only events you created. This choice applies to all devices. Older events without a recorded creator do not qualify for the latter.
-3. Enter a device name, select **Receive on this device**, and allow browser notifications. Up to 10 devices can be registered.
+2. Under **Events to notify about**, choose events from all your servers or only events you created. Older events without a recorded creator do not qualify for the latter.
+3. To also receive [your notifications](#notifications) on your devices, select **Your notifications**. You can turn event reminders off and receive only these.
+4. Enter a device name, select **Receive on this device**, and allow browser notifications. Up to 10 devices can be registered.
 
-Notifications include the title, start time in JST, and server name at start time and advance reminder times. Disabling server start-time reminders also disables those push reminders. A Discord reminder channel is not required. Opening a notification shows the event's date in the calendar; notifications for the same event are grouped on the device.
+The choices in steps 2 and 3 apply to all devices.
+
+Event reminders include the title, start time in JST, and server name at start time and advance reminder times. Disabling server start-time reminders also disables those push reminders. A Discord reminder channel is not required. Opening a notification shows the event's date in the calendar; notifications for the same event are grouped on the device.
 
 On iPhone / iPad, use an app added to the Home Screen on iOS 16.4 or later. If notifications were blocked, allow them in browser site settings. Focus modes and power-saving settings may delay delivery.
 
-**Off** stops delivery to all devices. **Unregister** stops a particular device. Signing out unsubscribes the current browser. You stop receiving notifications after leaving a server. Devices with repeated delivery failures are disabled and shown in settings; register them again on that device. Browser updates can also change registration details; select **Receive on this device** again if delivery stops.
+To stop delivery to all devices, choose **Off** and clear **Your notifications**. **Unregister** stops a particular device. Signing out unsubscribes the current browser. You stop receiving notifications after leaving a server. Devices with repeated delivery failures are disabled and shown in settings; register them again on that device. Browser updates can also change registration details; select **Receive on this device** again if delivery stops.
 
 <h3 id="notifications">See your notifications</h3>
 
@@ -202,6 +205,8 @@ The icon shows how many are unread. Selecting a notification marks it as read an
 - Opening the list does not mark anything as read. Use **Mark all as read** to clear everything at once.
 - Notifications from servers you have left are not shown. Those from a server whose membership cannot be checked (for example, during a Discord outage) are hidden until it can be.
 - Notifications are removed automatically after 90 days, or when you have more than 200 (oldest first).
+
+To receive the same notifications on your devices, select **Your notifications** in the [push notification settings](#push) and register the device. Opening one shows the event's details. It stays unread in the bell list until you mark it as read there. Notifications you have already read in the list are not sent to your devices.
 
 Event start times and advance reminders still go to Discord channels and push notifications. They do not appear here.
 

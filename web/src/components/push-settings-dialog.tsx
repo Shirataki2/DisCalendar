@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useLanguage } from "@/components/language-provider";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -67,7 +68,7 @@ export function PushSettingsDialog({
           <DialogTitle>{t("プッシュ通知")}</DialogTitle>
           <DialogDescription>
             {t(
-              "予定の事前通知と開始時刻の通知を、登録した端末に届けます。通知範囲はすべての端末で共通です。",
+              "予定の事前通知と開始時刻の通知、自分宛てのお知らせを、登録した端末に届けます。設定はすべての端末で共通です。",
             )}
           </DialogDescription>
         </DialogHeader>
@@ -116,6 +117,31 @@ export function PushSettingsDialog({
                   "作成者が記録されていない古い予定は「自分が作った予定だけ」の対象になりません。",
                 )}
               </p>
+              <div className="flex items-start gap-2">
+                <Checkbox
+                  id="push-personal"
+                  className="mt-0.5"
+                  checked={query.data.personal}
+                  disabled={action.isPending}
+                  aria-describedby="push-personal-description"
+                  onCheckedChange={(checked) =>
+                    action.mutate(() => api.push.setPersonal(checked))
+                  }
+                />
+                <div className="space-y-1">
+                  <label htmlFor="push-personal" className="text-sm">
+                    {t("自分宛てのお知らせ")}
+                  </label>
+                  <p
+                    id="push-personal-description"
+                    className="text-xs text-muted-foreground"
+                  >
+                    {t(
+                      "回答した日程調整の日時が決まったときなど、画面上部のベルに届くお知らせを端末にも届けます。",
+                    )}
+                  </p>
+                </div>
+              </div>
               {!supported ? (
                 <p role="status" className="text-sm">
                   {t("このブラウザではプッシュ通知に対応していません。")}
@@ -163,7 +189,7 @@ export function PushSettingsDialog({
                       action.isPending ||
                       !(name ?? t("この端末")).trim() ||
                       deviceNameTooLong ||
-                      query.data.scope === "off"
+                      (query.data.scope === "off" && !query.data.personal)
                     }
                     onClick={() => {
                       const registration = subscribeDevice(
@@ -177,7 +203,11 @@ export function PushSettingsDialog({
                   </Button>
                   {query.data.scope === "off" && (
                     <p className="text-xs text-muted-foreground">
-                      {t("先に通知する予定を選んでください。")}
+                      {query.data.personal
+                        ? t(
+                            "予定の通知はオフなので、自分宛てのお知らせだけが届きます。",
+                          )
+                        : t("先に、受け取る通知を選んでください。")}
                     </p>
                   )}
                 </div>

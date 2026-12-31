@@ -607,3 +607,40 @@ async fn prune_removes_expired_and_excess(pool: PgPool) {
     assert_eq!(unread_ids(&pool, OTHER).await, [recent]);
     assert_eq!(prune(&pool).await.unwrap(), 0);
 }
+
+/// 端末に送るかの設定。指定した項目だけが、セッション本人の分だけ変わる
+#[sqlx::test(migrations = "./migrations")]
+async fn push_settings_can_be_changed_one_at_a_time(pool: PgPool) {
+    let app = init_app!(pool, "http://127.0.0.1:1");
+    let put = |body: Value| {
+        test::TestRequest::put()
+            .uri("/users/@me/push-settings")
+            .set_json(body)
+    };
+    const SETTINGS: &str = "/users/@me/push-subscriptions";
+
+    for (body, scope, personal) in [
+        (json!({"personal": false}), "off", false),
+        // 自分宛てのお知らせを知らない、前の版の画面からの保存
+        (json!({"scope": "created"}), "created", false),
+        (json!({"personal": true}), "created", true),
+        (json!({"scope": "all", "personal": false}), "all", false),
+    ] {
+        let (status, _) = send!(&app, Some(ME), put(body.clone()));
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        let (_, settings) = send!(&app, Some(ME), get(SETTINGS));
+        assert_eq!(settings["scope"], scope, "{body}");
+        assert_eq!(settings["personal"], personal, "{body}");
+    }
+    for body in [
+        json!({}),
+        json!({"scope": "unknown"}),
+        json!({"personal": "yes"}),
+    ] {
+        let (status, _) = send!(&app, Some(ME), put(body.clone()));
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    let (_, other) = send!(&app, Some(OTHER), get(SETTINGS));
+    assert_eq!(other["scope"], "off");
+    assert_eq!(other["personal"], true);
+}

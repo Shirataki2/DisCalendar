@@ -51,7 +51,7 @@ fn validates_subscription_without_allowing_arbitrary_http_targets() {
 }
 #[sqlx::test(migrations = "./migrations")]
 async fn owns_devices_and_serializes_the_ten_device_limit(pool: PgPool) {
-    push::set_scope(&pool, "u1", &PushScope::Created)
+    push::update_settings(&pool, "u1", Some(&PushScope::Created), None)
         .await
         .unwrap();
     for n in 0..9 {
@@ -102,7 +102,7 @@ async fn fk_is_added_after_better_auth_and_cascades_deletion(pool: PgPool) {
     assert!(!user_activity::ensure_user_fk(&mut conn).await.unwrap());
     let complete = tokio::spawn(user_activity::complete_user_fks(pool.clone()));
     push::subscribe(&pool, "ghost", &input(0)).await.unwrap();
-    push::set_scope(&pool, "ghost", &PushScope::All)
+    push::update_settings(&pool, "ghost", Some(&PushScope::All), None)
         .await
         .unwrap();
     sqlx::raw_sql(
@@ -125,7 +125,9 @@ async fn fk_is_added_after_better_auth_and_cascades_deletion(pool: PgPool) {
     );
     assert_eq!(push::get(&pool, "ghost").await.unwrap().scope, "off");
     push::subscribe(&pool, "u1", &input(1)).await.unwrap();
-    push::set_scope(&pool, "u1", &PushScope::All).await.unwrap();
+    push::update_settings(&pool, "u1", Some(&PushScope::All), None)
+        .await
+        .unwrap();
     sqlx::query("DELETE FROM \"user\" WHERE id='u1'")
         .execute(&pool)
         .await
@@ -159,7 +161,9 @@ async fn outbox_targets_scope_creator_and_registration_time_idempotently(pool: P
         (6, "retry", PushScope::All),
     ] {
         push::subscribe(&pool, user, &input(n)).await.unwrap();
-        push::set_scope(&pool, user, &scope).await.unwrap();
+        push::update_settings(&pool, user, Some(&scope), None)
+            .await
+            .unwrap();
     }
     sqlx::raw_sql(r#"
       UPDATE push_subscriptions SET created_at = now() - interval '1 hour' WHERE user_id <> 'new';
@@ -269,6 +273,13 @@ async fn outbox_targets_scope_creator_and_registration_time_idempotently(pool: P
 
 #[sqlx::test(migrations = "./migrations")]
 async fn rollback_removes_only_push_tables_and_its_migration(pool: PgPool) {
+    // push_subscriptions を参照する表を後から足したので、新しい順に戻す
+    sqlx::raw_sql(include_str!(
+        "../rollback/20261231093020_drop_user_notification_push.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
     sqlx::raw_sql(include_str!(
         "../rollback/20260907090000_drop_push_notifications.sql"
     ))
@@ -330,4 +341,125 @@ async fn subscription_language_follows_each_device_and_preserves_ownership(pool:
     let old = serde_json::json!({"endpoint":english.endpoint,"p256dh":english.p256dh,"auth":english.auth,"device_name":english.device_name});
     let old: SubscriptionInput = serde_json::from_value(old).unwrap();
     assert_eq!(old.locale, "ja", "旧クライアントの登録は日本語を維持する");
+}
+
+/// (範囲, 自分宛てのお知らせ)。設定の行が無ければ `None`
+async fn stored_settings(pool: &PgPool, user: &str) -> Option<(String, bool)> {
+    sqlx::query_as("SELECT scope, personal FROM user_push_settings WHERE user_id = $1")
+        .bind(user)
+        .fetch_optional(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn personal_notifications_start_on_and_change_independently(pool: PgPool) {
+    // 端末を登録するだけで受け取れる。予定の通知はオフのまま
+    let settings = push::get(&pool, "u1").await.unwrap();
+    assert_eq!((settings.scope.as_str(), settings.personal), ("off", true));
+    assert_eq!(stored_settings(&pool, "u1").await, None);
+    push::subscribe(&pool, "u1", &input(1)).await.unwrap();
+    assert_eq!(
+        stored_settings(&pool, "u1").await,
+        Some(("off".into(), true))
+    );
+
+    // 端末の登録より先に予定の通知範囲を選んだ人も、オンで始まる
+    push::update_settings(&pool, "u2", Some(&PushScope::Created), None)
+        .await
+        .unwrap();
+    push::subscribe(&pool, "u2", &input(2)).await.unwrap();
+    assert_eq!(
+        stored_settings(&pool, "u2").await,
+        Some(("created".into(), true))
+    );
+
+    // 先にオフを選んだ人は、端末を登録し (直し) てもオフのまま
+    push::update_settings(&pool, "u3", None, Some(false))
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        push::subscribe(&pool, "u3", &input(3)).await.unwrap();
+    }
+    assert_eq!(
+        stored_settings(&pool, "u3").await,
+        Some(("off".into(), false))
+    );
+
+    // 一方を変えても、もう一方と他人の設定は変わらない
+    push::update_settings(&pool, "u2", None, Some(false))
+        .await
+        .unwrap();
+    push::update_settings(&pool, "u2", Some(&PushScope::All), None)
+        .await
+        .unwrap();
+    let settings = push::get(&pool, "u2").await.unwrap();
+    assert_eq!((settings.scope.as_str(), settings.personal), ("all", false));
+    assert_eq!(
+        stored_settings(&pool, "u1").await,
+        Some(("off".into(), true))
+    );
+}
+
+/// 適用したときに、予定の通知をオフにしている人へ勝手に送り始めず、過去のお知らせもまとめて送らない
+#[sqlx::test(migrations = false)]
+async fn migration_respects_existing_choices_and_skips_past_notifications(pool: PgPool) {
+    const VERSION: i64 = 20261231093020;
+    let mut before = sqlx::migrate!("./migrations");
+    before.migrations = std::borrow::Cow::Owned(
+        before
+            .iter()
+            .filter(|m| m.version < VERSION)
+            .cloned()
+            .collect(),
+    );
+    before.run(&pool).await.unwrap();
+    sqlx::raw_sql(
+        r#"
+        INSERT INTO user_push_settings (user_id, scope) VALUES ('all','all'), ('created','created'), ('off','off');
+        INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, device_name)
+            SELECT u, 'https://fcm.googleapis.com/' || u, 'key', 'auth', '端末' FROM unnest(ARRAY['all','off','unsaved']) u;
+        INSERT INTO user_notifications (discord_user_id, guild_id, kind, params) VALUES ('1','111','poll_confirmed','{}');
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+
+    for (user, expected) in [
+        ("all", Some(("all".to_owned(), true))),
+        ("created", Some(("created".to_owned(), true))),
+        ("off", Some(("off".to_owned(), false))),
+        // 範囲を保存せずに端末だけを登録していた人は、オフにしている人と同じ
+        ("unsaved", Some(("off".to_owned(), false))),
+        ("new", None),
+    ] {
+        assert_eq!(stored_settings(&pool, user).await, expected, "{user}");
+    }
+    sqlx::query("INSERT INTO user_notifications (discord_user_id, guild_id, kind, params) VALUES ('1','111','poll_confirmed','{}')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let expanded: Vec<bool> =
+        sqlx::query_scalar("SELECT push_expanded FROM user_notifications ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(expanded, [true, false], "適用後に書かれた分だけを送る");
+
+    // 戻してから、もう一度適用できる
+    sqlx::raw_sql(include_str!(
+        "../rollback/20261231093020_drop_user_notification_push.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    before.run(&pool).await.unwrap();
+    let devices: i64 = sqlx::query_scalar("SELECT count(*) FROM push_subscriptions")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(devices, 3, "端末の登録は残る");
+    sqlx::migrate!("./migrations").run(&pool).await.unwrap();
 }

@@ -1023,7 +1023,10 @@ export interface PushDevice {
   disabled: boolean;
 }
 export interface PushSettings {
+  /** 予定の通知範囲 */
   scope: PushScope;
+  /** 自分宛てのお知らせ (🔔、#526) を端末にも送るか。予定の通知範囲とは独立している */
+  personal: boolean;
   subscriptions: PushDevice[];
 }
 export interface PushSubscriptionInput {
