@@ -629,18 +629,22 @@ async fn shared_ics_follows_the_share_link_and_exposes_only_public_fields(pool: 
     // UID は共有リンクから決まり、予定 ID を含まない
     assert!(has(&lines, &format!("UID:{}", ical::share_uid(&token))));
     let body = lines.join("\n");
-    for hidden in [
-        ical::event_uid(id),
-        format!("event={id}"),
-        "/dashboard/".to_owned(),
-        GUILD.to_owned(),
-        VOICE_PUBLIC.to_owned(),
-        STAFF_ID.to_owned(),
-        "LOCATION".to_owned(),
-        "VALARM".to_owned(),
-        "テストサーバー".to_owned(),
+    // 失敗時のメッセージには値そのものではなく、何が出てしまったかの名前を出す
+    for (what, hidden) in [
+        ("予定 ID から決まる UID", ical::event_uid(id)),
+        ("予定 ID を含むリンク", format!("event={id}")),
+        ("カレンダー画面へのリンク", "/dashboard/".to_owned()),
+        ("サーバー ID", GUILD.to_owned()),
+        ("Discord のチャンネル ID", VOICE_PUBLIC.to_owned()),
+        ("作成者の ID", STAFF_ID.to_owned()),
+        ("場所", "LOCATION".to_owned()),
+        ("通知", "VALARM".to_owned()),
+        ("サーバー名", "テストサーバー".to_owned()),
     ] {
-        assert!(!body.contains(&hidden), "{hidden} must not appear: {body}");
+        assert!(
+            !body.contains(&hidden),
+            "共有用の ICS に {what} が含まれている"
+        );
     }
 
     // 編集は次の取得に反映される (発行時点の写しではない)
