@@ -137,12 +137,13 @@ Rustのextractor・HTTP結合実装と検証方法は [mcp-read.md](mcp-read.md)
 2026-09-13、専用PostgreSQL 18で実行。
 
 ```bash
+cd web
 # public schemaを初期化するので、指定名のローカル専用DB以外はテストが拒否する
 MCP_TEST_DATABASE_URL=postgresql://<user>@127.0.0.1:<port>/mcp_217_test \
-  pnpm --dir web exec vitest run src/lib/mcp/oauth.integration.test.ts
+  pnpm exec vitest run src/lib/mcp/oauth.integration.test.ts
 ```
 
-同意画面・接続管理のPC/スマートフォンとキーボード操作は `MCP_ENABLED=true pnpm --dir web e2e e2e/mcp-ui.spec.ts` で確認する。E2E専用DBにMCPのDDLも適用し、Discordはモックを使用する。
+同意画面・接続管理のPC/スマートフォンとキーボード操作は `web/` で `MCP_ENABLED=true pnpm e2e e2e/mcp-ui.spec.ts` を実行して確認する。E2E専用DBにMCPのDDLも適用し、Discordはモックを使用する。
 
 通常の `pnpm test` はDB結合テストをskipし、選択値の検証を含むユニットテストを実行する。CIのwebジョブは専用PostgreSQLサービスを使い、結合テストも実行する。
 結合テストはCIMD取得・Discord所属取得だけをモックし、PostgreSQL、プラグイン、署名、認可コード交換、更新、失効を実際に動かす。

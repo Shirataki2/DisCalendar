@@ -83,8 +83,9 @@ git 管理外の `.env` 系 (`api/.env`, `web/.env.local` など) をメイン�
 Claude Code で `EnterWorktree` が使える場合は、終わったら `path` に表示されたパスを渡してセッションを移す。Codex や Gemini CLI / Antigravity、サブエージェントなど
 セッションを移せない環境では、表示された絶対パスを workdir / cwd にして作業する。
 
-- サブエージェントなど cwd が固定された環境では、セッションを移さず worktree の絶対パスで作業する (`git -C <path>`, `pnpm -C <path>/web`, `cargo ... --manifest-path <path>/Cargo.toml` か `cd <path> && ...`)
-- `--install` を付けずに作った後で web を触ることになったら `pnpm -C <path>/web install --frozen-lockfile`
+- サブエージェントなど cwd が固定された環境では、セッションを移さず worktree の絶対パスで作業する (`git -C <path>`, `cd <path>/web && pnpm ...`, `cargo ... --manifest-path <path>/Cargo.toml` か `cd <path> && ...`)。
+  `pnpm -C <path>/web` は使わない (Corepack が `web/package.json` の固定版ではなく最新版を選び、版違いで落ちる)
+- `--install` を付けずに作った後で web を触ることになったら `cd <path>/web && pnpm install --frozen-lockfile`
 
 - 既にブランチがある場合 (GitHub Actions の `@claude` が `claude/issue-N-...` を作った、前回の続きなど): `--branch <ブランチ名>` を付けると、そのブランチ (ローカル or `origin/`) を checkout する
 - Claude Code の worktree セッションで別パスへの `git -C` が拒否される場合は、先に `ExitWorktree` (`keep`) で戻ってからスクリプトを実行する。Codex では Handoff か別の Local タスクを使う
