@@ -1202,8 +1202,8 @@ export const english: Readonly<
   "作成した予定の編集・移動・削除の方法と、サーバー設定で編集できるユーザーを制限する方法。":
     "Edit, move, or delete events and control who can edit them in Server settings.",
   外部カレンダーで見る: "View in external calendars",
-  "サーバーの予定を Google カレンダー・Apple カレンダー・Outlook などで購読する方法、フィード URL の発行・再発行・無効化、外部カレンダーを DisCalendar に重ねて表示する方法について。":
-    "Subscribe to server events in Google Calendar, Apple Calendar, Outlook, and other apps, manage feed URLs, and overlay external calendars in DisCalendar.",
+  "サーバーの予定を Google カレンダー・Apple カレンダー・Outlook などで購読する方法、フィード URL の発行・再発行・無効化、予定を 1 件だけ自分のカレンダーに追加する方法、外部カレンダーを DisCalendar に重ねて表示する方法について。":
+    "Subscribe to server events in Google Calendar, Apple Calendar, Outlook, and other apps, manage feed URLs, add a single event to your own calendar, and overlay external calendars in DisCalendar.",
   予定の変更を外部に通知する: "Notify external services",
   "Webhook の登録、Discord への通知、JSON 本文と署名の検証方法。":
     "Register Webhooks, send Discord notifications, and verify JSON payloads and signatures.",
@@ -1541,4 +1541,11 @@ export const english: Readonly<
   詳しく見る: "Learn more",
   "(新しいタブで開く)": "(opens in a new tab)",
   このお知らせを閉じる: "Dismiss this notice",
+  // 予定を自分のカレンダーに 1 件だけ追加する (#348)
+  自分のカレンダーに追加: "Add to my calendar",
+  "Google カレンダー": "Google Calendar",
+  ".ics をダウンロード": "Download .ics",
+  "Apple カレンダーなど": "Apple Calendar and others",
+  "いまの内容を 1 回だけ追加します。あとで予定が変更・削除されても、追加したカレンダーには反映されません。":
+    "Adds the event as it is now, once. Later changes or deletion will not be reflected in your calendar.",
 };

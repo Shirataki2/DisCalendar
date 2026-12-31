@@ -77,7 +77,7 @@ export const DOC_PAGES: readonly DocPage[] = [
     title: "外部カレンダーで見る",
     metaTitle: "Google カレンダー・iPhone などの外部カレンダーで見る",
     description:
-      "サーバーの予定を Google カレンダー・Apple カレンダー・Outlook などで購読する方法、フィード URL の発行・再発行・無効化、外部カレンダーを DisCalendar に重ねて表示する方法について。",
+      "サーバーの予定を Google カレンダー・Apple カレンダー・Outlook などで購読する方法、フィード URL の発行・再発行・無効化、予定を 1 件だけ自分のカレンダーに追加する方法、外部カレンダーを DisCalendar に重ねて表示する方法について。",
   },
   {
     slug: "webhooks",

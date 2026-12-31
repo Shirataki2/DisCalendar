@@ -951,6 +951,7 @@ export function EventCalendar({
           }
           allowAttachments={eventsSource === dashboardEventsSource}
           allowHistory={eventsSource === dashboardEventsSource}
+          allowAddToCalendar={eventsSource === dashboardEventsSource}
           resolveAuthors={eventsSource === dashboardEventsSource}
           event={popoverEvent}
           anchor={popover?.anchor ?? null}

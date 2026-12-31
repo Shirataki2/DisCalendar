@@ -58,6 +58,8 @@ curl などからは cookie の値をそのまま `Authorization: Bearer <value>
 | GET | `/events/{guild_id}/{event_id}/history` | 予定の変更履歴 (#165。`event_history`、新しい順に 50 件)。閲覧はメンバー全員。作成・更新・削除・復元 (web / 管理コンソール / MCP / ICS 取り込み、Bot の `/create`) が書き込みと同じトランザクションで 1 行ずつ残す |
 | GET / POST / DELETE | `/events/{guild_id}/{event_id}/share` | 予定の共有リンクの取得 (未発行なら null)・発行・無効化。すべて予定の編集権限が必要。再コピーは同じ URL を返す |
 | GET | `/share/{token}` | 認証不要の予定閲覧。タイトル・説明・日時・サーバー ID / 名前 / アイコンのみ。失効・削除・Bot 退出で 404 |
+| GET | `/events/{guild_id}/{event_id}/ics` | 予定 1 件分の iCalendar (#348。`text/calendar`、`Content-Disposition: attachment`、`no-store`)。閲覧と同じくメンバー全員が取得でき、編集権限は見ない。`UID` は iCal フィードと同じ。Discord のチャンネルは本人が閲覧できるものだけ場所に出す。通知・作成者は含めない。説明の末尾にカレンダー画面のその予定へのリンクを足す。繰り返し予定もその回だけ (`RRULE` なし) |
+| GET | `/share/{token}/ics` | 認証不要の、共有リンクの予定 1 件分の iCalendar (#348)。載せるのは `/share/{token}` と同じ項目だけで、予定 ID・サーバー ID は出さない (`UID` は共有リンクから決まる値)。説明の末尾のリンクは共有ページ。失効・削除・Bot 退出で 404 |
 | GET | `/announcements` | 認証不要。表示期間中の利用者向けのお知らせ (#502。障害 → メンテナンス → お知らせの順に最大 3 件)。本文・英語の本文・リンク・期間・閉じられるか・`revision` のみで作成者は返さない。`Cache-Control: public, max-age=60` |
 | GET | `/admin/me` | 管理者の確認 (`ADMIN_DISCORD_USER_IDS` 以外は 403)。`/admin/*` は管理コンソール用で、ギルドのメンバーシップを見ない代わりにホワイトリストで制限する (#33) |
 | GET | `/admin/guilds?q=&page=` | 全ギルドの一覧・検索 (guild_id 完全一致 / 名前部分一致、50 件ずつ)。Bot 退出後にデータだけ残っているギルドも含む (`registered` = false)。`restricted` / 通知チャンネル / 予定数付き |
