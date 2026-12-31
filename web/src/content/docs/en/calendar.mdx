@@ -15,6 +15,7 @@ import createDialogShot from "@/assets/docs/create-dialog.png";
 - **Month / Week / 4 days / Day / List**: switch views. Timed views show a red current-time line. List view shows only days with events in the month.
 - **New event**: open the event editor directly. Its separate arrow opens options such as ICS import.
 - **Gear beside the server name**: open Server settings (reminders, editing restrictions, external calendars, Webhooks, deleted events, and more).
+- **Bell icon at the top of the page**: read notifications addressed to you ([See your notifications](#notifications)).
 
 Use **Calendar display settings** in the account menu or sidebar to choose the initial view (including the last used view) and first day of the week (Sunday or Monday). Settings are saved in this browser.
 
@@ -189,6 +190,20 @@ Notifications include the title, start time in JST, and server name at start tim
 On iPhone / iPad, use an app added to the Home Screen on iOS 16.4 or later. If notifications were blocked, allow them in browser site settings. Focus modes and power-saving settings may delay delivery.
 
 **Off** stops delivery to all devices. **Unregister** stops a particular device. Signing out unsubscribes the current browser. You stop receiving notifications after leaving a server. Devices with repeated delivery failures are disabled and shown in settings; register them again on that device. Browser updates can also change registration details; select **Receive on this device** again if delivery stops.
+
+<h3 id="notifications">See your notifications</h3>
+
+Select the **bell icon** at the top of the page to read notifications addressed to you across all your servers. Currently, you are notified:
+
+- **When a time is chosen for a scheduling poll you answered** (not if you confirmed it yourself)
+
+The icon shows how many are unread. Selecting a notification marks it as read and opens the event's details in the calendar, at its current date even if the event has moved since. Deleted events cannot be opened, but their notifications remain.
+
+- Opening the list does not mark anything as read. Use **Mark all as read** to clear everything at once.
+- Notifications from servers you have left are not shown. Those from a server whose membership cannot be checked (for example, during a Discord outage) are hidden until it can be.
+- Notifications are removed automatically after 90 days, or when you have more than 200 (oldest first).
+
+Event start times and advance reminders still go to Discord channels and push notifications. They do not appear here.
 
 ## Create events from Discord
 

@@ -1186,3 +1186,50 @@ export interface IssuedGuildApiToken {
   created_at: string;
   token: string;
 }
+
+/**
+ * 自分宛てのお知らせ (#526、`GET /users/@me/notifications`、api の `UserNotification`)。
+ * 表示文は `kind` と `params` から lib/user-notifications.ts で組み立てる
+ */
+export interface UserNotification {
+  id: number;
+  /** 種類。画面が古いままで知らない種類が届くこともあるので、文字列のまま受ける */
+  kind: string;
+  guild_id: string;
+  /** Bot が抜けた直後などで分からないときは null */
+  guild_name: string | null;
+  /** 発生時点の内容。形は `kind` ごとに違う (`poll_confirmed` は PollConfirmedParams) */
+  params: Record<string, unknown>;
+  /** 対象の予定。開けないとき (ゴミ箱にある・完全に削除された) は null */
+  event: NotificationEvent | null;
+  /** RFC 3339 (UTC) */
+  created_at: string;
+  /** 既読にした日時 (UTC)。未読なら null */
+  read_at: string | null;
+}
+
+/** お知らせから開ける予定 */
+export interface NotificationEvent {
+  id: number;
+  /** **現在の**開始日時 (タイムゾーンなしの JST)。お知らせの後に動いていれば `params` の日時とは違う */
+  start_at: string;
+}
+
+/** `poll_confirmed` (回答した日程調整の日時が決まった) の `params`。日時はタイムゾーンなしの JST */
+export interface PollConfirmedParams {
+  poll_title: string;
+  event_name: string;
+  start_at: string;
+  end_at: string;
+  is_all_day: boolean;
+}
+
+/** 自分宛てのお知らせの 1 ページ (新しい順) */
+export interface UserNotificationPage {
+  notifications: UserNotification[];
+  /** 続きがあるか。あれば最後の `id` を `before` に渡す */
+  has_more: boolean;
+}
+
+/** 既読にする対象。`up_to` はその ID 以前をまとめて既読にする (その後に届いたものは未読のまま残る) */
+export type ReadNotificationsInput = { ids: number[] } | { up_to: number };

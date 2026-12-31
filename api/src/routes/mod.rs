@@ -26,6 +26,7 @@ mod members;
 mod polls;
 mod push;
 mod shares;
+mod user_notifications;
 mod webhooks;
 
 pub use member::GuildMember;
@@ -51,6 +52,10 @@ pub fn configure(cfg: &mut ServiceConfig) {
         .service(push::settings)
         .service(push::remove)
         .service(push::remove_current)
+        // 自分宛てのお知らせ (#526)
+        .service(user_notifications::list)
+        .service(user_notifications::unread_count)
+        .service(user_notifications::read)
         .service(
             scope("/guilds")
                 // `/joined` は `/{guild_id}` より先に登録しないと guild_id として解釈される

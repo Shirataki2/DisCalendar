@@ -125,18 +125,19 @@ export interface SeedEvent {
 /**
  * 予定を DB に直接入れる (bot/ や api の書き込みと同じ形)。
  * restricted なギルドの予定など、テストユーザーでは API から作れないものを用意するのに使う。
- * 他のテストと DB を共有しているので、使ったら deleteEventsNamed で消す
+ * 他のテストと DB を共有しているので、使ったら deleteEventsNamed で消す。返り値は予定の ID
  */
 export async function insertEvent(
   databaseUrl: string,
   guildId: string,
   event: SeedEvent,
-): Promise<void> {
+): Promise<number> {
   const pool = new Pool({ connectionString: databaseUrl });
   try {
-    await pool.query(
+    const result = await pool.query<{ id: number }>(
       `INSERT INTO events (guild_id, name, description, location, notifications, color, is_all_day, start_at, end_at, created_at, created_by, updated_by)
-       VALUES ($1, $2, NULL, $3, '[]'::jsonb, '#2196F3', $4, $5, $6, now(), $7, $8)`,
+       VALUES ($1, $2, NULL, $3, '[]'::jsonb, '#2196F3', $4, $5, $6, now(), $7, $8)
+       RETURNING id`,
       [
         guildId,
         event.name,
@@ -148,6 +149,7 @@ export async function insertEvent(
         event.updated_by ?? null,
       ],
     );
+    return result.rows[0].id;
   } finally {
     await pool.end();
   }
@@ -161,6 +163,75 @@ export async function deleteEventsNamed(
   const pool = new Pool({ connectionString: databaseUrl });
   try {
     await pool.query("DELETE FROM events WHERE name = ANY($1)", [names]);
+  } finally {
+    await pool.end();
+  }
+}
+
+/** DB に直接入れる自分宛てのお知らせ (#526)。宛先はテストユーザー、種類は poll_confirmed */
+export interface SeedNotification {
+  guildId: string;
+  title: string;
+  /** 対象の予定。省略すると、予定が完全に削除された後の状態になる */
+  eventId?: number;
+  /** 何分前に届いたか */
+  minutesAgo?: number;
+  /** 宛先の Discord ユーザー ID。省略するとテストユーザー */
+  to?: string;
+}
+
+/**
+ * 自分宛てのお知らせを DB に直接入れる (日程調整を他の人が確定した状態を作る)。
+ * 使ったら deleteNotifications で消す
+ */
+export async function insertNotification(
+  databaseUrl: string,
+  notification: SeedNotification,
+): Promise<void> {
+  const pool = new Pool({ connectionString: databaseUrl });
+  try {
+    await pool.query(
+      `INSERT INTO user_notifications (discord_user_id, guild_id, kind, event_id, params, created_at)
+       VALUES ($1, $2, 'poll_confirmed', $3, $4, now() - make_interval(mins => $5))`,
+      [
+        notification.to ?? E2E_USER.discordId,
+        notification.guildId,
+        notification.eventId ?? null,
+        {
+          poll_title: notification.title,
+          event_name: notification.title,
+          start_at: "2099-10-01T20:00:00",
+          end_at: "2099-10-01T21:00:00",
+          is_all_day: false,
+        },
+        notification.minutesAgo ?? 0,
+      ],
+    );
+  } finally {
+    await pool.end();
+  }
+}
+
+/** 自分宛てのお知らせを (誰宛てのものも) 全部消す */
+export async function deleteNotifications(databaseUrl: string): Promise<void> {
+  const pool = new Pool({ connectionString: databaseUrl });
+  try {
+    await pool.query("DELETE FROM user_notifications");
+  } finally {
+    await pool.end();
+  }
+}
+
+/** 予定をゴミ箱へ入れる (#159) */
+export async function trashEvent(
+  databaseUrl: string,
+  eventId: number,
+): Promise<void> {
+  const pool = new Pool({ connectionString: databaseUrl });
+  try {
+    await pool.query("UPDATE events SET deleted_at = now() WHERE id = $1", [
+      eventId,
+    ]);
   } finally {
     await pool.end();
   }

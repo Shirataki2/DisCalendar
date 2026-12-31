@@ -60,7 +60,7 @@ export function UserMenu({ name, image }: Props) {
               variant="ghost"
               size="lg"
               aria-label={t("アカウントメニュー")}
-              className="rounded-full pr-2 pl-1.5"
+              className="rounded-full px-1.5 sm:pr-2"
             />
           }
         >
@@ -76,7 +76,7 @@ export function UserMenu({ name, image }: Props) {
             {name}
           </span>
           <ChevronDownIcon
-            className="size-4 text-muted-foreground"
+            className="hidden size-4 text-muted-foreground sm:block"
             aria-hidden
           />
         </DropdownMenuTrigger>

@@ -31,7 +31,8 @@
 - ダッシュボード（`/dashboard`、`/dashboard/[id]`）の枠は `app/dashboard/layout.tsx` → `dashboard-shell.tsx`
   （アプリバー + ナビゲーションドロワー。PC では常設サイドバーで開閉を cookie `dashboard_sidebar` に覚え、スマホでは Sheet）、
   `dashboard-nav.tsx`（リンク一覧。旧 NavDrawer.vue と同じ並び）、`dashboard-footer.tsx`（固定フッタ。バージョンは
-  `web/package.json` の `version` で api / bot の Cargo.toml と揃える）、`user-menu.tsx`（アバターのドロップダウン）。
+  `web/package.json` の `version` で api / bot の Cargo.toml と揃える）、`user-menu.tsx`（アバターのドロップダウン）、
+  `notification-center.tsx`（自分宛てのお知らせの 🔔。PC は Popover、スマホは Sheet。設計は [自分宛ての通知](user-notifications.md)）。
 
 ## web の使い方ページ (docs)
 

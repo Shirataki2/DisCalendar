@@ -19,6 +19,8 @@ pub mod event_history;
 pub mod models;
 pub mod paginator;
 pub mod tasks;
+#[path = "../../shared/user_notifications.rs"]
+pub mod user_notifications;
 #[path = "../../shared/webhook_outbox.rs"]
 pub mod webhook_outbox;
 pub mod welcome;

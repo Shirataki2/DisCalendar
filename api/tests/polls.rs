@@ -103,7 +103,7 @@ async fn votes_edit_deadline_and_atomic_confirmation(pool: PgPool) {
     let row = events::create(&mut *tx, "111", &event, event.start_at, "333")
         .await
         .unwrap();
-    polls::confirm(&mut tx, "111", &confirmation, &event, row.id)
+    polls::confirm(&mut tx, "111", &confirmation, &event, row.id, "333")
         .await
         .unwrap();
     tx.rollback().await.unwrap();
@@ -119,7 +119,7 @@ async fn votes_edit_deadline_and_atomic_confirmation(pool: PgPool) {
     let row = events::create(&mut *tx, "111", &event, event.start_at, "333")
         .await
         .unwrap();
-    polls::confirm(&mut tx, "111", &confirmation, &event, row.id)
+    polls::confirm(&mut tx, "111", &confirmation, &event, row.id, "333")
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -127,7 +127,7 @@ async fn votes_edit_deadline_and_atomic_confirmation(pool: PgPool) {
     assert_eq!(detail.poll.confirmed_event_id, Some(row.id));
     let mut tx = pool.begin().await.unwrap();
     assert!(matches!(
-        polls::confirm(&mut tx, "111", &confirmation, &event, row.id).await,
+        polls::confirm(&mut tx, "111", &confirmation, &event, row.id, "333").await,
         Err(ApiError::Conflict(_))
     ));
     tx.rollback().await.unwrap();

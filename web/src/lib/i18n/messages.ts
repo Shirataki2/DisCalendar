@@ -1541,6 +1541,20 @@ export const english: Readonly<
   詳しく見る: "Learn more",
   "(新しいタブで開く)": "(opens in a new tab)",
   このお知らせを閉じる: "Dismiss this notice",
+  // 自分宛てのお知らせ (ヘッダーの 🔔、#526)
+  自分宛てのお知らせ: "Your notifications",
+  "自分宛てのお知らせ (未読 {count} 件)": "Your notifications ({count} unread)",
+  "「{title}」の日時が決まりました": "A time was chosen for “{title}”",
+  新しいお知らせがあります: "You have a new notification",
+  未読: "Unread",
+  たった今: "Just now",
+  この予定は削除されています: "This event has been deleted",
+  すべて既読にする: "Mark all as read",
+  "既読にできませんでした:": "Could not mark as read:",
+  "お知らせを取得できませんでした:": "Could not load notifications:",
+  "お知らせはまだありません。": "No notifications yet.",
+  "回答した日程調整の日時が決まると、ここに届きます。":
+    "When a time is chosen for a scheduling poll you answered, it will show up here.",
   // 予定を自分のカレンダーに 1 件だけ追加する (#348)
   自分のカレンダーに追加: "Add to my calendar",
   "Google カレンダー": "Google Calendar",

@@ -38,7 +38,7 @@ pub(crate) const JOINED_MAX_IDS: usize = 200;
 /// 横断カレンダー (#98) でメンバー確認のために同時に Discord へ問い合わせるギルド数。
 /// キャッシュが冷えていると 1 ギルドにつき最大 2 回 (ギルド情報 + メンバー情報) 呼ぶので、
 /// 期間内に予定のあるギルドが多い利用者でもレート制限に当たりにくいよう絞る (2 回目以降はキャッシュで済む)
-const MEMBER_ACCESS_CONCURRENCY: usize = 4;
+pub(crate) const MEMBER_ACCESS_CONCURRENCY: usize = 4;
 
 /// 予定の更新で、状態を読み直してやり直す回数の上限 (#94)。
 /// 同じ予定への更新は予定単位のロックで直列化しているので、やり直しが要るのは
@@ -410,7 +410,15 @@ pub(crate) async fn create_for_member(
         )
         .await?;
         if let Some(confirmation) = confirmation {
-            crate::models::polls::confirm(&mut tx, guild_id, confirmation, body, event.id).await?;
+            crate::models::polls::confirm(
+                &mut tx,
+                guild_id,
+                confirmation,
+                body,
+                event.id,
+                &member.user.discord_user_id,
+            )
+            .await?;
         }
         tx.commit().await?;
         tracing::info!(guild_id, event_id = event.id, user_id = %member.user.discord_user_id, "event created");
@@ -472,7 +480,15 @@ pub(crate) async fn create_for_member(
         )
         .await?;
         if let Some(confirmation) = confirmation {
-            crate::models::polls::confirm(&mut tx, guild_id, confirmation, body, row.id).await?;
+            crate::models::polls::confirm(
+                &mut tx,
+                guild_id,
+                confirmation,
+                body,
+                row.id,
+                &member.user.discord_user_id,
+            )
+            .await?;
         }
         tx.commit().await?;
         Ok(row)

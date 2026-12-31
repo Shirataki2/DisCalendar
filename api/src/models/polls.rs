@@ -306,15 +306,21 @@ pub async fn validate_confirmation(
     }
     Ok(())
 }
+/// 日程調整を確定済みにし、回答した人 (確定した本人 `actor` を除く) へのお知らせ (#526) を書く。
+/// 予定の作成と同じトランザクションで呼ぶ (確定が失敗したら、お知らせも残らない)
 pub async fn confirm(
     conn: &mut PgConnection,
     guild: &str,
     confirmation: &Confirmation,
     event: &EventInput,
     event_id: i32,
+    actor: &str,
 ) -> Result<(), ApiError> {
+    // 日程調整の行をロックするので、ここから確定までに回答は増えない
     validate_confirmation(conn, guild, confirmation, event).await?;
     sqlx::query("UPDATE schedule_polls SET status='confirmed',confirmed_event_id=$2,version=version+1 WHERE id=$1")
-        .bind(confirmation.poll_id).bind(event_id).execute(conn).await?;
+        .bind(confirmation.poll_id).bind(event_id).execute(&mut *conn).await?;
+    crate::user_notifications::poll_confirmed(conn, guild, confirmation.poll_id, event_id, actor)
+        .await?;
     Ok(())
 }

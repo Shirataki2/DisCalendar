@@ -72,7 +72,8 @@ import {
   useCalendarSettings,
 } from "@/hooks/use-calendar-settings";
 import { useCalendarShortcuts } from "@/hooks/use-calendar-shortcuts";
-import { useRevealEvent } from "@/hooks/use-reveal-event";
+import { useRegisterCalendarEventOpener } from "@/hooks/use-open-calendar-event";
+import { type RevealTarget, useRevealEvent } from "@/hooks/use-reveal-event";
 import { describeApiError } from "@/lib/api";
 import type {
   ApiEvent,
@@ -530,13 +531,15 @@ export function EventCalendar({
     });
   };
 
-  // 検索の候補を選んだら、その日付へ移動して詳細を開く (#488)
-  const handleSearchSelect = (event: ApiEvent) => {
+  // 検索の候補 (#488) やヘッダーの 🔔 のお知らせ (#526) を選んだら、その日付へ移動して詳細を開く
+  const revealEvent = (event: RevealTarget) => {
     setPopover(null);
     setExternalPopover(null);
     setSearchTargetMissing(false);
     reveal(event);
   };
+  // お知らせの予定は通常のサーバーカレンダーのもの。管理コンソールと練習用のカレンダーでは受けない
+  useRegisterCalendarEventOpener(guildId, externalEnabled, revealEvent);
 
   const openCreate = (values: EventFormValues) => {
     cancelReveal();
@@ -940,7 +943,7 @@ export function EventCalendar({
             guildId={guildId}
             open={searchOpen}
             onOpenChange={setSearchOpen}
-            onSelect={handleSearchSelect}
+            onSelect={revealEvent}
           />
         )}
         <EventPopover

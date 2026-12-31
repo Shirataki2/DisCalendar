@@ -19,6 +19,7 @@ use utoipa::{
         (name = "events", description = "予定の CRUD"),
         (name = "shares", description = "予定の共有リンク"),
         (name = "push", description = "個人のプッシュ通知と端末"),
+        (name = "notifications", description = "自分宛てのお知らせ (セッション本人の分だけ)"),
         (name = "webhooks", description = "予定変更の外部通知 (サーバー管理権限が必要)"),
         (name = "api-tokens", description = "サーバー用 API トークンの管理 (サーバー管理権限が必要)"),
         (name = "hooks", description = "サーバー用 API トークンによる外部からの予定操作 (Bearer 認証)"),
