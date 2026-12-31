@@ -4,9 +4,9 @@ set -euo pipefail
 script_dir=$(cd "$(dirname "$0")" && pwd)
 scripts_dir=$(cd "$script_dir/.." && pwd)
 
-# shellcheck source=../lib/agent-context.sh
+# shellcheck source-path=SCRIPTDIR source=../lib/agent-context.sh
 source "$scripts_dir/lib/agent-context.sh"
-# shellcheck source=../lib/cloud-tools.sh
+# shellcheck source-path=SCRIPTDIR source=../lib/cloud-tools.sh
 source "$scripts_dir/lib/cloud-tools.sh"
 
 assert_eq() {
@@ -113,8 +113,9 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$output" ]
 cat > "$output" <<'INSTALLER'
-#!/usr/bin/env bash
-set -euo pipefail
+#!/bin/sh
+# ensure_rustup は公式と同じく sh で実行するので、dash でも動く書き方にする (pipefail は使わない)
+set -eu
 mkdir -p "$CARGO_HOME/bin"
 cat > "$CARGO_HOME/bin/rustup" <<'RUSTUP'
 #!/usr/bin/env bash

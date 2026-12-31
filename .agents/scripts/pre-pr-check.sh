@@ -249,8 +249,9 @@ if ! $detect_only; then
   if has_changes '^(\.claude/hooks/|\.agents/scripts/|\.github/scripts/|infra/backup/)'; then
     sh_files=$(grep -E '\.sh$' <<<"$changed" | while read -r f; do [ -f "$f" ] && echo "$f"; done)
     if [ -n "$sh_files" ] && command -v shellcheck >/dev/null 2>&1; then
+      # 変更したファイルだけを渡すので、source 先を -x で読ませる (CI のように source 先も一緒に渡さないと SC1091 などの誤検知で落ちる)
       # shellcheck disable=SC2086
-      run "shellcheck" shellcheck $sh_files
+      run "shellcheck" shellcheck -x $sh_files
     fi
     [ -f .claude/hooks/tests/pre-tool-guard-test.sh ] && run "hook のテスト" bash .claude/hooks/tests/pre-tool-guard-test.sh
   fi
