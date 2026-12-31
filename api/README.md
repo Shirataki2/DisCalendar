@@ -174,6 +174,17 @@ migrations/         スキーマ (適用済みのファイルは変更禁止、�
 `PUT /users/@me/push-settings` は `{scope: "all" | "created" | "off"}` を保存する。すべて Better Auth のセッションが必要。
 配信構成・VAPID・運用・実機確認は[プッシュ通知の構成と設定](../docs/push-notifications.md)を参照。
 
+### 自分宛てのお知らせ (#526)
+
+ヘッダーの 🔔 に出す、特定の 1 人に宛てたお知らせ。すべて Better Auth のセッションが必要で、対象は常にセッション本人 (宛先の ID は受け取らない)。
+予定名を含むので、一覧・未読数・`up_to` はいま所属しているサーバーの分に絞る。所属を確認できないサーバーの分だけを除き、全体は失敗させない。
+
+- `GET /users/@me/notifications?before=<id>`: 新しい順に 30 件と続きの有無 (`has_more`)。`event` は現在の開始日時で、開けない予定 (ゴミ箱・完全削除) は null
+- `GET /users/@me/notifications/unread-count`: `{count}`
+- `POST /users/@me/notifications/read`: `{ids}` (200 件まで) か `{up_to}` のどちらか一方。204
+
+書き込みと掃除は bot と共用の `shared/user_notifications.rs`。設計は[自分宛ての通知](../docs/user-notifications.md)を参照。
+
 ### 予定の通知メンション (#93)
 
 `EventInput.notification_mentions` は `[{"type":"everyone"},{"type":"role","id":"..."},{"type":"user","id":"..."}]` (合計10件、重複不可、IDは文字列)。`events.notification_mentions` に保存し、事前通知と開始時刻の通知の両方に使う。

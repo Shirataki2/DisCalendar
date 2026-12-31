@@ -93,6 +93,12 @@ export const queryKeys = {
   },
   /** 表示中のお知らせ (#502)。ダッシュボードと LP のバナーで共有する */
   announcements: ["announcements"] as const,
+  /** 自分宛てのお知らせ (#526)。既読にしたら all でまとめて取り直す */
+  userNotifications: {
+    all: ["user-notifications"] as const,
+    list: ["user-notifications", "list"] as const,
+    unreadCount: ["user-notifications", "unread-count"] as const,
+  },
   /** 管理コンソール。通常画面とは別のエンドポイントなので、キャッシュも別に持つ */
   admin: {
     /** お知らせの一覧 (#502) */

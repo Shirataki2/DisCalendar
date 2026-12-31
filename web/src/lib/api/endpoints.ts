@@ -52,12 +52,14 @@ import type {
   PushScope,
   PushSettings,
   PushSubscriptionInput,
+  ReadNotificationsInput,
   RecurrenceRule,
   SchedulePoll,
   ShareLink,
   SqlHistoryEntry,
   SqlResult,
   TrashPage,
+  UserNotificationPage,
 } from "./types";
 
 /**
@@ -304,6 +306,24 @@ export function createApi(request: ApiFetcher) {
         request<void>("/users/@me/push-subscriptions", {
           method: "DELETE",
           body: { endpoint },
+        }),
+    },
+    /** 自分宛てのお知らせ (#526)。対象は常にログイン中の本人 */
+    notifications: {
+      /** 新しい順に 30 件ずつ。続きは前のページの最後の id を before に渡す */
+      list: (before: number | null, signal?: AbortSignal) =>
+        request<UserNotificationPage>(
+          `/users/@me/notifications${before === null ? "" : `?before=${before}`}`,
+          { signal },
+        ),
+      unreadCount: (signal?: AbortSignal) =>
+        request<{ count: number }>("/users/@me/notifications/unread-count", {
+          signal,
+        }),
+      read: (input: ReadNotificationsInput) =>
+        request<void>("/users/@me/notifications/read", {
+          method: "POST",
+          body: input,
         }),
     },
     shares: {

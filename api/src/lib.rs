@@ -29,6 +29,8 @@ pub mod outbound_http;
 pub mod push;
 pub mod routes;
 pub mod state;
+#[path = "../../shared/user_notifications.rs"]
+pub mod user_notifications;
 #[path = "../../shared/webhook_outbox.rs"]
 pub mod webhook_outbox;
 pub mod webhooks;

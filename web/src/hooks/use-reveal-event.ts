@@ -22,6 +22,9 @@ import {
 } from "@/lib/calendar-events";
 import type { EventRange, useEventsQuery } from "@/lib/query/events";
 
+/** 移動先の予定。お知らせ (#526) からは ID と開始日時だけが分かる */
+export type RevealTarget = Pick<ApiEvent, "id" | "start_at">;
+
 /** 予定の要素が描画されて位置が落ち着くまで待つ時間の上限 */
 const SETTLE_TIMEOUT_MS = 500;
 
@@ -33,7 +36,7 @@ interface Options {
   eventsQuery: ReturnType<typeof useEventsQuery>;
   /** 予定を画面に出せたとき。rect は詳細のポップオーバーを寄せる位置 */
   onReveal: (eventId: number, rect: DOMRect) => void;
-  /** 取り直しても予定が無かったとき (検索した後にほかの人が動かした・消した) */
+  /** 取り直しても予定が無かったとき (検索した・お知らせの一覧を開いた後に、ほかの人が動かした・消した) */
   onMissing: () => void;
 }
 
@@ -49,15 +52,15 @@ export function useRevealEvent({
   onReveal,
   onMissing,
 }: Options) {
-  const [target, setTarget] = useState<ApiEvent | null>(null);
+  const [target, setTarget] = useState<RevealTarget | null>(null);
   const { data, isPlaceholderData, isFetching, refetch } = eventsQuery;
   const callbacks = useRef({ onReveal, onMissing });
   useEffect(() => {
     callbacks.current = { onReveal, onMissing };
   });
   // 取り直しは 1 回だけ。待っている間に対象が変わったかの判定にも使う
-  const targetRef = useRef<ApiEvent | null>(null);
-  const refetchedFor = useRef<ApiEvent | null>(null);
+  const targetRef = useRef<RevealTarget | null>(null);
+  const refetchedFor = useRef<RevealTarget | null>(null);
   useEffect(() => {
     targetRef.current = target;
   }, [target]);
@@ -89,7 +92,7 @@ export function useRevealEvent({
         },
       );
     }
-    // 検索では見つかったのに一覧に無いのは、一覧のキャッシュが古いとき。1 回だけ取り直す
+    // 検索やお知らせには出ていたのに一覧に無いのは、一覧のキャッシュが古いとき。1 回だけ取り直す
     if (isFetching || refetchedFor.current === target) return;
     refetchedFor.current = target;
     void refetch().then((result) => {
@@ -114,7 +117,7 @@ export function useRevealEvent({
   const cancelReveal = useCallback(() => setTarget(null), []);
 
   return {
-    reveal: (event: ApiEvent) => {
+    reveal: (event: RevealTarget) => {
       setTarget(event);
       calendarRef.current?.getApi().gotoDate(parseApiDateTime(event.start_at));
     },
@@ -148,7 +151,7 @@ function isVisible(el: HTMLElement): boolean {
 /** 予定の要素。月表示の「他 N 件」に隠れていて見えないものは除く */
 function findEventElement(
   shell: HTMLElement | null,
-  event: ApiEvent,
+  event: RevealTarget,
 ): HTMLElement | null {
   const elements =
     shell?.querySelectorAll<HTMLElement>(`[data-event-id="${event.id}"]`) ?? [];
@@ -158,7 +161,7 @@ function findEventElement(
 /** 予定の開始日のセル (月表示) や列 (週・日表示) */
 function findDayElement(
   shell: HTMLElement | null,
-  event: ApiEvent,
+  event: RevealTarget,
 ): HTMLElement | null {
   const elements =
     shell?.querySelectorAll<HTMLElement>(

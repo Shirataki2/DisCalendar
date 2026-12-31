@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE user_notifications SET read_at = now()\n         WHERE discord_user_id = $1 AND guild_id = ANY($2) AND id <= $3 AND read_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cc5217079135131d79078b6f291428d5bf90779729362c40fe6f6f16dad85009"
+}

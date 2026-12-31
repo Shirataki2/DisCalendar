@@ -286,6 +286,27 @@ docker compose up -d
 - 旧版 (postgres 13、オーナー `postgres`) からの移行では `--no-owner --no-privileges` が必須。旧 DB 側では
   `pg_dump -Fc --no-owner --no-privileges -U postgres <DB名>` で取得する (切替手順の全体は #12)
 
+## 利用者情報の削除の請求への対応
+
+プライバシーポリシーの「開示・訂正・削除の請求」を受け、本人確認が済んだら行う。先に[ダンプを取る](#db-のバックアップと復元)。
+
+Better Auth の `"user"` の行を消すと、外部キーでセッション・Discord 連携・利用した日の記録・プッシュ通知の端末と設定も消える。
+**自分宛てのお知らせ (`user_notifications`、#526) は宛先を Discord ユーザー ID で持ち、外部キーが無いので、一緒に消す。**
+Web にログインしたことがない人 (`"user"` に行が無い人) にも残っていることがある。
+
+```sh
+# <ID> は請求した人の Discord ユーザー ID
+docker compose exec -T db psql -U discalendar -d discalendar -v ON_ERROR_STOP=1 -1 -v id=<ID> <<'SQL'
+DELETE FROM user_notifications WHERE discord_user_id = :'id';
+DELETE FROM "user" WHERE id IN (
+  SELECT "userId" FROM account WHERE "providerId" = 'discord' AND "accountId" = :'id');
+SQL
+```
+
+予定の作成者・更新者・変更履歴の操作者、日程調整の作成者と回答にも Discord ユーザー ID が残る。サーバーのメンバーが共有しているデータなので
+この手順では消さず、請求の内容に応じて個別に判断する。MCP の操作の記録 (`mcp_event_operations`) は `"user"` の ID を持つが外部キーが無く、
+[同じ操作の再実行を防ぐために残す](mcp-write.md)ので、ここでも消えない。
+
 ## DB を書き換えるマイグレーションを適用するとき
 
 既存の行を書き換えるマイグレーション (カラムの型変換など) は、適用中その表への書き込みが止まる。
