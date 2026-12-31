@@ -298,6 +298,11 @@ export function createApi(request: ApiFetcher) {
           method: "PUT",
           body: { scope },
         }),
+      setPersonal: (personal: boolean) =>
+        request<void>("/users/@me/push-settings", {
+          method: "PUT",
+          body: { personal },
+        }),
       remove: (id: number) =>
         request<void>(`/users/@me/push-subscriptions/${id}`, {
           method: "DELETE",

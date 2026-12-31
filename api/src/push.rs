@@ -1,16 +1,23 @@
 //! Bot の通知待ちを端末ごとに配信する。時刻の判定は Bot だけが行う。
+//! 自分宛てのお知らせ (#526) の配信は [`personal`] にあり、送信と端末の停止をここと共用する。
 use crate::{
     discord::DiscordClient,
+    i18n::Locale,
     models::{now_jst, push::validate_endpoint},
     state::AppState,
 };
 use actix_web::web;
 use chrono::NaiveDateTime;
 use futures_util::{StreamExt, TryStreamExt, stream};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use std::collections::BTreeMap;
 use std::time::Duration;
 use web_push::{ContentEncoding, SubscriptionInfo, VapidSignatureBuilder, WebPushMessageBuilder};
+
+pub mod personal;
+
+/// この回数だけ試して届かなければ、その通知はあきらめる
+const MAX_ATTEMPTS: i32 = 5;
 
 #[derive(Clone)]
 pub struct PushConfig {
@@ -82,14 +89,20 @@ async fn run_workers(state: &AppState, config: &PushConfig, client: &reqwest::Cl
             deliver_batch(state, config, client).await;
         }
     };
-    tokio::join!(expansion, delivery);
+    // 予定の通知が溜まっていても、自分宛てのお知らせを待たせない (逆も同じ)。
+    tokio::join!(expansion, delivery, personal::run(state, config, client));
 }
 
 async fn deliver_batch(state: &AppState, config: &PushConfig, client: &reqwest::Client) {
-    // 外部通信を最大10件並行させ、1回の tick は合計100件までに抑える。
+    drain(|| deliver_one(state, config, client)).await;
+}
+
+/// 配信待ちが無くなる (`false` が返る) まで `deliver_one` を繰り返す。
+/// 外部通信を最大10件並行させ、1回の tick は合計100件までに抑える。
+async fn drain<F: Future<Output = sqlx::Result<bool>>>(deliver_one: impl Fn() -> F) {
     futures_util::future::join_all((0..10).map(|_| async {
         for _ in 0..10 {
-            match deliver_one(state, config, client).await {
+            match deliver_one().await {
                 Ok(true) => {}
                 Ok(false) => break,
                 Err(error) => {
@@ -192,15 +205,22 @@ pub async fn expand(pool: &PgPool, discord: &DiscordClient, cursor: &mut i64) ->
     Ok(())
 }
 
+/// 送信先の端末
+#[derive(sqlx::FromRow)]
+struct Target {
+    subscription_id: i32,
+    endpoint: String,
+    p256dh: String,
+    auth: String,
+}
+
 #[derive(sqlx::FromRow)]
 struct Delivery {
     outbox_id: i64,
-    subscription_id: i32,
+    #[sqlx(flatten)]
+    target: Target,
     attempts: i32,
-    endpoint: String,
     locale: String,
-    p256dh: String,
-    auth: String,
     guild_id: String,
     guild_name: String,
     name: String,
@@ -267,7 +287,7 @@ async fn deliver_one(
     };
     // 1分のリースでこの試行を確保し、外部通信中は接続も行ロックも保持しない。
     sqlx::query("UPDATE push_deliveries SET attempts = attempts + 1, next_attempt_at = now() + interval '1 minute' WHERE outbox_id = $1 AND subscription_id = $2")
-        .bind(row.outbox_id).bind(row.subscription_id).execute(&mut *tx).await?;
+        .bind(row.outbox_id).bind(row.target.subscription_id).execute(&mut *tx).await?;
     tx.commit().await?;
     let start = if row.is_all_day {
         row.start_at.date().and_time(chrono::NaiveTime::MIN)
@@ -282,29 +302,30 @@ async fn deliver_one(
     .any(|minutes| {
         start.checked_sub_signed(chrono::Duration::minutes(minutes)) == Some(row.fire_at)
     });
-    let outcome = if start != row.queued_start || !still_due || !validate_endpoint(&row.endpoint) {
-        Outcome::Skip
-    } else {
-        match state
-            .discord
-            .is_current_member(&row.guild_id, &row.discord_id)
-            .await
-        {
-            Ok(false) => Outcome::Skip,
-            Err(_) => Outcome::Retry,
-            Ok(true) => {
-                // 所属確認の待機中に解除・オフ・予定変更があれば送らない。
-                let current_locale = revalidated_locale(&state.pool, &row).await?;
-                if let Some(locale) = current_locale {
-                    // 所属確認の待機中に変更された端末言語をペイロードへ反映する。
-                    row.locale = locale;
-                    send(client, config, &row).await
-                } else {
-                    Outcome::Skip
+    let outcome =
+        if start != row.queued_start || !still_due || !validate_endpoint(&row.target.endpoint) {
+            Outcome::Skip
+        } else {
+            match state
+                .discord
+                .is_current_member(&row.guild_id, &row.discord_id)
+                .await
+            {
+                Ok(false) => Outcome::Skip,
+                Err(_) => Outcome::Retry,
+                Ok(true) => {
+                    // 所属確認の待機中に解除・オフ・予定変更があれば送らない。
+                    let current_locale = revalidated_locale(&state.pool, &row).await?;
+                    if let Some(locale) = current_locale {
+                        // 所属確認の待機中に変更された端末言語をペイロードへ反映する。
+                        row.locale = locale;
+                        send(client, config, &row.target, &payload(&row)).await
+                    } else {
+                        Outcome::Skip
+                    }
                 }
             }
-        }
-    };
+        };
     finish_delivery(&state.pool, &row, outcome).await?;
     Ok(true)
 }
@@ -322,8 +343,8 @@ async fn revalidated_locale(pool: &PgPool, row: &Delivery) -> sqlx::Result<Optio
                           AND (p.scope='all' OR (p.scope='created' AND e.created_by=$8))
                           AND e.start_at=$9 AND e.notifications=$10 AND e.is_all_day=$11
                           AND COALESCE(c.notify_at_start,true)=$12
-                "#).bind(row.outbox_id).bind(row.subscription_id).bind(row.event_id)
-                    .bind(row.attempts + 1).bind(&row.endpoint).bind(&row.p256dh).bind(&row.auth)
+                "#).bind(row.outbox_id).bind(row.target.subscription_id).bind(row.event_id)
+                    .bind(row.attempts + 1).bind(&row.target.endpoint).bind(&row.target.p256dh).bind(&row.target.auth)
                     .bind(&row.discord_id).bind(row.start_at).bind(&row.notifications).bind(row.is_all_day)
                     .bind(row.notify_at_start).fetch_optional(pool).await
 }
@@ -331,30 +352,43 @@ async fn revalidated_locale(pool: &PgPool, row: &Delivery) -> sqlx::Result<Optio
 async fn finish_delivery(pool: &PgPool, row: &Delivery, outcome: Outcome) -> sqlx::Result<()> {
     let mut tx = pool.begin().await?;
     let owned: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM push_deliveries WHERE outbox_id=$1 AND subscription_id=$2 AND attempts=$3 AND NOT done FOR UPDATE)")
-        .bind(row.outbox_id).bind(row.subscription_id).bind(row.attempts + 1).fetch_one(&mut *tx).await?;
-    if !owned {
-        tx.commit().await?;
-        return Ok(());
-    }
-    match outcome {
-        Outcome::Gone => {
-            sqlx::query("DELETE FROM push_subscriptions WHERE id = $1")
-                .bind(row.subscription_id)
-                .execute(&mut *tx)
-                .await?;
-        }
-        _ => {
-            if matches!(outcome, Outcome::Sent) {
-                sqlx::query("UPDATE push_subscriptions SET last_sent_at = now(), failure_count = 0, disabled = false WHERE id = $1").bind(row.subscription_id).execute(&mut *tx).await?;
-            } else if matches!(outcome, Outcome::Failed) && row.attempts + 1 >= 5 {
-                sqlx::query("UPDATE push_subscriptions SET failure_count = failure_count + 1, disabled = failure_count + 1 >= 5 WHERE id = $1").bind(row.subscription_id).execute(&mut *tx).await?;
-            }
-            let done = matches!(outcome, Outcome::Sent | Outcome::Skip) || row.attempts + 1 >= 5;
-            sqlx::query("UPDATE push_deliveries SET done = $3, next_attempt_at = now() + interval '1 minute' WHERE outbox_id = $1 AND subscription_id = $2")
-                .bind(row.outbox_id).bind(row.subscription_id).bind(done).execute(&mut *tx).await?;
-        }
+        .bind(row.outbox_id).bind(row.target.subscription_id).bind(row.attempts + 1).fetch_one(&mut *tx).await?;
+    if owned {
+        let done = record_outcome(
+            &mut tx,
+            row.target.subscription_id,
+            row.attempts + 1,
+            &outcome,
+        )
+        .await?;
+        sqlx::query("UPDATE push_deliveries SET done = $3, next_attempt_at = now() + interval '1 minute' WHERE outbox_id = $1 AND subscription_id = $2")
+            .bind(row.outbox_id).bind(row.target.subscription_id).bind(done).execute(&mut *tx).await?;
     }
     tx.commit().await
+}
+
+/// `attempts` 回目の送信結果を端末に反映し、この配信を終えるか (もう試さないか) を返す。
+/// 購読が無効になった端末は削除するので、配信待ちの行も外部キーの連鎖で消える
+async fn record_outcome(
+    conn: &mut PgConnection,
+    subscription_id: i32,
+    attempts: i32,
+    outcome: &Outcome,
+) -> sqlx::Result<bool> {
+    let exhausted = attempts >= MAX_ATTEMPTS;
+    let sql = match outcome {
+        Outcome::Gone => "DELETE FROM push_subscriptions WHERE id = $1",
+        Outcome::Sent => {
+            "UPDATE push_subscriptions SET last_sent_at = now(), failure_count = 0, disabled = false WHERE id = $1"
+        }
+        Outcome::Failed if exhausted => {
+            "UPDATE push_subscriptions SET failure_count = failure_count + 1, disabled = failure_count + 1 >= 5 WHERE id = $1"
+        }
+        Outcome::Failed | Outcome::Retry => return Ok(exhausted),
+        Outcome::Skip => return Ok(true),
+    };
+    sqlx::query(sql).bind(subscription_id).execute(conn).await?;
+    Ok(true)
 }
 enum Outcome {
     Sent,
@@ -364,17 +398,20 @@ enum Outcome {
     Skip,
 }
 
-fn payload(row: &Delivery) -> serde_json::Value {
-    let locale = crate::i18n::Locale::resolve(&row.locale);
-    let time = if row.is_all_day {
+fn event_time(locale: Locale, start_at: NaiveDateTime, is_all_day: bool) -> String {
+    if is_all_day {
         format!(
             "{} {}",
-            locale.date(row.start_at),
+            locale.date(start_at),
             locale.text("終日", "All day")
         )
     } else {
-        locale.datetime(row.start_at)
-    };
+        locale.datetime(start_at)
+    }
+}
+
+fn payload(row: &Delivery) -> serde_json::Value {
+    let time = event_time(Locale::resolve(&row.locale), row.start_at, row.is_all_day);
     serde_json::json!({
         "title": row.name, "body": format!("{}\n{}", row.guild_name, time),
         "url": format!("/dashboard/{}?date={}", row.guild_id, row.start_at.date()),
@@ -383,15 +420,20 @@ fn payload(row: &Delivery) -> serde_json::Value {
     })
 }
 
-async fn send(client: &reqwest::Client, config: &PushConfig, row: &Delivery) -> Outcome {
-    let info = SubscriptionInfo::new(&row.endpoint, &row.p256dh, &row.auth);
+async fn send(
+    client: &reqwest::Client,
+    config: &PushConfig,
+    target: &Target,
+    payload: &serde_json::Value,
+) -> Outcome {
+    let info = SubscriptionInfo::new(&target.endpoint, &target.p256dh, &target.auth);
     let message = (|| {
         let mut signature = VapidSignatureBuilder::from_base64(&config.private_key, &info)?;
         signature.add_claim("sub", config.subject.as_str());
         let mut builder = WebPushMessageBuilder::new(&info);
         builder.set_vapid_signature(signature.build()?);
         builder.set_ttl(3600);
-        let payload = payload(row).to_string();
+        let payload = payload.to_string();
         builder.set_payload(ContentEncoding::Aes128Gcm, payload.as_bytes());
         builder.build()
     })();
@@ -413,7 +455,7 @@ async fn send(client: &reqwest::Client, config: &PushConfig, row: &Delivery) -> 
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use actix_web::{App, HttpRequest, HttpResponse, HttpServer, http::StatusCode};
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -422,7 +464,7 @@ mod tests {
         atomic::{AtomicBool, AtomicU16, Ordering},
     };
 
-    fn config_and_public() -> (PushConfig, String) {
+    pub(crate) fn config_and_public() -> (PushConfig, String) {
         // 実行時だけの鍵。秘密鍵のリテラルをテストにも保存しない。
         let mut bytes: [u8; 32] = rand::random();
         bytes[0] = 1;
@@ -436,6 +478,27 @@ mod tests {
             },
             public,
         )
+    }
+    /// 配信の処理を動かすための最小の状態
+    pub(crate) fn state(pool: &PgPool, discord: DiscordClient) -> AppState {
+        AppState {
+            pool: pool.clone(),
+            sql_console_pool: pool.clone(),
+            sql_known_words: Default::default(),
+            discord,
+            site_base_url: "https://discalendar.app".into(),
+            event_update_locks: Default::default(),
+            auth: crate::auth::AuthConfig {
+                secret: "test".into(),
+                cookie_names: vec![],
+            },
+            activity_days: moka::future::Cache::new(1),
+            external_feeds: moka::future::Cache::new(1),
+            external_fetch_slots: tokio::sync::Semaphore::new(3),
+            api_token_rate_limits: moka::future::Cache::new(100),
+            admin: Default::default(),
+            started_at: chrono::Utc::now(),
+        }
     }
     #[test]
     fn push_payload_uses_device_language_and_preserves_event_content() {
@@ -458,12 +521,14 @@ mod tests {
         let start = now_jst();
         Delivery {
             outbox_id: 1,
-            subscription_id: 1,
+            target: Target {
+                subscription_id: 1,
+                endpoint,
+                p256dh: public,
+                auth: URL_SAFE_NO_PAD.encode([1; 16]),
+            },
             attempts: 0,
-            endpoint,
             locale: "ja".into(),
-            p256dh: public,
-            auth: URL_SAFE_NO_PAD.encode([1; 16]),
             guild_id: "111".into(),
             guild_name: "サーバー".into(),
             name: "予定".into(),
@@ -481,7 +546,7 @@ mod tests {
     #[sqlx::test(migrations = "./migrations")]
     async fn revalidation_uses_latest_subscription_language(pool: PgPool) {
         let mut row = delivery("https://fcm.googleapis.com/test".into(), "key".into());
-        row.auth = "auth".into();
+        row.target.auth = "auth".into();
         sqlx::raw_sql(
             r#"
             CREATE TABLE "account" ("userId" TEXT, "providerId" TEXT, "accountId" TEXT);
@@ -512,15 +577,20 @@ mod tests {
             revalidated_locale(&pool, &row).await.unwrap().as_deref(),
             Some("ja")
         );
-        crate::models::push::set_locale(&pool, "u1", &row.endpoint, "en")
+        crate::models::push::set_locale(&pool, "u1", &row.target.endpoint, "en")
             .await
             .unwrap();
         row.locale = revalidated_locale(&pool, &row).await.unwrap().unwrap();
         assert!(payload(&row)["body"].as_str().unwrap().ends_with("JST"));
         assert_eq!(row.locale, "en", "取得後の言語変更を送信直前に反映する");
-        crate::models::push::set_scope(&pool, "u1", &crate::models::push::PushScope::Off)
-            .await
-            .unwrap();
+        crate::models::push::update_settings(
+            &pool,
+            "u1",
+            Some(&crate::models::push::PushScope::Off),
+            None,
+        )
+        .await
+        .unwrap();
         assert!(
             revalidated_locale(&pool, &row).await.unwrap().is_none(),
             "通知の認可も引き続き再検証する"
@@ -572,15 +642,21 @@ mod tests {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .unwrap();
-        assert!(matches!(send(&client, &config, &row).await, Outcome::Sent));
+        assert!(matches!(
+            send(&client, &config, &row.target, &payload(&row)).await,
+            Outcome::Sent
+        ));
         for code in [404, 410] {
             status.store(code, Ordering::SeqCst);
-            assert!(matches!(send(&client, &config, &row).await, Outcome::Gone));
+            assert!(matches!(
+                send(&client, &config, &row.target, &payload(&row)).await,
+                Outcome::Gone
+            ));
         }
         for code in [307, 429, 500] {
             status.store(code, Ordering::SeqCst);
             assert!(matches!(
-                send(&client, &config, &row).await,
+                send(&client, &config, &row.target, &payload(&row)).await,
                 Outcome::Failed
             ));
         }
@@ -659,9 +735,14 @@ mod tests {
         )
         .await
         .unwrap();
-        crate::models::push::set_scope(&pool, "u1", &crate::models::push::PushScope::All)
-            .await
-            .unwrap();
+        crate::models::push::update_settings(
+            &pool,
+            "u1",
+            Some(&crate::models::push::PushScope::All),
+            None,
+        )
+        .await
+        .unwrap();
         sqlx::query("UPDATE push_subscriptions SET created_at = now() - interval '1 hour'")
             .execute(&pool)
             .await
@@ -678,21 +759,7 @@ mod tests {
             .unwrap();
         let state = AppState {
             pool: api_pool.clone(),
-            sql_console_pool: pool.clone(),
-            sql_known_words: Default::default(),
-            discord,
-            site_base_url: "https://discalendar.app".into(),
-            event_update_locks: Default::default(),
-            auth: crate::auth::AuthConfig {
-                secret: "test".into(),
-                cookie_names: vec![],
-            },
-            activity_days: moka::future::Cache::new(1),
-            external_feeds: moka::future::Cache::new(1),
-            external_fetch_slots: tokio::sync::Semaphore::new(3),
-            api_token_rate_limits: moka::future::Cache::new(100),
-            admin: Default::default(),
-            started_at: chrono::Utc::now(),
+            ..state(&pool, discord)
         };
         // プッシュサービスには接続せず、ローカルの未使用ポート経由で通信失敗を再現する。
         let client = reqwest::Client::builder()
@@ -746,9 +813,14 @@ mod tests {
             .unwrap();
         let disable_while_checking_membership = async {
             requested.notified().await;
-            crate::models::push::set_scope(&api_pool, "u1", &crate::models::push::PushScope::Off)
-                .await
-                .unwrap();
+            crate::models::push::update_settings(
+                &api_pool,
+                "u1",
+                Some(&crate::models::push::PushScope::Off),
+                None,
+            )
+            .await
+            .unwrap();
             release.notify_one();
         };
         let (delivered, _) = tokio::join!(
@@ -761,9 +833,14 @@ mod tests {
             .await
             .unwrap();
         assert!(done); // 送信していたら通信失敗になり再試行待ちのままになる。
-        crate::models::push::set_scope(&pool, "u1", &crate::models::push::PushScope::All)
-            .await
-            .unwrap();
+        crate::models::push::update_settings(
+            &pool,
+            "u1",
+            Some(&crate::models::push::PushScope::All),
+            None,
+        )
+        .await
+        .unwrap();
         sqlx::query("UPDATE push_deliveries SET done=false,attempts=0,next_attempt_at=now()")
             .execute(&pool)
             .await
@@ -804,7 +881,7 @@ mod tests {
             .fetch_one(&pool).await.unwrap();
         let mut completed = delivery(String::new(), String::new());
         completed.outbox_id = outbox_id;
-        completed.subscription_id = subscription_id;
+        completed.target.subscription_id = subscription_id;
         // 停止後に別ワーカーが掃除しても、送信中の成功結果を受け付ける。
         assert!(!deliver_one(&state, &config, &client).await.unwrap());
         finish_delivery(&pool, &completed, Outcome::Sent)

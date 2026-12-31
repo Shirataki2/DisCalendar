@@ -107,7 +107,7 @@ SQLx のクエリ情報更新は [API の README](api/README.md) を参照。
 | VAPID 鍵、配信の仕組み、端末での確認 | [プッシュ通知](docs/push-notifications.md) |
 | 予定変更の Webhook、配信・再試行、E2E | [Webhook](docs/webhooks.md) |
 | 参加受付・定員・キャンセル待ちの設計 (#235、未実装) | [参加受付](docs/event-rsvp.md) |
-| 自分宛ての通知 (🔔) の設計 (プッシュ通知への配信は未実装) | [自分宛ての通知](docs/user-notifications.md) |
+| 自分宛ての通知 (🔔) の設計とプッシュ通知への配信 | [自分宛ての通知](docs/user-notifications.md) |
 | Discord の Activity、Developer Portal の設定 | [Discord の Activity](docs/discord-activity.md) |
 | 技術選定の背景 | [技術選定](docs/tech-stack-selection.md) |
 | 実装・レビュー規約 | [AGENTS.md](AGENTS.md) |

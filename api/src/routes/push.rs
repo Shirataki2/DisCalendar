@@ -27,18 +27,25 @@ pub async fn subscribe(
     push::subscribe(&state.pool, &user.id, &body).await?;
     Ok(HttpResponse::NoContent().finish())
 }
+/// 変える項目だけを指定する (どちらか一方でも、両方でもよい)
 #[derive(Deserialize, ToSchema)]
-pub struct ScopeInput {
-    pub scope: PushScope,
+pub struct SettingsInput {
+    /// 予定の通知範囲
+    pub scope: Option<PushScope>,
+    /// 自分宛てのお知らせ (Web の 🔔) を端末にも送るか
+    pub personal: Option<bool>,
 }
-#[utoipa::path(tag = "push", request_body = ScopeInput, responses((status = 204), (status = 401, body = ErrorBody)))]
+#[utoipa::path(tag = "push", request_body = SettingsInput, responses((status = 204), (status = 400, body = ErrorBody), (status = 401, body = ErrorBody)))]
 #[put("/users/@me/push-settings")]
 pub async fn settings(
     user: AuthUser,
     state: web::Data<AppState>,
-    body: web::Json<ScopeInput>,
+    body: web::Json<SettingsInput>,
 ) -> Result<HttpResponse, ApiError> {
-    push::set_scope(&state.pool, &user.id, &body.scope).await?;
+    if body.scope.is_none() && body.personal.is_none() {
+        return Err(ApiError::BadRequest("specify scope or personal".into()));
+    }
+    push::update_settings(&state.pool, &user.id, body.scope.as_ref(), body.personal).await?;
     Ok(HttpResponse::NoContent().finish())
 }
 #[utoipa::path(tag = "push", params(("id" = i32, Path)), responses((status = 204), (status = 401, body = ErrorBody)))]

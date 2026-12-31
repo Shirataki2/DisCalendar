@@ -765,8 +765,8 @@ export const english: Readonly<
   まとめ投稿を保存: "Save summaries",
   まとめ投稿の設定を保存しました: "Summary settings saved.",
   この端末: "This device",
-  "予定の事前通知と開始時刻の通知を、登録した端末に届けます。通知範囲はすべての端末で共通です。":
-    "Receive advance and start-time reminders on registered devices. The event scope applies to all devices.",
+  "予定の事前通知と開始時刻の通知、自分宛てのお知らせを、登録した端末に届けます。設定はすべての端末で共通です。":
+    "Receive advance and start-time reminders, and your notifications, on registered devices. These settings apply to all devices.",
   "iPhone / iPad では iOS 16.4 以降でホーム画面に追加してから有効にしてください。":
     "On iPhone or iPad, use iOS 16.4 or later and add this app to your Home Screen before enabling notifications.",
   通知する予定: "Events to notify about",
@@ -782,8 +782,12 @@ export const english: Readonly<
     "Notifications are blocked. Allow them in your browser's site settings.",
   端末名: "Device name",
   この端末で受け取る: "Receive on this device",
-  "先に通知する予定を選んでください。":
-    "First choose which events to receive notifications for.",
+  "回答した日程調整の日時が決まったときなど、画面上部のベルに届くお知らせを端末にも届けます。":
+    "Also send the notifications from the bell at the top of the page to your devices, such as when a time is chosen for a scheduling poll you answered.",
+  "先に、受け取る通知を選んでください。":
+    "First choose which notifications to receive.",
+  "予定の通知はオフなので、自分宛てのお知らせだけが届きます。":
+    "Event reminders are off, so you will only receive your notifications.",
   登録済みの端末: "Registered devices",
   "登録済みの端末 ({count})": "Registered devices ({count})",
   "登録された端末はありません。": "No devices registered.",

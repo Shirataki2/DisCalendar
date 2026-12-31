@@ -1,4 +1,4 @@
-//! 本人の端末と、端末間で共有する通知範囲。
+//! 本人の端末と、端末間で共有する設定 (予定の通知範囲・自分宛てのお知らせのオン / オフ)。
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -47,7 +47,10 @@ pub struct Subscription {
 }
 #[derive(Serialize, ToSchema)]
 pub struct PushSettings {
+    /// 予定の通知範囲 (`all` / `created` / `off`)
     pub scope: String,
+    /// 自分宛てのお知らせ (Web の 🔔、#526) を端末にも送るか。予定の通知範囲とは独立している
+    pub personal: bool,
     pub subscriptions: Vec<Subscription>,
 }
 
@@ -90,22 +93,40 @@ impl SubscriptionInput {
 }
 
 pub async fn get(pool: &PgPool, user: &str) -> sqlx::Result<PushSettings> {
-    let scope = sqlx::query_scalar("SELECT scope FROM user_push_settings WHERE user_id = $1")
-        .bind(user)
-        .fetch_optional(pool)
-        .await?
-        .unwrap_or_else(|| "off".into());
+    // 設定の行が無い人 (まだ使い始めていない) には、端末を登録したときにできる行と同じ値を返す
+    let (scope, personal) =
+        sqlx::query_as("SELECT scope, personal FROM user_push_settings WHERE user_id = $1")
+            .bind(user)
+            .fetch_optional(pool)
+            .await?
+            .unwrap_or_else(|| ("off".into(), true));
     let subscriptions = sqlx::query_as("SELECT id, device_name, created_at, last_sent_at, failure_count, disabled FROM push_subscriptions WHERE user_id = $1 ORDER BY created_at, id")
         .bind(user).fetch_all(pool).await?;
     Ok(PushSettings {
         scope,
+        personal,
         subscriptions,
     })
 }
 
-pub async fn set_scope(pool: &PgPool, user: &str, scope: &PushScope) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO user_push_settings (user_id, scope) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET scope = EXCLUDED.scope")
-        .bind(user).bind(scope.as_str()).execute(pool).await?;
+/// 指定した項目だけを変える (`None` は今の値のまま)。行が無ければ、指定しなかった項目は既定値で作る
+pub async fn update_settings(
+    pool: &PgPool,
+    user: &str,
+    scope: Option<&PushScope>,
+    personal: Option<bool>,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO user_push_settings AS p (user_id, scope, personal)
+         VALUES ($1, COALESCE($2, 'off'), COALESCE($3, true))
+         ON CONFLICT (user_id) DO UPDATE
+         SET scope = COALESCE($2, p.scope), personal = COALESCE($3, p.personal)",
+    )
+    .bind(user)
+    .bind(scope.map(PushScope::as_str))
+    .bind(personal)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -148,6 +169,14 @@ pub async fn subscribe(
             "この端末の購読を解除してから登録し直してください".into(),
         ));
     }
+    // 通知範囲を選ばずに端末だけを登録した人にも設定の行を作り、自分宛てのお知らせはオンで始める (既定値)。
+    // 既に行がある人の選択は変えない
+    sqlx::query(
+        "INSERT INTO user_push_settings (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+    )
+    .bind(user)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(())
 }
