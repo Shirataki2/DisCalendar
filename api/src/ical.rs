@@ -1,17 +1,19 @@
 //! iCalendar (RFC 5545) の生成 (#95)。
 //!
-//! 外部カレンダー (Google / Apple / Outlook) が購読するフィードの本文を組み立てる。外部クレートは使わず、
-//! 必要な要素 (VCALENDAR / VTIMEZONE / VEVENT、TEXT のエスケープ、75 オクテットでの行折り返し) だけを実装する。
+//! 外部カレンダー (Google / Apple / Outlook) が購読するフィードの本文と、予定 1 件分のファイル (#348) を組み立てる。
+//! 外部クレートは使わず、必要な要素 (VCALENDAR / VTIMEZONE / VEVENT、TEXT のエスケープ、75 オクテットでの行折り返し) だけを実装する。
+//! フィードと 1 件分は同じ [`VEvent`] を通すので、終日の `DTEND` やエスケープの規則は 1 か所にしかない。
 //!
 //! 予定は「JST の壁時計時刻」(`models` のモジュールコメント) なので、時刻指定の予定は `TZID=Asia/Tokyo` 付きで
 //! そのまま出し、固定オフセットの `VTIMEZONE` を同梱する (TZID を参照するときは VTIMEZONE が必須。Outlook などは無いと読めない)。
 //! 終日予定は `VALUE=DATE` で、`DTEND` は排他的なので終了日の翌日にする (DB の `end_at` は終了日の 0:00)
 
-use std::collections::HashSet;
+use std::{borrow::Cow, collections::HashSet};
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
+use sha2::{Digest, Sha256};
 
-use crate::models::{events::EventRow, guilds::Guild};
+use crate::models::{events::EventRow, guilds::Guild, shares::SharedEvent};
 
 /// 時刻指定の予定に付けるタイムゾーン ID
 pub const TZID: &str = "Asia/Tokyo";
@@ -33,10 +35,7 @@ pub fn render_feed(
     public_channel_ids: &HashSet<String>,
 ) -> String {
     let mut out = String::new();
-    push_line(&mut out, "BEGIN:VCALENDAR");
-    push_line(&mut out, "VERSION:2.0");
-    push_line(&mut out, "PRODID:-//DisCalendar//DisCalendar//JA");
-    push_line(&mut out, "CALSCALE:GREGORIAN");
+    push_calendar_header(&mut out);
     // 購読したときのカレンダー名 (Apple / Google が読む拡張プロパティ)
     push_line(
         &mut out,
@@ -48,18 +47,143 @@ pub fn render_feed(
     push_line(&mut out, "X-PUBLISHED-TTL:PT1H");
     push_vtimezone(&mut out);
     let dashboard_url = format!("{site_base_url}/dashboard/{}", guild.guild_id);
-    let dtstamp = generated_at.format("%Y%m%dT%H%M%SZ").to_string();
+    let dtstamp = format_dtstamp(generated_at);
     for event in events {
         push_vevent(
             &mut out,
-            event,
-            &dashboard_url,
+            &VEvent::from_row(event, public_channel_ids, &dashboard_url),
             &dtstamp,
-            public_channel_ids,
         );
     }
     push_line(&mut out, "END:VCALENDAR");
     out
+}
+
+/// 予定 1 件だけの VCALENDAR (#348)。自分のカレンダーへ 1 回取り込むためのファイルで、購読するものではないので、
+/// フィード用のカレンダー名 (`X-WR-CALNAME`。付けると取り込み先に新しいカレンダーを作るアプリがある) と
+/// 更新間隔は付けない。繰り返し予定も開催回ごとに 1 行の予定なので、`RRULE` は出さずその回だけになる
+pub fn render_event(event: &VEvent<'_>, generated_at: DateTime<Utc>) -> String {
+    let mut out = String::new();
+    push_calendar_header(&mut out);
+    push_vtimezone(&mut out);
+    push_vevent(&mut out, event, &format_dtstamp(generated_at));
+    push_line(&mut out, "END:VCALENDAR");
+    out
+}
+
+/// VEVENT 1 つ分の値。フィード (#95) と 1 件分のファイル (#348) の共通の入力で、
+/// 何を載せてよいか (閲覧者に見せてよいチャンネルか、どのリンクを付けるか) は組み立てる側が決める
+#[derive(Debug, Clone)]
+pub struct VEvent<'a> {
+    pub uid: String,
+    pub summary: &'a str,
+    pub description: Option<Cow<'a, str>>,
+    pub location: Option<Cow<'a, str>>,
+    /// `URL` に入れる値 ([`event_url`] で決める)
+    pub url: String,
+    pub is_all_day: bool,
+    pub start_at: NaiveDateTime,
+    pub end_at: NaiveDateTime,
+}
+
+impl<'a> VEvent<'a> {
+    /// 予定の行から作る。`UID` は予定 ID から決まるので、フィードで取り込んだ同じ予定と同じ値になる。
+    /// 場所が無く Discord のチャンネルで開催する予定 (#325) は、`shown_channel_ids` に含まれるチャンネルだけ
+    /// URL を場所として出す (フィードは `@everyone` に公開されたもの、メンバー向けは本人が閲覧できるもの)。
+    /// `link` は場所が URL でない予定の `URL` に入れる、DisCalendar 側のリンク
+    pub fn from_row(event: &'a EventRow, shown_channel_ids: &HashSet<String>, link: &str) -> Self {
+        let explicit = event.location.as_deref().filter(|value| !value.is_empty());
+        let location = match explicit {
+            Some(location) => Some(Cow::Borrowed(location)),
+            None => event
+                .discord_scheduled_event_channel_id
+                .as_deref()
+                .filter(|channel_id| shown_channel_ids.contains(*channel_id))
+                .map(|channel_id| {
+                    Cow::Owned(format!(
+                        "https://discord.com/channels/{}/{channel_id}",
+                        event.guild_id
+                    ))
+                }),
+        };
+        Self {
+            uid: event_uid(event.id),
+            summary: &event.name,
+            description: event.description.as_deref().map(Cow::Borrowed),
+            location,
+            url: event_url(explicit, link),
+            is_all_day: event.is_all_day,
+            start_at: event.start_at,
+            end_at: event.end_at,
+        }
+    }
+
+    /// 公開の共有リンク (#154) の予定から作る (#348)。入力の [`SharedEvent`] が公開してよい項目だけの型なので、
+    /// 作成者・通知・Discord のチャンネルは最初から入らない。`UID` は [`share_uid`] を渡す
+    pub fn from_shared(event: &'a SharedEvent, uid: String, link: &str) -> Self {
+        let location = event.location.as_deref().filter(|value| !value.is_empty());
+        Self {
+            uid,
+            summary: &event.name,
+            description: event.description.as_deref().map(Cow::Borrowed),
+            location: location.map(Cow::Borrowed),
+            url: event_url(location, link),
+            is_all_day: event.is_all_day,
+            start_at: event.start_at,
+            end_at: event.end_at,
+        }
+    }
+
+    /// 説明の末尾に DisCalendar 上の予定へのリンクを足す (#348)。`URL` を表示しないカレンダーアプリでも
+    /// 元の予定へ戻れるようにするため。閲覧者の言語は分からないので、見出しは言語に依らない表記にする
+    /// (web が組み立てる Google / Outlook 用の説明と同じ形)
+    #[must_use]
+    pub fn with_link_in_description(mut self, link: &str) -> Self {
+        let line = format!("DisCalendar: {link}");
+        self.description = Some(Cow::Owned(
+            match self.description.as_deref().filter(|d| !d.is_empty()) {
+                Some(description) => format!("{description}\n\n{line}"),
+                None => line,
+            },
+        ));
+        self
+    }
+}
+
+/// `URL` に入れる値。予定ごとの URL (#167) は独立した項目ではなく場所に入るので、場所が http(s) の URL なら
+/// それを使い、そうでなければ DisCalendar 側のリンクにする。Discord のチャンネルへ補った場所はここに渡さない
+fn event_url(location: Option<&str>, link: &str) -> String {
+    location
+        .and_then(|value| url::Url::parse(value).ok())
+        .filter(|url| matches!(url.scheme(), "http" | "https") && url.host_str().is_some())
+        .map_or_else(|| link.to_owned(), |url| url.to_string())
+}
+
+/// 予定 ID から決まる `UID`
+pub fn event_uid(event_id: i32) -> String {
+    format!("event-{event_id}@{UID_DOMAIN}")
+}
+
+/// 共有リンク (#154) から決まる `UID` (#348)。公開の共有ページは予定 ID を出していない
+/// (連番なので、サービス全体の予定数や作成順が分かる) ので、未ログインの人が受け取るファイルにも入れない。
+/// 同じリンクから取り込み直しても同じ予定として扱われるよう、リンクごとに決まる値にする。
+/// トークンそのものではなくハッシュにするのは、説明のリンクを消して転送されたファイルにも `UID` は残るため
+pub fn share_uid(token: &str) -> String {
+    let digest = Sha256::digest(token.as_bytes());
+    let hex: String = digest[..16].iter().map(|b| format!("{b:02x}")).collect();
+    format!("share-{hex}@{UID_DOMAIN}")
+}
+
+fn push_calendar_header(out: &mut String) {
+    push_line(out, "BEGIN:VCALENDAR");
+    push_line(out, "VERSION:2.0");
+    push_line(out, "PRODID:-//DisCalendar//DisCalendar//JA");
+    push_line(out, "CALSCALE:GREGORIAN");
+}
+
+/// `DTSTAMP` 用の UTC 表記
+fn format_dtstamp(at: DateTime<Utc>) -> String {
+    at.format("%Y%m%dT%H%M%SZ").to_string()
 }
 
 /// Asia/Tokyo は夏時間が無いので STANDARD 1 つで表せる
@@ -75,45 +199,22 @@ fn push_vtimezone(out: &mut String) {
     push_line(out, "END:VTIMEZONE");
 }
 
-fn push_vevent(
-    out: &mut String,
-    event: &EventRow,
-    dashboard_url: &str,
-    dtstamp: &str,
-    public_channel_ids: &HashSet<String>,
-) {
+fn push_vevent(out: &mut String, event: &VEvent<'_>, dtstamp: &str) {
     push_line(out, "BEGIN:VEVENT");
-    push_line(out, &format!("UID:event-{}@{UID_DOMAIN}", event.id));
+    push_line(out, &format!("UID:{}", event.uid));
     // DTSTAMP (UTC 必須) にはフィードを作った時刻を入れる。予定には更新日時が無く (events は bot とも
     // 共有するテーブルで、カラムを足すのはこの機能の範囲を超える)、作成日時を入れると編集しても
     // リビジョンが進まず、DTSTAMP で更新を判定するクライアントが変更を取り込まない。
     // 作成時刻なら常に「内容より新しい」ので、どの取得でも最新の内容として扱われる
     push_line(out, &format!("DTSTAMP:{dtstamp}"));
-    push_line(out, &format!("SUMMARY:{}", escape_text(&event.name)));
+    push_line(out, &format!("SUMMARY:{}", escape_text(event.summary)));
     if let Some(description) = event.description.as_deref().filter(|d| !d.is_empty()) {
         push_line(out, &format!("DESCRIPTION:{}", escape_text(description)));
     }
     if let Some(location) = event.location.as_deref().filter(|value| !value.is_empty()) {
         push_line(out, &format!("LOCATION:{}", escape_text(location)));
-    } else if let Some(channel_id) = event.discord_scheduled_event_channel_id.as_deref()
-        && public_channel_ids.contains(channel_id)
-    {
-        // 閲覧者を特定できない配信なので、@everyone が閲覧できる公開チャンネルだけ URL を出す (#325)
-        push_line(
-            out,
-            &format!(
-                "LOCATION:https://discord.com/channels/{}/{channel_id}",
-                event.guild_id
-            ),
-        );
     }
-    let event_url = event
-        .location
-        .as_deref()
-        .and_then(|value| url::Url::parse(value).ok())
-        .filter(|url| matches!(url.scheme(), "http" | "https") && url.host_str().is_some())
-        .map_or_else(|| dashboard_url.to_owned(), |url| url.to_string());
-    push_line(out, &format!("URL:{event_url}"));
+    push_line(out, &format!("URL:{}", event.url));
     if event.is_all_day {
         let start = event.start_at.date();
         // DTEND (VALUE=DATE) は排他的なので終了日の翌日。翌日を表せない終了日 (chrono の上限) は DTEND を省く
@@ -377,6 +478,160 @@ mod tests {
         assert_eq!(escape_text("a\r\nb\rc\nd"), "a\\nb\\nc\\nd");
         assert_eq!(escape_text("tab\tok\u{7}bell"), "tab\tokbell");
         assert_eq!(escape_text("plain"), "plain");
+    }
+
+    /// 1 件分のファイルを、生成時刻を固定して描画する
+    fn render_single(event: &VEvent<'_>) -> Vec<String> {
+        let generated_at = "2026-09-03T15:00:00Z".parse::<DateTime<Utc>>().unwrap();
+        unfold(&render_event(event, generated_at))
+    }
+
+    const EVENT_LINK: &str =
+        "https://discalendar.app/dashboard/782502586817314816?date=2026-08-22&event=42";
+
+    #[test]
+    fn single_event_file_has_one_vevent_without_feed_properties() {
+        let row = event(false, "2026-08-22T10:00:00", "2026-08-22T11:30:00");
+        let lines = render_single(&VEvent::from_row(&row, &HashSet::new(), EVENT_LINK));
+        assert_eq!(lines.first().map(String::as_str), Some("BEGIN:VCALENDAR"));
+        assert_eq!(lines.last().map(String::as_str), Some("END:VCALENDAR"));
+        assert_eq!(lines.iter().filter(|l| *l == "BEGIN:VEVENT").count(), 1);
+        // 時刻指定の予定が参照する TZID の定義は同梱する
+        assert!(lines.contains(&"TZID:Asia/Tokyo".to_owned()));
+        // 購読用の項目 (カレンダー名・更新間隔) と繰り返しの規則は付けない
+        for prefix in [
+            "X-WR-",
+            "REFRESH-INTERVAL",
+            "X-PUBLISHED-TTL",
+            "RRULE",
+            "METHOD",
+        ] {
+            assert!(
+                !lines.iter().any(|l| l.starts_with(prefix)),
+                "{prefix} must not appear: {lines:?}"
+            );
+        }
+        // フィードと同じ UID・日時になる
+        assert!(lines.contains(&"UID:event-42@discalendar.app".to_owned()));
+        assert!(lines.contains(&"DTSTART;TZID=Asia/Tokyo:20260822T100000".to_owned()));
+        assert!(lines.contains(&"DTEND;TZID=Asia/Tokyo:20260822T113000".to_owned()));
+        assert!(lines.contains(&"DTSTAMP:20260903T150000Z".to_owned()));
+        assert!(lines.contains(&format!("URL:{EVENT_LINK}")));
+    }
+
+    #[test]
+    fn single_event_file_uses_the_same_all_day_rule_as_the_feed() {
+        let row = event(true, "2026-08-22T00:00:00", "2026-08-23T00:00:00");
+        let single = render_single(&VEvent::from_row(&row, &HashSet::new(), EVENT_LINK));
+        let feed = unfold(&render(std::slice::from_ref(&row)));
+        for line in ["DTSTART;VALUE=DATE:20260822", "DTEND;VALUE=DATE:20260824"] {
+            assert!(single.contains(&line.to_owned()), "{line}: {single:?}");
+            assert!(feed.contains(&line.to_owned()), "{line}: {feed:?}");
+        }
+    }
+
+    #[test]
+    fn appends_event_link_to_description() {
+        let row = event(false, "2026-08-22T10:00:00", "2026-08-22T11:00:00");
+        let lines = render_single(
+            &VEvent::from_row(&row, &HashSet::new(), EVENT_LINK)
+                .with_link_in_description(EVENT_LINK),
+        );
+        assert!(lines.contains(&format!(
+            "DESCRIPTION:議題\\;\\n1\\, 2\\\\3\\n\\nDisCalendar: {EVENT_LINK}"
+        )));
+
+        // 説明が無い予定はリンクだけになる (空行で始めない)
+        let mut row = event(false, "2026-08-22T10:00:00", "2026-08-22T11:00:00");
+        row.description = None;
+        let lines = render_single(
+            &VEvent::from_row(&row, &HashSet::new(), EVENT_LINK)
+                .with_link_in_description(EVENT_LINK),
+        );
+        assert!(lines.contains(&format!("DESCRIPTION:DisCalendar: {EVENT_LINK}")));
+    }
+
+    #[test]
+    fn single_event_file_keeps_http_location_as_url_and_link_in_description() {
+        let mut row = event(false, "2026-08-22T10:00:00", "2026-08-22T11:00:00");
+        row.location = Some("https://meet.example.com/room".into());
+        let lines = render_single(
+            &VEvent::from_row(&row, &HashSet::new(), EVENT_LINK)
+                .with_link_in_description(EVENT_LINK),
+        );
+        assert!(lines.contains(&"URL:https://meet.example.com/room".to_owned()));
+        assert!(lines.contains(&"LOCATION:https://meet.example.com/room".to_owned()));
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("DESCRIPTION:") && l.ends_with(EVENT_LINK))
+        );
+    }
+
+    #[test]
+    fn channel_url_is_a_location_but_never_the_event_url() {
+        let mut row = event(false, "2026-08-22T10:00:00", "2026-08-22T11:30:00");
+        row.location = None;
+        row.discord_scheduled_event_channel_id = Some("400000000000000004".into());
+        let shown = HashSet::from(["400000000000000004".to_owned()]);
+        let lines = render_single(&VEvent::from_row(&row, &shown, EVENT_LINK));
+        assert!(lines.contains(
+            &"LOCATION:https://discord.com/channels/782502586817314816/400000000000000004".into()
+        ));
+        // チャンネルへ補った場所は URL にしない (入力された場所が URL のときだけ予定の URL になる)
+        assert!(lines.contains(&format!("URL:{EVENT_LINK}")));
+
+        // 見せてよいチャンネルに含まれなければ ID を出さない
+        let lines = render_single(&VEvent::from_row(&row, &HashSet::new(), EVENT_LINK));
+        assert!(!lines.iter().any(|l| l.contains("400000000000000004")));
+    }
+
+    #[test]
+    fn shared_event_file_carries_only_public_fields() {
+        let token = "ab".repeat(32);
+        let link = format!("https://discalendar.app/share/{token}");
+        let shared = SharedEvent {
+            guild_id: "782502586817314816".into(),
+            guild_name: "ゲーム部".into(),
+            guild_avatar_url: None,
+            name: "公開イベント".into(),
+            description: Some("どなたでもどうぞ".into()),
+            location: Some("中央公園".into()),
+            is_all_day: true,
+            start_at: "2026-08-22T00:00:00".parse().unwrap(),
+            end_at: "2026-08-22T00:00:00".parse().unwrap(),
+        };
+        let uid = share_uid(&token);
+        let lines = render_single(
+            &VEvent::from_shared(&shared, uid.clone(), &link).with_link_in_description(&link),
+        );
+        assert!(lines.contains(&format!("UID:{uid}")));
+        assert!(lines.contains(&"SUMMARY:公開イベント".to_owned()));
+        assert!(lines.contains(&"LOCATION:中央公園".to_owned()));
+        assert!(lines.contains(&format!(
+            "DESCRIPTION:どなたでもどうぞ\\n\\nDisCalendar: {link}"
+        )));
+        assert!(lines.contains(&format!("URL:{link}")));
+        assert!(lines.contains(&"DTSTART;VALUE=DATE:20260822".to_owned()));
+        assert!(lines.contains(&"DTEND;VALUE=DATE:20260823".to_owned()));
+        // サーバー名・サーバー ID は予定の項目ではないので載せない (リンクにも含まれない)
+        let ics = lines.join("\n");
+        assert!(!ics.contains("ゲーム部"));
+        assert!(!ics.contains("782502586817314816"));
+    }
+
+    #[test]
+    fn share_uid_is_stable_and_reveals_neither_token_nor_event_id() {
+        let token = "ab".repeat(32);
+        let uid = share_uid(&token);
+        assert_eq!(uid, share_uid(&token));
+        assert_ne!(uid, share_uid(&"cd".repeat(32)));
+        assert!(!uid.contains(&token));
+        assert!(uid.starts_with("share-") && uid.ends_with("@discalendar.app"));
+        // ハッシュの先頭 16 バイト (32 文字の 16 進)
+        let hex = &uid["share-".len()..uid.len() - "@discalendar.app".len()];
+        assert_eq!(hex.len(), 32);
+        assert!(hex.bytes().all(|b| b.is_ascii_hexdigit()));
     }
 
     #[test]

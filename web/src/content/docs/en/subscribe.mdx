@@ -2,7 +2,7 @@ import { Callout } from "@/components/docs/callout";
 
 Subscribe to DisCalendar's server events in Google Calendar, Apple Calendar, and other apps. Register the server's **feed URL** (iCal / ICS) to receive updates automatically (external apps cannot edit these events). Location / URL values are included, and URLs can be opened directly from the event.
 
-You can also display external calendars inside DisCalendar ([Overlay external calendars in DisCalendar](#overlay)).
+To add only the events you plan to attend, add them to your own calendar one at a time ([Add a single event to your own calendar](#add-one)). You can also display external calendars inside DisCalendar ([Overlay external calendars in DisCalendar](#overlay)).
 
 ## Generate a feed URL
 
@@ -48,6 +48,29 @@ Members with management permissions can:
 - **Disable**: stop the feed. Generate a new URL to subscribe again.
 
 Removing the bot from the server also disables its feed URL.
+
+<h2 id="add-one">Add a single event to your own calendar</h2>
+
+Use **Add to my calendar** in the event details to add just that event to your own calendar. No feed URL is needed, and any server member can use it.
+
+1. Select an event to open its details, then select **Add to my calendar** (members who can edit the event see a calendar icon with a plus sign).
+2. Choose where to add it:
+   - **Google Calendar** / **Outlook.com**: a new tab opens the event creation screen with the details filled in. Review and save.
+   - **Download .ics**: saves the event as a file. Open it in Apple Calendar or another calendar app to add it.
+
+The same button is available in event details under All events and on [public shared pages](/docs/edit#share), where people who are not signed in or not server members can use it too.
+
+- Times are passed as Japan time. Calendars in other time zones show the event converted to their local time.
+- For repeating events, only the occurrence you opened is added.
+- A link back to the event in DisCalendar (or to the shared page) is appended to the description.
+- Long descriptions are shortened for Google Calendar and Outlook.com. The .ics file contains the full text.
+- Reminders are not carried over. Use the reminders of the calendar you add the event to.
+- **Outlook.com** is for personal Microsoft accounts. For work or school Outlook accounts, use **Download .ics** and import the file.
+- **Download .ics** is not shown in the calendar opened inside Discord ([Activity](/docs/activity)).
+
+<Callout type="warning">
+This adds a copy of the event as it is now. Later changes or deletion in DisCalendar are not reflected in your calendar. To keep up with changes, subscribe with the feed URL above.
+</Callout>
 
 <h2 id="overlay">Overlay external calendars in DisCalendar</h2>
 

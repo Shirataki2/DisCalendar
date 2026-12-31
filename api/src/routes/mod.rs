@@ -12,6 +12,7 @@ mod admin_users;
 mod announcements;
 mod api_tokens;
 mod attachments;
+mod event_ics;
 pub(crate) mod events;
 mod external_calendars;
 mod feeds;
@@ -109,6 +110,8 @@ pub fn configure(cfg: &mut ServiceConfig) {
         // iCal フィードの配信 (#95)。認証なしのデータ取得ルート (トークンが URL に入る)
         .service(feeds::download_feed)
         .service(shares::public_share)
+        // 共有リンクの予定 1 件分の ICS (#348)。認証なし
+        .service(event_ics::shared_event_ics)
         // 招待リンクの導入元ごとのクリック数 (#374)。web の `/invite` が呼ぶ認証なしのルート
         .service(invite_clicks::record)
         // 表示中のお知らせ (#502)。ログイン前の LP からも呼ぶ認証なしのルート
@@ -135,6 +138,8 @@ pub fn configure(cfg: &mut ServiceConfig) {
                 .service(shares::get_share)
                 .service(shares::issue_share)
                 .service(shares::revoke_share)
+                // 予定 1 件分の ICS (#348)
+                .service(event_ics::event_ics)
                 .service(crate::recurring::preview)
                 .service(imports::preview)
                 .service(imports::bulk)

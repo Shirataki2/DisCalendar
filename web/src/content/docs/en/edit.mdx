@@ -8,9 +8,9 @@ Click an event (tap on a phone) to view, edit, or delete it.
 
 ## View event details
 
-Details show the title, dates, reminders, location, description, and creator. URL locations open as links. Edited events also show the last editor and update time. Former members and events without historical creator records are labeled accordingly. These details also appear in All events, but creator and editor information is excluded from public shared pages and external calendars.
+Details show the title, dates, reminders, location, description, and creator. URL locations open as links. Edited events also show the last editor and update time. Former members and events without historical creator records are labeled accordingly. These details also appear in All events, but creator and editor information is excluded from public shared pages and external calendars. **Add to my calendar** (a calendar icon with a plus sign for members who can edit) adds just that event to Google Calendar and other apps ([Add a single event to your own calendar](/docs/subscribe#add-one)).
 
-<Screenshot src={popoverShot} alt="Event details with title, dates, location, reminders, creator, description, and Edit, Duplicate, History, and Delete buttons (Japanese interface)." size="narrow" />
+<Screenshot src={popoverShot} alt="Event details with title, dates, location, reminders, creator, description, and Edit, Duplicate, Add to my calendar, History, and Delete buttons (Japanese interface)." size="narrow" />
 
 ## Edit an event
 
@@ -53,13 +53,14 @@ Formatting works in event details, All events, and public shared pages. HTML and
 
 Discord reminders, `/list`, iCal feeds, and ICS exports receive the original description including formatting symbols. External calendar apps may show those symbols literally.
 
-## Share an event
+<h2 id="share">Share an event</h2>
 
 Open **Edit → Files & sharing → Copy share link** to generate and copy a public URL for that event. Share it in another server, a DM, or elsewhere. Viewing requires no sign-in. Discord and X previews show the title, dates, and server name.
 
 - Only members who can edit the event can issue or disable links.
 - Copying again keeps the URL. Unsaved changes are not published; saved changes appear on the shared page.
 - Disabling the link or deleting the event makes the page unavailable. Reissuing after disabling creates a different URL. Restoring a deleted event makes the same URL work again.
+- With **Add to my calendar** on the shared page, viewers can add the event to their own calendar through Google Calendar, Outlook.com, or an .ics file ([Add a single event to your own calendar](/docs/subscribe#add-one)). Later changes or revocation are not reflected in their calendars.
 - Social services may retain cached preview images after changes or revocation.
 
 <Callout type="warning">

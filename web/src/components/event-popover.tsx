@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
+import { AddToCalendarMenu } from "@/components/add-to-calendar-menu";
 import { EventAttachments } from "@/components/event-attachments";
 import { EventAuthors } from "@/components/event-authors";
 import { EventDescription } from "@/components/event-description";
@@ -23,6 +24,11 @@ import { useLanguage } from "@/components/language-provider";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent } from "@/components/ui/popover";
 import { useLastValue } from "@/hooks/use-last-value";
+import {
+  type ExportableEvent,
+  eventIcsPath,
+  eventPagePath,
+} from "@/lib/add-to-calendar";
 import type { ApiEvent } from "@/lib/api/types";
 import {
   describeEventRange,
@@ -50,6 +56,11 @@ interface Props {
   allowAttachments?: boolean;
   /** 変更履歴 (#165) を開けるか。通常の API で読めない予定 (管理コンソール・チュートリアル) では false */
   allowHistory?: boolean;
+  /**
+   * 「自分のカレンダーに追加」(#348) を出すか。.ics はメンバー向けの API が返し、リンク先もメンバー向けの
+   * カレンダー画面なので、どちらも使えない予定 (管理コンソール・チュートリアル) では false
+   */
+  allowAddToCalendar?: boolean;
   /** ヘッダの色。横断カレンダー (#98) ではサーバーの色で塗る (省略時は予定の色) */
   color?: string;
   /** 横断カレンダー (#98) で出すサーバーの行と、そのサーバーのカレンダーへのリンク */
@@ -74,6 +85,7 @@ export function EventPopover({
   resolveAuthors = true,
   allowAttachments = true,
   allowHistory = true,
+  allowAddToCalendar = true,
   color,
   guild,
   onEdit,
@@ -111,6 +123,14 @@ export function EventPopover({
     onClose();
   };
   const headerColor = shownColor ?? shown.color;
+  const addToCalendar = allowAddToCalendar && (
+    <AddToCalendarMenu
+      event={exportableEvent(shown)}
+      eventPath={eventPagePath(shown)}
+      icsPath={eventIcsPath(shown.guild_id, shown.id)}
+      trigger={showActions ? "icon" : "button"}
+    />
+  );
 
   const notifications = shown.notifications.length
     ? notificationsInFiringOrder(shown.notifications)
@@ -244,17 +264,26 @@ export function EventPopover({
               resolveMembers={resolveAuthors}
             />
             {/* 編集できる人には下の操作行にアイコンで出し、狭い画面で概要の高さを増やさない */}
-            {allowHistory && !showActions && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="-ml-2 self-start text-muted-foreground"
-                onClick={openHistory}
-              >
-                <HistoryIcon />
-                {t("変更履歴")}
-              </Button>
+            {!showActions && (addToCalendar || allowHistory) && (
+              <div className="flex flex-wrap items-center gap-1">
+                {addToCalendar}
+                {allowHistory && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className={
+                      addToCalendar
+                        ? "text-muted-foreground"
+                        : "-ml-2 text-muted-foreground"
+                    }
+                    onClick={openHistory}
+                  >
+                    <HistoryIcon />
+                    {t("変更履歴")}
+                  </Button>
+                )}
+              </div>
             )}
             {allowAttachments && (
               <EventAttachments
@@ -283,7 +312,8 @@ export function EventPopover({
             </div>
           )}
           {showActions && onEdit && onDuplicate && onDelete && (
-            <div className="flex items-center justify-between border-t px-2 py-1.5">
+            // 狭い画面 (320px) の英語表示では 1 行に収まらないので、右側のまとまりごと折り返す (#348)
+            <div className="flex flex-wrap items-center justify-between gap-y-1 border-t px-2 py-1.5">
               <div className="flex items-center">
                 <Button
                   type="button"
@@ -306,7 +336,8 @@ export function EventPopover({
                   {t("複製")}
                 </Button>
               </div>
-              <div className="flex items-center">
+              <div className="ml-auto flex items-center">
+                {addToCalendar}
                 {allowHistory && (
                   <Button
                     type="button"
@@ -347,4 +378,24 @@ export function EventPopover({
       )}
     </>
   );
+}
+
+/**
+ * 外部カレンダーへ渡す項目 (#348)。場所が無く Discord のチャンネルで開催する予定は、api の .ics と同じく
+ * チャンネルの URL を場所にする。閲覧できないチャンネルの ID は api が伏せて返すので、ここには届かない
+ */
+function exportableEvent(event: ApiEvent): ExportableEvent {
+  const channelId = event.discord_scheduled_event_channel_id;
+  return {
+    name: event.name,
+    description: event.description,
+    location:
+      event.location ||
+      (channelId
+        ? `https://discord.com/channels/${event.guild_id}/${channelId}`
+        : null),
+    is_all_day: event.is_all_day,
+    start_at: event.start_at,
+    end_at: event.end_at,
+  };
 }
