@@ -52,17 +52,24 @@ export async function openPush(
     type: "window",
     includeUncontrolled: true,
   });
-  const tab =
-    clients.find((client) => client.url === url) ??
-    clients.find(
-      (client) => new URL(client.url).origin === worker.location.origin,
-    );
-  if (tab) {
-    const navigated = await tab.navigate(url);
+  // 同じ URL のタブを優先する (並べ替えは安定なので、それ以外は matchAll の順のまま)
+  const tabs = clients
+    .filter((client) => new URL(client.url).origin === worker.location.origin)
+    .sort((a, b) => Number(b.url === url) - Number(a.url === url));
+  for (const tab of tabs) {
+    let navigated: WindowClient | null;
+    try {
+      navigated = await tab.navigate(url);
+    } catch {
+      // Service Worker の制御外のタブ (強制再読み込みした直後など) は移動できないので、次のタブを試す
+      continue;
+    }
     if (navigated) {
       await navigated.focus();
       return;
     }
+    // null は移動したものの操作できないとき。ほかのタブまで動かさず、新しく開く
+    break;
   }
   await worker.clients.openWindow(url);
 }
