@@ -22,7 +22,7 @@ import {
   translate,
 } from "@/lib/i18n";
 import { english } from "@/lib/i18n/messages";
-import { syncCurrentDeviceLanguage } from "@/lib/push";
+import { syncCurrentDevice } from "@/lib/push";
 import { SITE_NAME, SITE_TITLE } from "@/lib/site";
 
 const LanguageContext = createContext({
@@ -138,15 +138,18 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   return (
     <LanguageContext value={value}>
       {pathname !== "/tutorial" && (
-        <PushLanguageSync language={language} loaded={loaded} />
+        <PushDeviceSync language={language} loaded={loaded} />
       )}
       {children}
     </LanguageContext>
   );
 }
 
-/** 公開チュートリアルは認証・実データにアクセスせず、言語だけを切り替える。 */
-function PushLanguageSync({
+/**
+ * ログイン後と言語の切り替え時に、この端末の通知の言語を揃える。別の人の登録が残っていれば購読を解除する (#531)。
+ * 公開チュートリアルは認証・実データにアクセスせず、言語だけを切り替える。
+ */
+function PushDeviceSync({
   language,
   loaded,
 }: {
@@ -167,7 +170,7 @@ function PushLanguageSync({
         .then(async () => {
           if (canceled) return;
           try {
-            await syncCurrentDeviceLanguage(language);
+            await syncCurrentDevice(language);
             delay = 1000;
           } catch {
             if (!canceled) {

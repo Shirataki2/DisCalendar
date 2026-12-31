@@ -1022,6 +1022,10 @@ export interface PushDevice {
   failure_count: number;
   disabled: boolean;
 }
+/** 現在の端末が本人の登録か。未登録と他人の登録は区別されない */
+export interface PushDeviceStatus {
+  registered: boolean;
+}
 export interface PushSettings {
   /** 予定の通知範囲 */
   scope: PushScope;

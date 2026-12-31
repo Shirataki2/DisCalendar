@@ -87,14 +87,18 @@ async fn server_locale_requires_membership_and_management_permissions(pool: PgPo
                 .to_request(),
         )
         .await;
-        assert_eq!(
-            response.status(),
-            if actor.is_none() {
-                StatusCode::UNAUTHORIZED
-            } else {
-                StatusCode::NO_CONTENT
-            }
-        );
+        if actor.is_none() {
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        } else {
+            assert_eq!(response.status(), StatusCode::OK);
+            let json: serde_json::Value = test::read_body_json(response).await;
+            // 他人の登録だったことは返さない (未登録と同じ応答)
+            assert_eq!(
+                json,
+                serde_json::json!({"registered": actor == Some("3")}),
+                "actor={actor:?}"
+            );
+        }
         let device_locale: String =
             sqlx::query_scalar("SELECT locale FROM push_subscriptions WHERE user_id='u3'")
                 .fetch_one(&pool)

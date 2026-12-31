@@ -49,6 +49,7 @@ import type {
   PollDetail,
   PollInput,
   PublicAnnouncement,
+  PushDeviceStatus,
   PushScope,
   PushSettings,
   PushSubscriptionInput,
@@ -288,8 +289,9 @@ export function createApi(request: ApiFetcher) {
           method: "POST",
           body: input,
         }),
+      /** 本人の端末の言語を更新し、本人の登録かどうかを受け取る (#531) */
       setLocale: (endpoint: string, locale: "ja" | "en") =>
-        request<void>("/users/@me/push-subscriptions", {
+        request<PushDeviceStatus>("/users/@me/push-subscriptions", {
           method: "PUT",
           body: { endpoint, locale },
         }),

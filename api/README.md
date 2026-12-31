@@ -173,6 +173,7 @@ migrations/         スキーマ (適用済みのファイルは変更禁止、�
 
 `GET /users/@me/push-subscriptions` は予定の通知範囲 (`scope`)・自分宛てのお知らせを端末にも送るか (`personal`)・本人の端末一覧 (URL・暗号鍵を除く) を返す。
 `POST` は `{endpoint,p256dh,auth,device_name}` で登録 (最大10台)。`DELETE /users/@me/push-subscriptions/{id}` で本人の端末を解除し、同パス末尾の ID を省いた `DELETE` は `{endpoint}` でログアウトする端末を解除する。
+`PUT /users/@me/push-subscriptions` は `{endpoint,locale}` で本人の端末の言語を更新し、`{registered}` で本人の登録かどうかを返す。`false` は未登録と他人の登録を区別せず、他人の行も変えない (#531)。
 `PUT /users/@me/push-settings` は `{scope: "all" | "created" | "off", personal: boolean}` のうち、指定した項目だけを保存する (両方の省略は 400)。すべて Better Auth のセッションが必要。
 配信構成・VAPID・運用・実機確認は[プッシュ通知の構成と設定](../docs/push-notifications.md)を参照。
 
