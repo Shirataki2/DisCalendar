@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AddToCalendarMenu } from "@/components/add-to-calendar-menu";
 import { EventDescription } from "@/components/event-description";
 import { Message } from "@/components/language-provider";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { LocalizedEventRange } from "@/components/localized-date";
+import { sharedEventIcsPath, sharePagePath } from "@/lib/add-to-calendar";
 import { getSharedEvent } from "@/lib/api/public-share";
 import { describeEventRange } from "@/lib/calendar-events";
 import { locationUrl } from "@/lib/event-location";
@@ -36,7 +38,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function SharePage({ params }: Props) {
-  const event = await getSharedEvent((await params).token);
+  const { token } = await params;
+  const event = await getSharedEvent(token);
   if (!event) notFound();
   return (
     <main className="mx-auto w-full max-w-2xl px-5 py-12 sm:py-20">
@@ -100,6 +103,20 @@ export default async function SharePage({ params }: Props) {
         {event.description && (
           <EventDescription>{event.description}</EventDescription>
         )}
+        {/* 閲覧者は未ログインで、メンバーとは限らない。リンク先はカレンダー画面ではなくこのページにする (#348) */}
+        <AddToCalendarMenu
+          event={{
+            name: event.name,
+            description: event.description,
+            location: event.location,
+            is_all_day: event.is_all_day,
+            start_at: event.start_at,
+            end_at: event.end_at,
+          }}
+          eventPath={sharePagePath(token)}
+          icsPath={sharedEventIcsPath(token)}
+          size="lg"
+        />
         <div className="border-t pt-6">
           <Link
             href={`/dashboard/${event.guild_id}`}
