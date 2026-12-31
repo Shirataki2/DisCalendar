@@ -89,6 +89,68 @@ describe("プッシュ通知", () => {
       expect(openWindow).not.toHaveBeenCalled();
     },
   );
+  // Service Worker の制御外のタブ (強制再読み込みした直後など) への navigate は TypeError になる
+  const uncontrolled = (tabUrl: string) => ({
+    url: tabUrl,
+    navigate: vi.fn().mockRejectedValue(new TypeError()),
+  });
+  it("開いているタブを移動できなければ新しく開く", async () => {
+    const tabs = [uncontrolled(url), uncontrolled(`${origin}/dashboard`)];
+    const { worker, openWindow } = fixture(tabs);
+    await openPush(worker, {
+      data: { url },
+      close: vi.fn(),
+    } as unknown as Notification);
+    expect(openWindow).toHaveBeenCalledExactlyOnceWith(url);
+  });
+  it("移動できないタブがあっても、移動できるタブがあればそちらを使う", async () => {
+    const focus = vi.fn();
+    const navigate = vi.fn().mockResolvedValue({ focus });
+    const { worker, openWindow } = fixture([
+      uncontrolled(url),
+      { url: `${origin}/dashboard`, navigate },
+    ]);
+    await openPush(worker, {
+      data: { url },
+      close: vi.fn(),
+    } as unknown as Notification);
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(url);
+    expect(focus).toHaveBeenCalledOnce();
+    expect(openWindow).not.toHaveBeenCalled();
+  });
+  it("同じ URL のタブを優先し、ほかのタブと別サイトのタブは動かさない", async () => {
+    const tab = (tabUrl: string) => ({
+      url: tabUrl,
+      navigate: vi.fn().mockResolvedValue({ focus: vi.fn() }),
+    });
+    const external = tab("https://evil.example/");
+    const other = tab(`${origin}/dashboard`);
+    const same = tab(url);
+    const { worker, openWindow } = fixture([external, other, same]);
+    await openPush(worker, {
+      data: { url },
+      close: vi.fn(),
+    } as unknown as Notification);
+    expect(same.navigate).toHaveBeenCalledExactlyOnceWith(url);
+    expect(other.navigate).not.toHaveBeenCalled();
+    expect(external.navigate).not.toHaveBeenCalled();
+    expect(openWindow).not.toHaveBeenCalled();
+  });
+  it("移動先を前面に出せないときは、ほかのタブを動かさず新しく開く", async () => {
+    // 移動後のページが別オリジンだと navigate は null を返す
+    const moved = {
+      url: `${origin}/dashboard`,
+      navigate: vi.fn().mockResolvedValue(null),
+    };
+    const other = { url: `${origin}/dashboard/9`, navigate: vi.fn() };
+    const { worker, openWindow } = fixture([moved, other]);
+    await openPush(worker, {
+      data: { url },
+      close: vi.fn(),
+    } as unknown as Notification);
+    expect(other.navigate).not.toHaveBeenCalled();
+    expect(openWindow).toHaveBeenCalledExactlyOnceWith(url);
+  });
   it("タブがなければ開く", async () => {
     const { worker, openWindow } = fixture();
     await openPush(worker, {
