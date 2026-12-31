@@ -460,9 +460,19 @@ test.describe("スマートフォンの幅", () => {
     await page.goto(`/dashboard/${admin}?date=2027-03-13&event=${timedId}`);
     const popover = page.getByRole("dialog").filter({ hasText: timedName });
     await expect(popover).toBeVisible();
+    // 文字の幅で結果が変わるので Web フォントの読み込みを、開く動き (拡大) の途中だと枠の幅が
+    // 変わるのでその終了を待ってから測る
+    await page.evaluate(() => document.fonts.ready);
+    await popover.evaluate((element) =>
+      Promise.all(
+        element.getAnimations({ subtree: true }).map((a) => a.finished),
+      ),
+    );
     const box = await popover.boundingBox();
     if (!box) throw new Error("詳細が表示されていません");
-    // 操作行のボタンはすべて詳細の枠の中に収まる
+    // 操作行のボタンはすべて、詳細の枠の左右の余白 (8px) の内側に収まる。
+    // 枠の端ぎりぎりまで許すと、余白を食いつぶしてはみ出しかけた状態を見逃す
+    const inset = 8;
     for (const name of [
       "Edit",
       "Duplicate",
@@ -474,8 +484,10 @@ test.describe("スマートフォンの幅", () => {
       await expect(button).toBeVisible();
       const rect = await button.boundingBox();
       if (!rect) throw new Error(`${name} が表示されていません`);
-      expect(rect.x).toBeGreaterThanOrEqual(box.x);
-      expect(rect.x + rect.width).toBeLessThanOrEqual(box.x + box.width + 0.5);
+      expect(rect.x).toBeGreaterThanOrEqual(box.x + inset - 0.5);
+      expect(rect.x + rect.width).toBeLessThanOrEqual(
+        box.x + box.width - inset + 0.5,
+      );
     }
     await popover
       .getByRole("button", { name: "Add to my calendar", exact: true })

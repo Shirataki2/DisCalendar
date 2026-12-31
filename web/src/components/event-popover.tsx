@@ -312,7 +312,8 @@ export function EventPopover({
             </div>
           )}
           {showActions && onEdit && onDuplicate && onDelete && (
-            <div className="flex items-center justify-between border-t px-2 py-1.5">
+            // 狭い画面 (320px) の英語表示では 1 行に収まらないので、右側のまとまりごと折り返す (#348)
+            <div className="flex flex-wrap items-center justify-between gap-y-1 border-t px-2 py-1.5">
               <div className="flex items-center">
                 <Button
                   type="button"
@@ -335,7 +336,7 @@ export function EventPopover({
                   {t("複製")}
                 </Button>
               </div>
-              <div className="flex items-center">
+              <div className="ml-auto flex items-center">
                 {addToCalendar}
                 {allowHistory && (
                   <Button
