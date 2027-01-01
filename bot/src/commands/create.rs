@@ -13,6 +13,7 @@ use crate::datetime::format_datetime_localized;
 use crate::{
     checks,
     data::Context,
+    date_phrases::{self, DateProblem},
     error::BotError,
     models::{
         events::{self, DESCRIPTION_MAX_CHARS, LOCATION_MAX_CHARS, NAME_MAX_CHARS, NewEvent},
@@ -224,11 +225,15 @@ pub async fn quick(
     #[description = "予定の名称 (32 文字まで)"]
     #[max_length = 32]
     name: String,
-    #[description = "日本時間の日付: 今日・明日・YYYY-MM-DD"] date: String,
-    #[description = "日本時間の開始時刻: HH:mm (例: 21:00)"] time: String,
-    #[description = "所要時間 (分)。省略時は 60 分、1〜10080 分"] duration: Option<i64>,
+    #[description = "日本時間の日付: 今日・土曜・来週の土曜・1/9・1月9日・YYYY-MM-DD など"]
+    date: String,
+    #[description = "日本時間の開始時刻: 21:00・21時半・25:00 (翌日の 1:00)・21:00〜23:00 など"]
+    time: String,
+    #[description = "所要時間 (分)。1〜10080 分。省略時は 60 分 (時刻を範囲で書いたときはその長さ)"]
+    duration: Option<i64>,
 ) -> Result<(), BotError> {
-    let validated = quick_input(name, &date, &time, duration, now_jst())?;
+    let locale = crate::i18n::user_locale(ctx);
+    let validated = quick_input(name, &date, &time, duration, now_jst(), locale)?;
     confirm_and_save(ctx, validated).await
 }
 
@@ -239,8 +244,8 @@ async fn confirm_and_save(ctx: Context<'_>, validated: ValidatedEvent) -> Result
     let reply = ctx.send(poise::CreateReply::default()
         .ephemeral(true)
         .embed(CreateEmbed::new().title(&validated.name).description(crate::tr!(locale, "開始: {} JST\n終了: {} JST\n所要時間: {} 分\n事前通知: なし（開始時の通知はサーバー設定に従います）\nこの内容で保存しますか？（2 分以内）", "Start: {} JST\nEnd: {} JST\nDuration: {} minutes\nReminders: none (start notifications follow server settings)\nSave this event? (within 2 minutes)",
-            locale.datetime(validated.start).trim_end_matches(" JST"),
-            locale.datetime(validated.end).trim_end_matches(" JST"),
+            locale.datetime_with_weekday(validated.start),
+            locale.datetime_with_weekday(validated.end),
             locale.count((validated.end - validated.start).num_minutes()),
         )))
         .components(vec![serenity::CreateActionRow::Buttons(vec![
@@ -309,47 +314,32 @@ fn quick_input(
     time: &str,
     duration: Option<i64>,
     now: NaiveDateTime,
+    locale: crate::i18n::Locale,
 ) -> Result<ValidatedEvent, BotError> {
-    let date_error = || {
-        crate::user_error!(
-            "日付は「今日」「明日」または YYYY-MM-DD（1970〜2099 年の実在する日付）で入力してください",
-            "Enter today, tomorrow, or a valid date in YYYY-MM-DD format (1970 to 2099)."
-        )
-    };
-    let date = match date {
-        "今日" | "today" => now.date(),
-        "明日" | "tomorrow" => now.date().succ_opt().ok_or_else(date_error)?,
-        value => NaiveDate::parse_from_str(value, "%Y-%m-%d")
-            .ok()
-            .filter(|date| date.format("%Y-%m-%d").to_string() == value)
-            .ok_or_else(date_error)?,
-    };
-    if !DateTimeInput::YEARS.contains(&date.year()) {
-        return Err(date_error());
-    }
-    let time = NaiveTime::parse_from_str(time, "%H:%M")
-        .ok()
-        .filter(|parsed| parsed.format("%H:%M").to_string() == time)
-        .ok_or_else(|| {
-            crate::user_error!(
-                "時刻は 00:00〜23:59 の HH:mm で入力してください（例: 21:00）",
-                "Enter a time from 00:00 to 23:59 in HH:mm format (e.g. 21:00)."
-            )
-        })?;
-    let minutes = duration.unwrap_or(60);
-    if !(1..=10080).contains(&minutes) {
+    let date = date_phrases::parse_date(date, now, locale)?;
+    let time = date_phrases::parse_time(time)?;
+    if duration.is_some_and(|minutes| !date_phrases::DURATION_MINUTES.contains(&minutes)) {
         return Err(crate::user_error!(
             "所要時間は 1〜10080 分（7 日）の整数で指定してください。省略すると 60 分です",
             "Duration must be a whole number from 1 to 10080 minutes (7 days). Default: 60 minutes."
         ));
     }
-    let start = date.and_time(time);
-    let end = start
-        .checked_add_signed(Duration::minutes(minutes))
-        .ok_or_else(date_error)?;
-    if !DateTimeInput::YEARS.contains(&end.year()) {
-        return Err(date_error());
+    if let (Some(range), Some(minutes)) = (time.minutes, duration)
+        && range != minutes
+    {
+        return Err(crate::user_error!(
+            "時刻の範囲（{range} 分）と所要時間（{minutes} 分）が合っていません。どちらかに揃えてください",
+            "The time range ({range} minutes) and the duration ({minutes} minutes) do not match. Make them the same."
+        ));
     }
+    let minutes = duration.or(time.minutes).unwrap_or(60);
+    // 24:00 以降の開始や日をまたぐ終了で、使える年の範囲を出ることがある
+    let (start, end) = time
+        .clock
+        .on(date)
+        .and_then(|start| Some((start, start.checked_add_signed(Duration::minutes(minutes))?)))
+        .filter(|(_, end)| date_phrases::YEARS.contains(&end.year()))
+        .ok_or(DateProblem::NotExist)?;
     let parts = |dt: NaiveDateTime| {
         DateTimeInput::new(dt.year(), dt.month(), dt.day(), dt.hour(), dt.minute())
     };
@@ -502,7 +492,7 @@ struct DateTimeInput {
 
 impl DateTimeInput {
     /// 旧 Bot の `check_date` と同じ範囲 (Discord の `min` / `max` と二重だが、保存前の最終確認)
-    const YEARS: std::ops::RangeInclusive<i32> = 1970..=2099;
+    const YEARS: std::ops::RangeInclusive<i32> = date_phrases::YEARS;
 
     fn new(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> Self {
         Self {
@@ -668,11 +658,19 @@ mod tests {
     #[test]
     fn quick_input_accepts_english_and_localizes_validation_errors() {
         let now = "2026-12-31T23:59:00".parse().unwrap();
-        let event = quick_input("タイトル".into(), "tomorrow", "23:30", Some(120), now).unwrap();
+        let event = quick_input(
+            "タイトル".into(),
+            "tomorrow",
+            "23:30",
+            Some(120),
+            now,
+            Locale::Ja,
+        )
+        .unwrap();
         assert_eq!(event.name, "タイトル");
         assert_eq!(event.end, "2027-01-02T01:30:00".parse().unwrap());
         let BotError::User(error) =
-            quick_input("".into(), "today", "21:00", None, now).unwrap_err()
+            quick_input("".into(), "today", "21:00", None, now, Locale::Ja).unwrap_err()
         else {
             panic!("入力エラー");
         };
@@ -683,6 +681,7 @@ mod tests {
     }
 
     use super::*;
+    use crate::i18n::Locale;
 
     #[test]
     fn quick_resolves_dates_and_reuses_create_defaults() {
@@ -692,7 +691,7 @@ mod tests {
             ("明日", "2027-01-01T23:30:00"),
             ("2028-02-29", "2028-02-29T23:30:00"),
         ] {
-            let value = quick_input(" 定例 ".into(), date, "23:30", None, now).unwrap();
+            let value = quick_input(" 定例 ".into(), date, "23:30", None, now, Locale::Ja).unwrap();
             assert_eq!(value.start, expected.parse::<NaiveDateTime>().unwrap());
             assert_eq!(value.end, value.start + Duration::hours(1));
             assert_eq!(value.name, "定例");
@@ -701,9 +700,90 @@ mod tests {
             assert!(!value.is_all_day);
         }
         for minutes in [1, 90, 10080] {
-            let value = quick_input("定例".into(), "今日", "00:00", Some(minutes), now).unwrap();
+            let value = quick_input(
+                "定例".into(),
+                "今日",
+                "00:00",
+                Some(minutes),
+                now,
+                Locale::Ja,
+            )
+            .unwrap();
             assert_eq!((value.end - value.start).num_minutes(), minutes);
         }
+    }
+
+    /// 日付・時刻の書き方は `date_phrases` のテストで確かめる。ここでは予定の開始・終了への組み立てを見る
+    #[test]
+    fn quick_reads_date_phrases_late_times_and_ranges() {
+        let now = "2027-01-01T12:00:00".parse().unwrap(); // 金曜
+        for (date, time, duration, start, end) in [
+            (
+                "1/9(土)",
+                "21:00〜25:00",
+                None,
+                "2027-01-09T21:00",
+                "2027-01-10T01:00",
+            ),
+            (
+                "来週の土曜",
+                "21:00",
+                None,
+                "2027-01-09T21:00",
+                "2027-01-09T22:00",
+            ),
+            (
+                "1月9日",
+                "25:00",
+                None,
+                "2027-01-10T01:00",
+                "2027-01-10T02:00",
+            ),
+            (
+                "12/31",
+                "24:00",
+                Some(30),
+                "2028-01-01T00:00",
+                "2028-01-01T00:30",
+            ),
+            (
+                "1/9",
+                "21時から23時",
+                Some(120),
+                "2027-01-09T21:00",
+                "2027-01-09T23:00",
+            ),
+            ("今日", "9:00", None, "2027-01-01T09:00", "2027-01-01T10:00"),
+        ] {
+            let value = quick_input("定例".into(), date, time, duration, now, Locale::Ja).unwrap();
+            let expected = |value: &str| format!("{value}:00").parse::<NaiveDateTime>().unwrap();
+            assert_eq!(value.start, expected(start), "{date} {time}");
+            assert_eq!(value.end, expected(end), "{date} {time}");
+        }
+        // 範囲と所要時間の食い違いは、どちらかに決めつけない
+        assert_user_error(
+            quick_input(
+                "定例".into(),
+                "1/9",
+                "21:00〜23:00",
+                Some(60),
+                now,
+                Locale::Ja,
+            ),
+            "120 分）と所要時間（60 分）が合っていません",
+        );
+        // 24:00 以降の開始で、使える年の範囲を出る
+        assert_user_error(
+            quick_input("定例".into(), "2099-12-31", "24:00", None, now, Locale::Ja),
+            "日付",
+        );
+        // 英語の 1/9 は月日の順が決まらない
+        let BotError::User(error) =
+            quick_input("定例".into(), "1/9", "21:00", None, now, Locale::En).unwrap_err()
+        else {
+            panic!("入力エラー");
+        };
+        assert!(error.localized(Locale::En).contains("YYYY-MM-DD"));
     }
 
     #[test]
@@ -717,22 +797,38 @@ mod tests {
             "2100-01-01",
             "2026-13-01",
         ] {
-            assert_user_error(quick_input("定例".into(), date, "21:00", None, now), "日付");
+            assert_user_error(
+                quick_input("定例".into(), date, "21:00", None, now, Locale::Ja),
+                "日付",
+            );
         }
-        for time in ["24:00", "21:60", "9:00", "21:0", "21:00:00", ""] {
-            assert_user_error(quick_input("定例".into(), "今日", time, None, now), "HH:mm");
+        for time in ["30:00", "21:60", "21:00:00", "夜", ""] {
+            assert_user_error(
+                quick_input("定例".into(), "今日", time, None, now, Locale::Ja),
+                "時刻",
+            );
         }
         for minutes in [i64::MIN, -1, 0, 10081, i64::MAX] {
             assert_user_error(
-                quick_input("定例".into(), "今日", "21:00", Some(minutes), now),
+                quick_input(
+                    "定例".into(),
+                    "今日",
+                    "21:00",
+                    Some(minutes),
+                    now,
+                    Locale::Ja,
+                ),
                 "所要時間",
             );
         }
         for name in [" ".into(), "あ".repeat(33)] {
-            assert_user_error(quick_input(name, "今日", "21:00", None, now), "名称");
+            assert_user_error(
+                quick_input(name, "今日", "21:00", None, now, Locale::Ja),
+                "名称",
+            );
         }
         assert_user_error(
-            quick_input("定例".into(), "2099-12-31", "23:30", None, now),
+            quick_input("定例".into(), "2099-12-31", "23:30", None, now, Locale::Ja),
             "日付",
         );
     }

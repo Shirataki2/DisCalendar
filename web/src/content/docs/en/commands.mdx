@@ -29,8 +29,10 @@ Invalid dates and an end before the start are rejected. When editing is restrict
 <CommandCard name="/quick" args="name date time [duration]" permission="Management permission or editing role when restricted">
 Quickly creates an event with minimal input. A private confirmation message displays the start and end times; confirm within two minutes to save.
 
-- Required: title (up to 32 characters), date (`today`, `tomorrow`, or `YYYY-MM-DD`), and start time (`HH:mm`, e.g., `21:00`).
-- Optional: duration in minutes (1 to 10,080 minutes = up to 7 days; defaults to 60 minutes).
+- Required: title (up to 32 characters), date (e.g., `Saturday` or `2027-01-09`), and start time (e.g., `21:00` or `21:00-23:00`).
+- Optional: duration in minutes (1 to 10,080 minutes = up to 7 days; defaults to 60 minutes, or to the length of the time range).
+
+See [Writing dates and times](/docs/commands#date-time-phrases) for the accepted formats. If a value cannot be read, the reply explains why.
 
 All times use Japan Standard Time (JST). The event is blue with no advance reminders (start-time reminders follow server settings).
 </CommandCard>
@@ -41,16 +43,39 @@ All times use Japan Standard Time (JST). The event is blue with no advance remin
 2. Review or enter the title, date, start time, and duration in the form.
 3. Check the displayed start and end times, then confirm within two minutes.
 
-Japanese phrases such as `土曜 21時から2時間集まろう` provide candidate dates, times, and durations. Times use JST. Today and tomorrow refer to the command's execution date; weekdays use the next matching day, including today. Always review dates when using an old message.
+Messages such as `Saturday 21:00 2 hours` or `1/9(土) 21時から2時間集まろう` provide candidate dates, times, and durations. The formats in [Writing dates and times](/docs/commands#date-time-phrases) below also work when you edit the form.
 
-- Dates: `今日`, `明日`, Japanese weekdays such as `土曜` / `土曜日`, or `YYYY-MM-DD`.
-- Times: `21時`, `21時30分`, `21時半`, or `21:00`; full-width digits and colons also work.
-- Durations: `2時間`, `30分`, or `1時間30分`. In the form, enter an integer from 1 to 10,080 minutes (up to 7 days).
+- Durations: `2 hours`, `30 minutes`, `2時間`, `30分`, `1時間30分`, or a time range such as `21:00-23:00`. In the form, enter an integer from 1 to 10,080 minutes (up to 7 days).
 - Title: the first nonempty line, up to 32 characters.
 
-Unrecognized or ambiguous fields remain blank. Manual dates accept `YYYY-MM-DD`, `今日`, or `明日`; times use `HH:mm`. Submit the form within five minutes. Canceling or timing out saves nothing.
+Unrecognized or ambiguous fields remain blank. Submit the form within five minutes. Canceling or timing out saves nothing.
 
 Confirmations, results, and errors are visible only to you. The result title opens the new event's details. The description includes a link to the original message, without copying its body; only people with Discord channel access can open it. The event is blue with no advance reminders, while start-time reminders follow server settings. When editing is restricted, permissions are checked when saving, as with `/create`.
+
+<h2 id="date-time-phrases">Writing dates and times</h2>
+
+`/quick` and **Create event** read the following formats. Full-width digits and symbols also work.
+
+| Format | Meaning |
+|---|---|
+| `today`, `tomorrow`, `day after tomorrow` (`今日`, `明日`, `明後日`) | Counted from the day you run the command |
+| `Saturday` (`土曜`, `土曜日`) | The next Saturday, including today |
+| `今週の土曜`, `来週の土曜`, `再来週の土曜` | Saturday of this week, next week, or the week after next; weeks start on Monday |
+| `2027-01-09`, `2027/1/9`, `2027年1月9日` | The date as written (1970 to 2099) |
+| `1月9日`, `1/9(土)` | The next January 9, including today |
+| `21:00`, `21時`, `21時半`, `21時30分` | The time as written, on a 24-hour clock |
+| `24:00` to `29:59`, `翌1:00` | A time on the next day (`25:00` is 1:00 the next day) |
+| `21:00-23:00`, `21:00 to 23:00`, `21時から23時` | Start time and duration (`22:00-1:00` ends at 1:00 the next day) |
+
+- **`来週` (next week) is the week starting on the coming Monday.** On a Friday, `来週の土曜` is not tomorrow but the Saturday after that. On a Sunday, it is the Saturday six days later.
+- A date can include its weekday, such as `1/9(土)` or `2027-01-09 (Sat)`. It is not read if the date and weekday do not match.
+- When Discord is set to English, `1/9` is not read because it could mean January 9 or September 1. Write it as `2027-01-09`. A Japanese weekday, as in `1/9(土)`, makes it month/day.
+- Times use Japan Standard Time (JST), and dates are counted from the day you run the command, not the day the message was posted. Always review the date when using an old message.
+- To avoid creating events at the wrong time, nothing is read when there is more than one candidate (`Saturday or Sunday`), the date does not exist (`2/30`), or a day such as `今週の木曜` has already passed. The field stays blank in **Create event**, and `/quick` explains why.
+- AM and PM are not recognized. Write 9 PM as `21:00`.
+- Phrases such as `next Saturday` are read as `Saturday` in **Create event**, so check the date in the form.
+
+The confirmation message shows the start and end with the year and weekday.
 
 ## Creating an event without a reminder channel
 

@@ -12,6 +12,7 @@ pub mod config;
 #[path = "../../shared/dashboard_links.rs"]
 pub mod dashboard_links;
 pub mod data;
+pub mod date_phrases;
 #[path = "../../shared/discord_datetime.rs"]
 pub mod datetime;
 pub mod error;
