@@ -68,6 +68,27 @@ export function findChannelAlerts(
   });
 }
 
+/**
+ * 設定済みの投稿先の ID が伏せられているか。api は管理権限のない人に、設定済みでも ID を null で返す。
+ * 権限が戻った直後は、伏せられた設定がキャッシュに残っていることがあり、未設定と取り違えると
+ * 「問題なし」と判定してしまう
+ */
+export function hasHiddenDestination(
+  config: Pick<
+    GuildConfig,
+    | "notification_channel_id"
+    | "notification_channel_configured"
+    | "poll_channel_id"
+    | "poll_channel_configured"
+  >,
+): boolean {
+  return (
+    (config.notification_channel_configured &&
+      config.notification_channel_id === null) ||
+    (config.poll_channel_configured && config.poll_channel_id === null)
+  );
+}
+
 /** 閉じた記録のキー。投稿先・チャンネル・足りない権限のどれかが変わると別のキーになり、もう一度表示される */
 export function channelAlertKey(alert: ChannelAlert): string {
   const reason = alert.channel

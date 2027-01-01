@@ -24,6 +24,17 @@ const FORBIDDEN = {
 const alertOf = (page: Page) =>
   page.getByRole("status", { name: "投稿先の確認" });
 
+/** 閉じた記録が消えるまで待つ */
+const expectNoRecord = (page: Page) =>
+  expect
+    .poll(() =>
+      page.evaluate(
+        (key) => localStorage.getItem(key),
+        `discalendar-channel-alerts-dismissed:${guild}`,
+      ),
+    )
+    .toBe("{}");
+
 const setChannels = (
   notification: string | null,
   poll: string | null = null,
@@ -96,6 +107,7 @@ test("閉じると同じ内容は出さず、内容が変わるか直った後�
   await setChannels(E2E_CHANNELS.general.id);
   await reload();
   await expect(alert).toHaveCount(0);
+  await expectNoRecord(page);
   await setChannels(OTHER_UNLISTED_CHANNEL);
   await reload();
   await expect(alert).toBeVisible();
@@ -134,14 +146,7 @@ test("投稿先を未設定に戻すと、閉じた記録も消える", async ({
   await setChannels(null);
   await page.reload();
   await expect(page.getByRole("table")).toBeVisible();
-  await expect
-    .poll(() =>
-      page.evaluate(
-        (key) => localStorage.getItem(key),
-        `discalendar-channel-alerts-dismissed:${guild}`,
-      ),
-    )
-    .toBe("{}");
+  await expectNoRecord(page);
   await setChannels(null, UNLISTED_CHANNEL);
   await page.reload();
   await expect(alert).toBeVisible();

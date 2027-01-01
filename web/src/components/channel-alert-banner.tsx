@@ -18,6 +18,7 @@ import {
   describeChannelAlert,
   dismissedChannelAlertsKey,
   findChannelAlerts,
+  hasHiddenDestination,
   parseDismissedChannelAlerts,
   pruneDismissedChannelAlerts,
 } from "@/lib/channel-alerts";
@@ -31,7 +32,10 @@ import { queryKeys } from "@/lib/query/keys";
 
 const NO_CHANNELS: GuildChannel[] = [];
 
-/** 案内を出している間に、設定とチャンネル一覧を取り直す間隔。api が一覧を 1 分キャッシュするので、それより短くしても早く消えない */
+/**
+ * 投稿できない状態が続く間に、設定とチャンネル一覧を取り直す間隔。閉じた後も、直ったら記録を消せるように続ける。
+ * api が一覧を 1 分キャッシュするので、それに合わせる
+ */
 const RECHECK_INTERVAL_MS = 60_000;
 
 /** 理由まで最初から出す画面の大きさ。これより狭い・低い画面 (スマホなど) では折りたたむ */
@@ -76,7 +80,12 @@ export function ChannelAlertBanner({
   const configQuery = useGuildConfigQuery(guildId, recheckInterval);
   const permissionsQuery = useMyPermissionsQuery(guildId);
   // 取り直しに失敗したときは、直前に成功した値で判定し続けない (Bot がサーバーから外れた場合など)
-  const config = configQuery.isError ? undefined : configQuery.data;
+  const config =
+    configQuery.isError ||
+    !configQuery.data ||
+    hasHiddenDestination(configQuery.data)
+      ? undefined
+      : configQuery.data;
   const canManage =
     !permissionsQuery.isError &&
     permissionsQuery.data?.can_manage_server === true;

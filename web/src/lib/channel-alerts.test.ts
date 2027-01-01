@@ -4,6 +4,7 @@ import {
   channelAlertKey,
   describeChannelAlert,
   findChannelAlerts,
+  hasHiddenDestination,
   parseDismissedChannelAlerts,
   pruneDismissedChannelAlerts,
 } from "./channel-alerts";
@@ -111,6 +112,20 @@ describe("閉じた記録", () => {
     expect(pruneDismissedChannelAlerts(dismissed, [], 200)).toBe(dismissed);
     expect(pruneDismissedChannelAlerts(dismissed, [], 201)).toEqual({});
   });
+});
+
+test("設定済みなのに ID が無ければ、伏せられた設定とみなす", () => {
+  const hidden = (notification: [boolean, string?], poll: [boolean, string?]) =>
+    hasHiddenDestination({
+      notification_channel_configured: notification[0],
+      notification_channel_id: notification[1] ?? null,
+      poll_channel_configured: poll[0],
+      poll_channel_id: poll[1] ?? null,
+    });
+  expect(hidden([true], [false])).toBe(true);
+  expect(hidden([true, "1"], [true])).toBe(true);
+  expect(hidden([false], [false])).toBe(false);
+  expect(hidden([true, "1"], [true, "2"])).toBe(false);
 });
 
 describe("案内の文", () => {
