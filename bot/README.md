@@ -68,12 +68,12 @@ web のカレンダーでその予定を開くリンク (`/dashboard/<サーバ�
 所要時間も必須入力で、モーダルは 5 分、続く `/quick` 共通の確認画面は 2 分で時間切れになります。
 説明は元メッセージへのリンクのみです。保存・認可・Webhook の outbox 記録は `/create`・`/quick` と共通です。
 コマンド追加後は `@DisCalendar register` で再登録してください。
+メッセージコマンドの対象本文は [MESSAGE_CONTENT インテントの例外](https://docs.discord.com/developers/events/gateway#message-content-intent) なので、特権インテントの追加は不要です。
 
 通知先が未設定のサーバーで `/create`・`/quick`・「予定にする」から予定を作ると、作成結果を返した後に、本人だけに見える案内を出します (#540、`commands/create/channel_notice.rs`)。
 管理権限があればチャンネルの選択メニューを付け、操作した時点の権限と Bot の投稿権限を確認してから保存します。Bot の権限が足りなければ保存せず、選び直せます。
 メニューは選び直しを含めて 5 分で外します。その間にほかの人が通知先を設定していたら、上書きせずにその設定を伝えます (`event_settings::set_if_unset`)。
 案内は同じサーバーで 1 人につき 24 時間に 1 回までです。記録は Bot のメモリに持つので、再起動するともう一度出ます。案内やメニューの処理に失敗しても、予定の作成は成功のままです。
-メッセージコマンドの対象本文は [MESSAGE_CONTENT インテントの例外](https://docs.discord.com/developers/events/gateway#message-content-intent) なので、特権インテントの追加は不要です。
 
 ## 旧実装からの変更点
 

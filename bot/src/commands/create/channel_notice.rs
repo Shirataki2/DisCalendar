@@ -17,7 +17,12 @@ use poise::serenity_prelude::{
 use sqlx::PgPool;
 
 use crate::{
-    checks, commands::init, data::Context, error::BotError, i18n::Locale, models::event_settings,
+    checks,
+    commands::init,
+    data::Context,
+    error::BotError,
+    i18n::Locale,
+    models::event_settings::{self, EventSettings},
 };
 
 /// 同じサーバーで同じ人に案内を出す間隔。通知先をあえて設定していないサーバーで、予定を作るたびに出さない
@@ -204,12 +209,7 @@ async fn choose_channel(
             event_settings::set_if_unset(&ctx.data().pool, &guild_id.to_string(), &channel).await?;
         return Ok(match existing {
             // 案内を出した後に、ほかの人が設定していた。その設定を黙って書き換えない
-            Some(existing) => crate::tr!(
-                locale,
-                "通知先は、すでに <#{}> に設定されています。変更するときは `/init` を使ってください。",
-                "The notification channel is already set to <#{}>. Use `/init` to change it.",
-                existing.channel_id
-            ),
+            Some(existing) => already_set_message(locale, &existing),
             None => {
                 tracing::info!(
                     guild_id = guild_id.get(),
@@ -221,12 +221,31 @@ async fn choose_channel(
             }
         });
     }
-    Ok(locale
-        .text(
-            "通知先は未設定のままです。設定するときは `/init` か Web のサーバー設定を使ってください。",
-            "The notification channel is still not set. Use `/init` or the server settings on the website to set it.",
-        )
-        .to_owned())
+    Ok(timeout_message(&ctx.data().pool, guild_id, locale).await?)
+}
+
+/// メニューの時間切れで表示する文。待っている間に `/init` や Web で設定されていることがあるので読み直す
+async fn timeout_message(pool: &PgPool, guild_id: GuildId, locale: Locale) -> sqlx::Result<String> {
+    Ok(
+        match event_settings::get(pool, &guild_id.to_string()).await? {
+            Some(existing) => already_set_message(locale, &existing),
+            None => locale
+                .text(
+                    "通知先は未設定のままです。設定するときは `/init` か Web のサーバー設定を使ってください。",
+                    "The notification channel is still not set. Use `/init` or the server settings on the website to set it.",
+                )
+                .to_owned(),
+        },
+    )
+}
+
+fn already_set_message(locale: Locale, existing: &EventSettings) -> String {
+    crate::tr!(
+        locale,
+        "通知先は、すでに <#{}> に設定されています。変更するときは `/init` を使ってください。",
+        "The notification channel is already set to <#{}>. Use `/init` to change it.",
+        existing.channel_id
+    )
 }
 
 /// 端末へのプッシュ通知は通知先が無くても届くので、「通知がまったく届かない」とは書かない
@@ -307,6 +326,19 @@ mod tests {
         assert!(!show(4).await);
         // 設定済みのときは、案内を出した扱いにしない
         assert!(log.claim(GUILD, UserId::new(4), now));
+    }
+
+    #[sqlx::test(migrations = "../api/migrations")]
+    async fn timeout_message_reflects_a_channel_set_while_waiting(pool: PgPool) {
+        let unset = timeout_message(&pool, GUILD, Locale::Ja).await.unwrap();
+        assert!(unset.contains("未設定のまま"));
+        event_settings::set(&pool, &GUILD.to_string(), "100")
+            .await
+            .unwrap();
+        for locale in [Locale::Ja, Locale::En] {
+            let set = timeout_message(&pool, GUILD, locale).await.unwrap();
+            assert!(set.contains("<#100>"));
+        }
     }
 
     #[test]

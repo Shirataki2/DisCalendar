@@ -198,21 +198,41 @@ pub async fn bot_permissions_in(
     }))
 }
 
+/// Discord のエラーコード「Missing Access」。Bot が閲覧できないチャンネルの情報を取ろうとしたときに返る
+pub const MISSING_ACCESS: isize = 50001;
+
+/// Discord の API が返したエラーコード。通信の失敗など、応答にコードが無いときは `None`
+pub fn discord_error_code(error: &serenity::Error) -> Option<isize> {
+    match error {
+        serenity::Error::Http(serenity::HttpError::UnsuccessfulRequest(response)) => {
+            Some(response.error.code)
+        }
+        _ => None,
+    }
+}
+
 /// 通知先に選ばれたチャンネルに Bot が投稿できるか確かめる。足りない権限があれば、それを示すエラーを返す。
 /// 権限が分からないときは旧 Bot と同じく通す (ログに残す)
 pub async fn ensure_can_post_notifications(
     ctx: Context<'_>,
     channel_id: ChannelId,
 ) -> Result<(), BotError> {
-    let Some(bot) = bot_permissions_in(ctx, channel_id).await? else {
-        tracing::warn!(
-            guild_id = ?ctx.guild_id(),
-            channel_id = channel_id.get(),
-            "could not determine the bot's permissions in the channel; saving anyway"
-        );
-        return Ok(());
+    let missing = match bot_permissions_in(ctx, channel_id).await {
+        Ok(Some(bot)) => notification_permissions(bot.is_thread) - bot.permissions,
+        Ok(None) => {
+            tracing::warn!(
+                guild_id = ?ctx.guild_id(),
+                channel_id = channel_id.get(),
+                "could not determine the bot's permissions in the channel; saving anyway"
+            );
+            return Ok(());
+        }
+        // Bot が閲覧できないチャンネルは、権限を調べるための情報の取得から拒否される
+        Err(BotError::Serenity(error)) if discord_error_code(&error) == Some(MISSING_ACCESS) => {
+            Permissions::VIEW_CHANNEL
+        }
+        Err(error) => return Err(error),
     };
-    let missing = notification_permissions(bot.is_thread) - bot.permissions;
     if missing.is_empty() {
         return Ok(());
     }
@@ -415,6 +435,43 @@ pub async fn redact_inaccessible_event_channels_for_member(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Bot が閲覧できないチャンネルは、情報の取得に 403 (Missing Access) が返る。
+    /// これを通信の失敗と区別できないと、足りない権限を案内できない
+    #[tokio::test]
+    async fn reads_missing_access_from_the_discord_response() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let http = serenity::HttpBuilder::new("test")
+            .proxy(format!("http://{}", listener.local_addr().unwrap()))
+            .ratelimiter_disabled(true)
+            .build();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let _ = stream.read(&mut [0; 4096]).await.unwrap();
+            let body = r#"{"message":"Missing Access","code":50001}"#;
+            let response = format!(
+                "HTTP/1.1 403 Forbidden\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).await.unwrap();
+        });
+        let error = http.get_channel(ChannelId::new(1)).await.unwrap_err();
+        server.await.unwrap();
+        assert_eq!(discord_error_code(&error), Some(MISSING_ACCESS));
+
+        // 応答が無いときは権限の問題とみなさない
+        let unreachable = serenity::HttpBuilder::new("test")
+            .proxy("http://127.0.0.1:1")
+            .ratelimiter_disabled(true)
+            .build();
+        let error = unreachable
+            .get_channel(ChannelId::new(1))
+            .await
+            .unwrap_err();
+        assert_eq!(discord_error_code(&error), None);
+    }
 
     #[test]
     fn notification_permissions_depend_on_thread() {
