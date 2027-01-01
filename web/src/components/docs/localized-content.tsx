@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useLayoutEffect, useRef } from "react";
-import { useLanguage } from "@/components/language-provider";
+import { useLanguage, useLanguageLoaded } from "@/components/language-provider";
 
 /** 両言語の本文はサーバーで描画し、選択した言語だけを表示・読み上げする。 */
 export function LocalizedContent({
@@ -11,7 +11,8 @@ export function LocalizedContent({
   ja: ReactNode;
   en?: ReactNode;
 }) {
-  const { language, loaded } = useLanguage();
+  const { language } = useLanguage();
+  const loaded = useLanguageLoaded();
   const showsEnglish = language === "en" && !!en;
   const settled = useRef(loaded);
 

@@ -27,12 +27,16 @@ import { SITE_NAME, SITE_TITLE } from "@/lib/site";
 
 const LanguageContext = createContext({
   language: "ja" as Language,
-  /** 保存済みの言語設定 (無ければブラウザの言語) を反映し終えたか。それまでは日本語で表示する */
-  loaded: false,
   setLanguage: (_language: Language) => {},
   t: (message: string, values?: MessageValues) =>
     translate("ja", message, values),
 });
+
+/**
+ * 保存済みの言語設定 (無ければブラウザの言語) を反映し終えたか。それまでは日本語で表示する。
+ * LanguageContext に含めると読み込みのたびに全画面が描き直されるので、必要な部品だけが読むように分ける
+ */
+const LanguageLoadedContext = createContext(false);
 
 /** 公開ページも含めたブラウザの言語設定。SSR と hydration 直後は日本語で揃える。 */
 export function LanguageProvider({ children }: { children: ReactNode }) {
@@ -134,15 +138,15 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     [language],
   );
   const value = useMemo(
-    () => ({ language, loaded, setLanguage, t }),
-    [language, loaded, setLanguage, t],
+    () => ({ language, setLanguage, t }),
+    [language, setLanguage, t],
   );
   return (
     <LanguageContext value={value}>
       {pathname !== "/tutorial" && (
         <PushDeviceSync language={language} loaded={loaded} />
       )}
-      {children}
+      <LanguageLoadedContext value={loaded}>{children}</LanguageLoadedContext>
     </LanguageContext>
   );
 }
@@ -205,6 +209,10 @@ export function useLanguage(override?: Language) {
           translate(override, message, values),
       }
     : context;
+}
+
+export function useLanguageLoaded() {
+  return useContext(LanguageLoadedContext);
 }
 
 /** Server Component の案内も、ブラウザで選んだ言語に追従させる。 */

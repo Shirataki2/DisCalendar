@@ -41,6 +41,9 @@
   描画は `web/src/app/docs/[slug]/page.tsx`（`dynamicParams = false`）と `web/src/app/docs/layout.tsx`。
 - MDX の見出し・リンクなどの見た目は `web/src/mdx-components.tsx`、本文用の部品（スクリーンショット、ボタン、注意書き、手順、コマンドカード）は
   `web/src/components/docs/`。表を使うため `remark-gfm` を入れている（Turbopack にはパッケージ名の文字列で渡す）。
+- リンク先にする見出しは、`##` ではなく `<H2 id="...">見出し</H2>`（`H3` / `H4` も同じ）と大文字で書く。小文字の `<h2>` には装飾も、
+  固定ヘッダに隠れないための余白も付かない。id は日英で揃え、外からリンクされるので後から変えない
+  （書き方・日英の一致・リンク先の有無は `web/src/lib/docs-content.test.ts` で検査する）。
 - スクリーンショットは `web/src/assets/docs/`（`next/image` の静的 import）。LP と共用のものは `web/src/assets/lp/`。
   ページを増やすときは `.mdx` を足して `DOC_PAGES` に 1 行追加する。
 
