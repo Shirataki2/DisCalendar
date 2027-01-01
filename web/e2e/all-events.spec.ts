@@ -48,6 +48,14 @@ test.afterAll(async () => {
   ]);
 });
 
+test.beforeEach(async ({ page }) => {
+  // 23 時台は既定の「次の正時」が翌日になり、ここで作った予定が翌日のセル (予定の無い日として
+  // クリックする) を埋めてしまうので、日本時間の正午で確認する (#559)
+  const noon = new Date();
+  noon.setUTCHours(3, 0, 0, 0);
+  await page.clock.setFixedTime(noon);
+});
+
 /** 日付セルの下端付近をクリックする (セルの中央だと、同じ日に置いた予定に当たることがある) */
 async function clickDayCell(page: Page, date: Date) {
   const box = await dayCell(page, date).boundingBox();
