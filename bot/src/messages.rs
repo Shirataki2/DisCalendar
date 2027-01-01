@@ -15,14 +15,14 @@ pub fn message(locale: Locale, ja: &str) -> &str {
             "All-day event (hours and minutes are ignored)"
         }
         "予定の色 (省略時は青)" => "Event color (blue by default)",
-        "日本時間の日付: 今日・明日・YYYY-MM-DD" => {
-            "Date in JST: today, tomorrow, or YYYY-MM-DD"
+        "日本時間の日付: 今日・土曜・来週の土曜・1/9・1月9日・YYYY-MM-DD など" => {
+            "Date in JST: today, tomorrow, a weekday such as Saturday, or YYYY-MM-DD"
         }
-        "日本時間の開始時刻: HH:mm (例: 21:00)" => {
-            "Start time in JST: HH:mm (e.g. 21:00)"
+        "日本時間の開始時刻: 21:00・21時半・25:00 (翌日の 1:00)・21:00〜23:00 など" => {
+            "Start time in JST: 21:00, 25:00 (1:00 the next day), or a range such as 21:00-23:00"
         }
-        "所要時間 (分)。省略時は 60 分、1〜10080 分" => {
-            "Duration in minutes (1 to 10080; default: 60)"
+        "所要時間 (分)。1〜10080 分。省略時は 60 分 (時刻を範囲で書いたときはその長さ)" => {
+            "Duration in minutes (1 to 10080). Default: 60, or the length of the time range"
         }
         "通知先のチャンネル (指定しない場合はこのコマンドを実行したチャンネル)" => {
             "Notification channel (defaults to the current channel)"
@@ -126,9 +126,13 @@ pub fn message(locale: Locale, ja: &str) -> &str {
         }
         "予定にする（日本時間 / JST）" => "Create event (Japan time / JST)",
         "タイトル" => "Title",
-        "日付（YYYY-MM-DD・今日・明日）" => "Date (YYYY-MM-DD, today, tomorrow)",
+        "日付（1/9・土曜・来週の土曜・YYYY-MM-DD など）" => {
+            "Date (YYYY-MM-DD, today, Saturday, etc.)"
+        }
         "例: 2026-10-03" => "e.g. 2026-10-03",
-        "開始時刻（HH:mm）" => "Start time (HH:mm)",
+        "開始時刻（21:00・25:00 は翌日の 1:00）" => {
+            "Start time (25:00 = 1:00 the next day)"
+        }
         "例: 21:00" => "e.g. 21:00",
         "所要時間（分・1〜10080）" => "Duration (minutes, 1 to 10080)",
         "例: 120" => "e.g. 120",

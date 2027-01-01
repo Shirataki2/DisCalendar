@@ -38,7 +38,7 @@ impl Locale {
         value.format(self.text("%Y/%m/%d", "%b %d, %Y")).to_string()
     }
 
-    /// 曜日付きの日付。時刻付きの日時は Discord のタイムスタンプ表示に曜日が入るので、終日の日付に使う
+    /// 曜日付きの日付。時刻付きの日時は Discord のタイムスタンプ表示に曜日が入るので、主に終日の日付に使う
     pub fn date_with_weekday(self, value: NaiveDateTime) -> String {
         if self == Self::En {
             return value.format("%a, %b %d, %Y").to_string();
@@ -46,6 +46,15 @@ impl Locale {
         let weekday = ["月", "火", "水", "木", "金", "土", "日"]
             [value.weekday().num_days_from_monday() as usize];
         format!("{}({weekday})", self.date(value))
+    }
+
+    /// 曜日付きの日時。Discord のタイムスタンプ表示を使わずに、JST の日時をそのまま見せるところで使う
+    pub fn datetime_with_weekday(self, value: NaiveDateTime) -> String {
+        format!(
+            "{} {}",
+            self.date_with_weekday(value),
+            value.format("%H:%M")
+        )
     }
 
     pub fn datetime(self, value: NaiveDateTime) -> String {
@@ -101,5 +110,13 @@ mod tests {
         assert_eq!(Locale::En.date(date), "Dec 31, 2026");
         assert_eq!(Locale::Ja.date_with_weekday(date), "2026/12/31(木)");
         assert_eq!(Locale::En.date_with_weekday(date), "Thu, Dec 31, 2026");
+        assert_eq!(
+            Locale::Ja.datetime_with_weekday(date),
+            "2026/12/31(木) 23:59"
+        );
+        assert_eq!(
+            Locale::En.datetime_with_weekday(date),
+            "Thu, Dec 31, 2026 23:59"
+        );
     }
 }
