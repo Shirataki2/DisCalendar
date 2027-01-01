@@ -653,6 +653,22 @@ async fn redacts_private_channel_ids_and_enforces_fresh_channel_auth(pool: PgPoo
         );
     }
 
+    // 予定 1 件の取得 (#542) でも同じように伏せる
+    for (user, expected) in [
+        (CREATOR_ID, json!(VOICE_PRIVATE)),
+        (PLAIN_MEMBER_ID, Value::Null),
+    ] {
+        let req = test::TestRequest::get()
+            .uri(&format!("/events/{GUILD}/{private_event_id}"))
+            .to_request();
+        req.extensions_mut().insert(auth_user(user));
+        let res = test::call_service(&app, req).await;
+        assert_eq!(res.status(), StatusCode::OK);
+        let event: Value = test::read_body_json(res).await;
+        assert_eq!(event["discord_scheduled_event_entity_type"], "voice");
+        assert_eq!(event["discord_scheduled_event_channel_id"], expected);
+    }
+
     // 3. 変更履歴: PLAIN_MEMBER_ID には VOICE_PRIVATE の ID が伏せられる
     let req = test::TestRequest::get()
         .uri(&format!("/events/{GUILD}/{private_event_id}/history"))

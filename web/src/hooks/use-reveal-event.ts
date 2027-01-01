@@ -12,6 +12,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { PopoverAnchor } from "@/components/event-popover";
 import { OPEN_OVERLAY_SELECTOR } from "@/hooks/use-calendar-shortcuts";
 import type { ApiEvent } from "@/lib/api/types";
 import {
@@ -22,8 +23,13 @@ import {
 } from "@/lib/calendar-events";
 import type { EventRange, useEventsQuery } from "@/lib/query/events";
 
-/** 移動先の予定。お知らせ (#526) からは ID と開始日時だけが分かる */
+/** 移動先の予定。お知らせ (#526) からは ID と開始日時、リンク (#542) からは ID と日付だけが分かる */
 export type RevealTarget = Pick<ApiEvent, "id" | "start_at">;
+
+interface PendingTarget extends RevealTarget {
+  /** ID で引き直して、予定があることと今の日時を確かめた後か */
+  confirmed?: boolean;
+}
 
 /** 予定の要素が描画されて位置が落ち着くまで待つ時間の上限 */
 const SETTLE_TIMEOUT_MS = 500;
@@ -34,36 +40,56 @@ interface Options {
   shellRef: RefObject<HTMLElement | null>;
   range: EventRange | null;
   eventsQuery: ReturnType<typeof useEventsQuery>;
-  /** 予定を画面に出せたとき。rect は詳細のポップオーバーを寄せる位置 */
-  onReveal: (eventId: number, rect: DOMRect) => void;
-  /** 取り直しても予定が無かったとき (検索した・お知らせの一覧を開いた後に、ほかの人が動かした・消した) */
+  /** 最初の表示で開く予定 (URL の `event`)。カレンダーはその日付を含む期間で開いている前提 */
+  initialTarget?: RevealTarget;
+  /** 予定を ID で引き直す。もう無ければ null */
+  lookup: (eventId: number) => Promise<RevealTarget | null>;
+  /** 予定を画面に出せたとき。anchor は詳細のポップオーバーを寄せる位置 */
+  onReveal: (eventId: number, anchor: PopoverAnchor) => void;
+  /** 引き直しても予定が無かったとき (検索した・リンクを作った後に、ほかの人が消した) */
   onMissing: () => void;
+  /** 引き直しに失敗したとき。予定が無いとは言えないので onMissing とは分ける */
+  onLookupError: (error: unknown) => void;
 }
 
 /**
  * 予定の日付へカレンダーを移動し、その予定が描画されてから位置を知らせる (#488)。
- * 移動先の予定は後から読み込まれるので、datesSet → 取得 → 描画の順に待つ
+ * 移動先の予定は後から読み込まれるので、datesSet → 取得 → 描画の順に待つ。
+ * 分かっている日付に予定が無ければ ID で引き直し、日時が変わっていたら今の日付へ移る (#542)
  */
 export function useRevealEvent({
   calendarRef,
   shellRef,
   range,
   eventsQuery,
+  initialTarget,
+  lookup,
   onReveal,
   onMissing,
+  onLookupError,
 }: Options) {
-  const [target, setTarget] = useState<RevealTarget | null>(null);
-  const { data, isPlaceholderData, isFetching, refetch } = eventsQuery;
-  const callbacks = useRef({ onReveal, onMissing });
+  const [target, setTarget] = useState<PendingTarget | null>(
+    initialTarget ?? null,
+  );
+  const { data, isPlaceholderData, isFetching, isError, refetch } = eventsQuery;
+  const callbacks = useRef({ lookup, onReveal, onMissing, onLookupError });
   useEffect(() => {
-    callbacks.current = { onReveal, onMissing };
+    callbacks.current = { lookup, onReveal, onMissing, onLookupError };
   });
-  // 取り直しは 1 回だけ。待っている間に対象が変わったかの判定にも使う
-  const targetRef = useRef<RevealTarget | null>(null);
-  const refetchedFor = useRef<RevealTarget | null>(null);
+  // 引き直しと取り直しは 1 回ずつ。待っている間に対象が変わったかの判定にも使う
+  const targetRef = useRef<PendingTarget | null>(null);
+  const retriedFor = useRef<PendingTarget | null>(null);
   useEffect(() => {
     targetRef.current = target;
   }, [target]);
+
+  const moveTo = useCallback(
+    (next: PendingTarget) => {
+      setTarget(next);
+      calendarRef.current?.getApi().gotoDate(parseApiDateTime(next.start_at));
+    },
+    [calendarRef],
+  );
 
   useEffect(() => {
     const view = calendarRef.current?.getApi().view;
@@ -88,13 +114,38 @@ export function useRevealEvent({
             el ?? findDayElement(shellRef.current, event) ?? shellRef.current;
           if (!anchor) return;
           anchor.scrollIntoView({ block: "nearest", inline: "nearest" });
-          callbacks.current.onReveal(event.id, anchor.getBoundingClientRect());
+          callbacks.current.onReveal(event.id, trackingAnchor(anchor));
         },
       );
     }
-    // 検索やお知らせには出ていたのに一覧に無いのは、一覧のキャッシュが古いとき。1 回だけ取り直す
-    if (isFetching || refetchedFor.current === target) return;
-    refetchedFor.current = target;
+    // 一覧を取得できていなければ、無いとは言えない。カレンダーの上の「再試行」で取れたら続ける
+    if (isFetching || isError || retriedFor.current === target) return;
+    retriedFor.current = target;
+    if (!target.confirmed) {
+      // 一覧のキャッシュが古い・日時が変わった・削除された、のどれか。ID で引いて今の日時を確かめる
+      void callbacks.current.lookup(target.id).then(
+        (current) => {
+          if (targetRef.current !== target) return;
+          if (current) {
+            moveTo({
+              id: target.id,
+              start_at: current.start_at,
+              confirmed: true,
+            });
+            return;
+          }
+          setTarget(null);
+          callbacks.current.onMissing();
+        },
+        (error: unknown) => {
+          if (targetRef.current !== target) return;
+          setTarget(null);
+          callbacks.current.onLookupError(error);
+        },
+      );
+      return;
+    }
+    // 予定はあるのに一覧に無いのは、一覧のキャッシュが古いとき
     void refetch().then((result) => {
       if (targetRef.current !== target) return;
       if (result.data?.some(({ id }) => id === target.id)) return;
@@ -110,17 +161,18 @@ export function useRevealEvent({
     data,
     isPlaceholderData,
     isFetching,
+    isError,
     refetch,
+    moveTo,
   ]);
 
   // ツールバーの要素 (useMemo) の依存に入るので、参照を固定する
   const cancelReveal = useCallback(() => setTarget(null), []);
 
   return {
-    reveal: (event: RevealTarget) => {
-      setTarget(event);
-      calendarRef.current?.getApi().gotoDate(parseApiDateTime(event.start_at));
-    },
+    // 同じ予定をもう一度選んだときも引き直せるように、毎回新しいオブジェクトにする
+    reveal: (event: RevealTarget) =>
+      moveTo({ id: event.id, start_at: event.start_at }),
     /** 待っている間に別の操作を始めたとき、後から詳細が割り込まないようにする */
     cancelReveal,
     /** 待っている間に別の期間へ動いたら取りやめる */
@@ -137,6 +189,21 @@ export function useRevealEvent({
     markEventElement: (info: EventDisplayInfo & { el: HTMLElement }) => {
       const source = sourceOf(info.event);
       if (source) info.el.dataset.eventId = String(source.id);
+    },
+  };
+}
+
+/**
+ * 要素の今の位置に付いていく基準。開いた直後は案内や凡例が後から入って位置がずれることがある。
+ * 予定の要素は再描画で差し替わることがあるので、外れたら最後に分かっていた位置を返す
+ */
+function trackingAnchor(el: HTMLElement): PopoverAnchor {
+  let last = el.getBoundingClientRect();
+  return {
+    contextElement: el,
+    getBoundingClientRect: () => {
+      if (el.isConnected) last = el.getBoundingClientRect();
+      return last;
     },
   };
 }

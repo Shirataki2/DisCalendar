@@ -197,6 +197,13 @@ export const english: Readonly<
   "リンクを知っている人は、ログインせずに保存済みの予定とサーバー名を閲覧できます。":
     "Anyone with the link can view the saved event and server name without signing in.",
   共有リンクをコピー: "Copy sharing link",
+  リンクをコピー: "Copy link",
+  "リンクをコピー (サーバーのメンバー向け)": "Copy link (for server members)",
+  "リンクをコピーしました。": "Link copied.",
+  "リンクの URL": "Link URL",
+  "開けるのはサーバーのメンバーだけです。誰でも見られる「共有リンク」とは別のものです。":
+    "Only server members can open it. This is not the sharing link that anyone can view.",
+  "開けるのはサーバーのメンバーだけです。": "Only server members can open it.",
   共有リンクを無効化: "Disable sharing link",
   "共有リンク URL": "Sharing link URL",
   "← 予定に戻る": "← Back to event",
@@ -536,7 +543,7 @@ export const english: Readonly<
     one: "{count} event found",
     other: "{count} events found",
   },
-  "選んだ予定が見つかりませんでした。変更または削除された可能性があります。":
+  "開こうとした予定が見つかりませんでした。変更または削除された可能性があります。":
     "That event could not be found. It may have been changed or deleted.",
   月表示に切り替え: "Switch to month view",
   週表示に切り替え: "Switch to week view",

@@ -100,7 +100,7 @@ Discord モックでのコード交換 → Bearer で api を呼ぶところま�
 - Discord の CSP により、URL マッピングに無いオリジンへの通信は止まる
   - 添付ファイルのアップロード (R2 の署名付き URL へ直接 PUT) は動かない可能性が高い。ダウンロードはブラウザで開く
   - Sentry (ブラウザ側) への送信は届かない
-- `navigator.clipboard` が iframe で使えない環境では、共有リンクのコピーに失敗する (画面の URL 欄から手でコピーする)
+- `navigator.clipboard` が iframe で使えない環境では、共有リンクと予定のリンクのコピーに失敗する (画面の URL 欄から手でコピーする)
 - 日程調整・すべての予定・サーバーの切り替えなど、Activity 以外の画面へのリンクはブラウザで開く
 - Activity では Service Worker を登録しない (プッシュ通知の設定は Activity からはできない)
 - Better Auth のレート制限は IP 単位。Discord のプロキシ経由で IP がまとまる場合に制限に掛からないかは、実機で確認する

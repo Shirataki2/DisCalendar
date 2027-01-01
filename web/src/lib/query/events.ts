@@ -107,6 +107,22 @@ export function useJoinedEventsQuery(
 }
 
 /**
+ * 予定を ID で引き直す (#542)。表示中の期間に見当たらない予定の、今の日時を調べるのに使う。
+ * 削除済みなど、もう無ければ null。通信エラーなどは「無い」と区別できるようにそのまま投げる
+ */
+export async function findEvent(
+  guildId: string,
+  eventId: number,
+): Promise<ApiEvent | null> {
+  try {
+    return await api.event(guildId, eventId);
+  } catch (error) {
+    if (error instanceof ApiError && error.kind === "not_found") return null;
+    throw error;
+  }
+}
+
+/**
  * 削除した予定 (ゴミ箱、#159)。サーバー設定を開いている間だけ取得する (管理権限が要る)。
  * 1 ページずつ読み、続きは `fetchNextPage` で足す
  */

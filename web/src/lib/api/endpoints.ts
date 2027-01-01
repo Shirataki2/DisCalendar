@@ -230,6 +230,9 @@ export function createApi(request: ApiFetcher) {
         `/events/${guildId}/search?${new URLSearchParams({ q: keyword, scope })}`,
         { signal },
       ),
+    /** 予定 1 件の今の内容 (#542)。削除済み・他サーバーの予定は 404 */
+    event: (guildId: string, eventId: number, signal?: AbortSignal) =>
+      request<ApiEvent>(`/events/${guildId}/${eventId}`, { signal }),
     /** 予定の変更履歴 (#165)。新しい順に最大 50 件 */
     eventHistory: (guildId: string, eventId: number, signal?: AbortSignal) =>
       request<EventHistoryEntry[]>(`/events/${guildId}/${eventId}/history`, {

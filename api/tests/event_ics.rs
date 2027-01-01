@@ -1,5 +1,6 @@
 //! 予定 1 件分の ICS (#348)。メンバー向け (`GET /events/{guild_id}/{event_id}/ics`) と
 //! 共有リンク向け (`GET /share/{token}/ics`) の認可・公開範囲・日時を確かめる。
+//! メンバー向けは、予定 1 件の取得 (`GET /events/{guild_id}/{event_id}`、#542) と認可が同じなので一緒に確かめる。
 
 use actix_web::{App, HttpMessage as _, HttpResponse, HttpServer, http::StatusCode, test, web};
 use chrono::NaiveDateTime;
@@ -259,7 +260,7 @@ async fn insert_guild(pool: &PgPool, guild_id: &str) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
-async fn member_ics_requires_membership_and_an_existing_event(pool: PgPool) {
+async fn member_event_and_ics_require_membership_and_an_existing_event(pool: PgPool) {
     let (origin, handle) = start_mock_discord().await;
     let app = app!(build_state(pool.clone(), &origin));
     let id = insert(&pool, NewEvent::default()).await;
@@ -293,46 +294,52 @@ async fn member_ics_requires_membership_and_an_existing_event(pool: PgPool) {
         .unwrap()
     );
 
-    for (uri, user, status) in [
+    for (path, user, status) in [
         // 未ログイン・非メンバー・Bot がいないサーバー
+        (format!("{GUILD}/{id}"), None, StatusCode::UNAUTHORIZED),
         (
-            format!("/events/{GUILD}/{id}/ics"),
-            None,
-            StatusCode::UNAUTHORIZED,
-        ),
-        (
-            format!("/events/{GUILD}/{id}/ics"),
+            format!("{GUILD}/{id}"),
             Some(OUTSIDER_ID),
             StatusCode::FORBIDDEN,
         ),
         (
-            format!("/events/{OTHER_GUILD}/{other}/ics"),
+            format!("{OTHER_GUILD}/{other}"),
             Some(MEMBER_ID),
             StatusCode::FORBIDDEN,
         ),
         // 自分のサーバーのパスで他サーバーの予定 ID を指定しても読めない
         (
-            format!("/events/{GUILD}/{other}/ics"),
+            format!("{GUILD}/{other}"),
             Some(MEMBER_ID),
             StatusCode::NOT_FOUND,
         ),
         // ゴミ箱 (#159) の予定・存在しない ID
         (
-            format!("/events/{GUILD}/{trashed}/ics"),
+            format!("{GUILD}/{trashed}"),
             Some(MEMBER_ID),
             StatusCode::NOT_FOUND,
         ),
         (
-            format!("/events/{GUILD}/2147483647/ics"),
+            format!("{GUILD}/2147483647"),
             Some(MEMBER_ID),
             StatusCode::NOT_FOUND,
         ),
     ] {
-        let res = get!(app, &uri, user);
-        assert_eq!(res.status(), status, "{uri} {user:?}");
-        // 失敗した応答に予定の中身は入らない
-        let body = String::from_utf8(test::read_body(res).await.to_vec()).unwrap();
-        assert!(!body.contains("VEVENT"), "{uri}: {body}");
+        for suffix in ["", "/ics"] {
+            let uri = format!("/events/{path}{suffix}");
+            let res = get!(app, &uri, user);
+            assert_eq!(res.status(), status, "{uri} {user:?}");
+            // 失敗した応答に予定の中身は入らない
+            let body = String::from_utf8(test::read_body(res).await.to_vec()).unwrap();
+            for content in [
+                "VEVENT",
+                "定例ミーティング",
+                "他サーバーの予定",
+                "削除した予定",
+            ] {
+                assert!(!body.contains(content), "{uri}: {body}");
+            }
+        }
     }
 
     // 編集を制限したサーバー (restricted) でも、閲覧できるメンバーは編集権限なしで取得できる
@@ -341,6 +348,14 @@ async fn member_ics_requires_membership_and_an_existing_event(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
+    let res = get!(app, &format!("/events/{GUILD}/{id}"), Some(MEMBER_ID));
+    assert_eq!(res.status(), StatusCode::OK);
+    let event: serde_json::Value = test::read_body_json(res).await;
+    assert_eq!(event["id"], id);
+    assert_eq!(event["guild_id"], GUILD);
+    assert_eq!(event["name"], "定例ミーティング");
+    assert_eq!(event["start_at"], "2026-09-05T10:00:00");
+
     let res = get!(app, &format!("/events/{GUILD}/{id}/ics"), Some(MEMBER_ID));
     assert_eq!(
         res.headers().get("content-disposition").unwrap(),

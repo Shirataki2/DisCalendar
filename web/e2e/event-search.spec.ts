@@ -200,7 +200,7 @@ test("検索した後に消された予定を選ぶと、見つからないこ�
   await item.click();
   await expect(toolbarTitle(page)).toHaveText(titleOf(date));
   await expect(
-    page.getByText("選んだ予定が見つかりませんでした。"),
+    page.getByText("開こうとした予定が見つかりませんでした。"),
   ).toBeVisible();
   await expect(popoverOf(page, name)).toHaveCount(0);
 });

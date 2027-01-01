@@ -103,6 +103,7 @@ import {
   dashboardEventsSource,
   type EventRange,
   type EventsSource,
+  findEvent,
   useCreateEvent,
   useDeleteEvent,
   useEventsQuery,
@@ -307,7 +308,6 @@ export function EventCalendar({
   // 予定の検索 (#488)。管理コンソールと練習用のカレンダーには検索の API が無い
   const [searchOpen, setSearchOpen] = useState(false);
   const shellRef = useRef<HTMLDivElement>(null);
-  const eventToOpen = useRef(initialEventId);
   const quickAddId = useRef(0);
   const [range, setRange] = useState<EventRange | null>(null);
   const [popover, setPopover] = useState<PopoverState | null>(null);
@@ -322,7 +322,7 @@ export function EventCalendar({
   const [dialog, setDialog] = useState<EventDialogState | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ApiEvent | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
-  const [searchTargetMissing, setSearchTargetMissing] = useState(false);
+  const [revealTargetMissing, setRevealTargetMissing] = useState(false);
   // 削除直後の「元に戻す」(#159)。対象は直前に消した 1 件だけ
   const [undo, setUndo] = useState<{ id: number; name: string } | null>(null);
   const [importDefaultColor, setImportDefaultColor] = useState<string | null>(
@@ -366,9 +366,14 @@ export function EventCalendar({
     shellRef,
     range,
     eventsQuery,
-    onReveal: (eventId, rect) =>
-      setPopover({ eventId, anchor: { getBoundingClientRect: () => rect } }),
-    onMissing: () => setSearchTargetMissing(true),
+    initialTarget:
+      initialDate && initialEventId
+        ? { id: initialEventId, start_at: `${initialDate}T00:00:00` }
+        : undefined,
+    lookup: (eventId) => findEvent(guildId, eventId),
+    onReveal: (eventId, anchor) => setPopover({ eventId, anchor }),
+    onMissing: () => setRevealTargetMissing(true),
+    onLookupError: setActionError,
   });
   const openSearch = useCallback(() => {
     cancelReveal();
@@ -531,11 +536,12 @@ export function EventCalendar({
     });
   };
 
-  // 検索の候補 (#488) やヘッダーの 🔔 のお知らせ (#526) を選んだら、その日付へ移動して詳細を開く
+  // 検索の候補 (#488) やヘッダーの 🔔 のお知らせ (#526) を選んだら、その日付へ移動して詳細を開く。
+  // URL の date / event (#542) は、最初の表示で initialTarget として同じ処理に乗せる
   const revealEvent = (event: RevealTarget) => {
     setPopover(null);
     setExternalPopover(null);
-    setSearchTargetMissing(false);
+    setRevealTargetMissing(false);
     reveal(event);
   };
   // お知らせの予定は通常のサーバーカレンダーのもの。管理コンソールと練習用のカレンダーでは受けない
@@ -829,17 +835,17 @@ export function EventCalendar({
             </span>
           )}
         </div>
-        {searchTargetMissing && (
+        {revealTargetMissing && (
           <p
             role="alert"
             className="flex flex-wrap items-center gap-2 rounded-md bg-destructive/10 px-3 py-1.5 text-sm text-destructive"
           >
             {t(
-              "選んだ予定が見つかりませんでした。変更または削除された可能性があります。",
+              "開こうとした予定が見つかりませんでした。変更または削除された可能性があります。",
             )}
             <button
               type="button"
-              onClick={() => setSearchTargetMissing(false)}
+              onClick={() => setRevealTargetMissing(false)}
               className="rounded-xs underline outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               {t("閉じる")}
@@ -926,13 +932,7 @@ export function EventCalendar({
               select={handleSelect}
               dateClick={handleDateClick}
               eventClick={handleEventClick}
-              eventDidMount={(info) => {
-                revealHandlers.markEventElement(info);
-                const source = sourceOf(info.event);
-                if (!source || source.id !== eventToOpen.current) return;
-                eventToOpen.current = undefined;
-                setPopover({ eventId: source.id, anchor: info.el });
-              }}
+              eventDidMount={revealHandlers.markEventElement}
               eventChange={handleEventChange}
             />
           )}
@@ -954,7 +954,7 @@ export function EventCalendar({
           }
           allowAttachments={eventsSource === dashboardEventsSource}
           allowHistory={eventsSource === dashboardEventsSource}
-          allowAddToCalendar={eventsSource === dashboardEventsSource}
+          allowMemberLinks={eventsSource === dashboardEventsSource}
           resolveAuthors={eventsSource === dashboardEventsSource}
           event={popoverEvent}
           anchor={popover?.anchor ?? null}
