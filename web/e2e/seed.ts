@@ -255,6 +255,37 @@ export async function deleteGuildEvents(
 }
 
 /**
+ * 予定の通知先と日程調整の投稿先を DB に直接入れる (null なら未設定に戻す)。
+ * api は Bot が投稿できないチャンネルを保存させないので、設定した後で権限を外された・チャンネルを
+ * 削除された状態 (#541) を作るのに使う
+ */
+export async function setGuildChannels(
+  databaseUrl: string,
+  guildId: string,
+  channels: { notification: string | null; poll: string | null },
+): Promise<void> {
+  const pool = new Pool({ connectionString: databaseUrl });
+  try {
+    await pool.query("DELETE FROM event_settings WHERE guild_id = $1", [
+      guildId,
+    ]);
+    if (channels.notification !== null) {
+      await pool.query(
+        "INSERT INTO event_settings (guild_id, channel_id) VALUES ($1, $2)",
+        [guildId, channels.notification],
+      );
+    }
+    await pool.query(
+      `INSERT INTO guild_config (guild_id, poll_channel_id) VALUES ($1, $2)
+       ON CONFLICT (guild_id) DO UPDATE SET poll_channel_id = EXCLUDED.poll_channel_id`,
+      [guildId, channels.poll],
+    );
+  } finally {
+    await pool.end();
+  }
+}
+
+/**
  * iCal フィード (#95) のトークンを DB に直接入れる (管理者が発行した状態を作る)。
  * 一般メンバーのギルドでは API から発行できないので、閲覧側の表示を確かめるのに使う。
  * 使ったら deleteFeedToken で消す

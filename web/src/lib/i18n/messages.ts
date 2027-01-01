@@ -702,6 +702,23 @@ export const english: Readonly<
     "No reminder channel is configured. Choose a channel and save to receive reminders for your events.",
   "Bot に{permissions}の権限がないため、このチャンネルには通知を投稿できません。チャンネルの権限設定を見直すか、別のチャンネルを選んでください":
     "The bot cannot post reminders here because it lacks {permissions}. Update channel permissions or choose another channel.",
+  "予定の通知を投稿できません。": "Event reminders cannot be posted.",
+  "日程調整を投稿できません。": "Scheduling polls cannot be posted.",
+  "予定の通知先を確認できません。":
+    "The reminder channel could not be checked.",
+  "日程調整の投稿先を確認できません。":
+    "The scheduling poll channel could not be checked.",
+  "{channel} で Bot に{permissions}の権限がありません。":
+    "The bot lacks {permissions} in {channel}.",
+  "チャンネルが削除されていると、通知は届きません。スレッドやボイスチャンネル、自分に見えないチャンネルなら、届いていることもあります。":
+    "If the channel was deleted, reminders are not being posted. They may still arrive if it is a thread, a voice channel, or a channel you cannot see.",
+  "チャンネルが削除されていると、日程調整は投稿されません。自分に見えないチャンネルなら、投稿されていることもあります。":
+    "If the channel was deleted, polls are not being posted. They may still be posted if it is a channel you cannot see.",
+  理由を見る: "Show reason",
+  理由を隠す: "Hide reason",
+  投稿先の確認: "Posting channel check",
+  サーバー設定を開く: "Open server settings",
+  投稿先の案内を閉じる: "Dismiss the posting channel notice",
   "{label}の補足": "More about {label}",
   "削除されたロール (ID: {id})": "Deleted role (ID: {id})",
   "Bot に{permissions}の権限がありません":

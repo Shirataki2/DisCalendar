@@ -78,6 +78,18 @@ If you lack permission, only you see the error reply.
 If the bot lacks View Channel, Send Messages, or Embed Links in the chosen channel, `/init` does not save the setting and reports the missing permissions. Grant them and try again. See [Invite the bot](/docs/invite).
 </Callout>
 
+<h3 id="channel-alert">When the calendar says the bot cannot post or a channel could not be checked</h3>
+
+Reminders and summaries stop if the bot loses its permissions or the channel is deleted after setup.
+When someone with [management permissions](#who-can-configure) opens the server calendar, a notice explains the problem. If scheduling polls use a separate channel, that channel is checked too.
+
+- **Cannot post**: the bot lacks permissions. Grant the listed permissions in the Discord channel settings, or choose another channel in Server settings.
+- **Could not be checked**: the channel was deleted, or you cannot see it. This also appears if `/init` was run in a thread or voice channel, where reminders may still arrive. If they do, you can dismiss the notice.
+
+The notice disappears as soon as you choose another channel in Server settings. After you fix permissions in Discord, it can take about two minutes to disappear.
+On a phone, tap **Show reason** for details. The notice is hidden in landscape orientation.
+Dismissing it hides the same problem on that device. It appears again if the problem changes, or if it happens again after being fixed.
+
 - Run `/init` again or choose another channel in Server settings to change the destination. The latest choice wins.
 - If `/init` does not appear immediately after inviting the bot, wait or restart Discord.
 - Legacy `cal` commands such as `cal init` are no longer supported. Use slash commands.
