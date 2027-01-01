@@ -47,18 +47,27 @@ pub fn can_manage_server(permissions: Permissions) -> bool {
 /// キャッシュ上のギルド (ロール定義・オーナー) と突き合わせて計算する。
 /// キャッシュにギルドがなければ HTTP で取り直す
 pub async fn author_permissions(ctx: Context<'_>) -> Result<Option<Permissions>, BotError> {
-    let Some(guild_id) = ctx.guild_id() else {
+    if ctx.guild_id().is_none() {
         return Ok(None);
-    };
+    }
     let Some(member) = ctx.author_member().await else {
         return Ok(None);
     };
+    Ok(Some(member_permissions(ctx, &member).await?))
+}
+
+/// コマンドを実行したサーバーでの、メンバーのギルドレベルの権限。
+/// ボタンやメニューの操作では、操作した時点のメンバー情報 (`press.member`) を渡す
+pub async fn member_permissions(
+    ctx: Context<'_>,
+    member: &serenity::Member,
+) -> Result<Permissions, BotError> {
     // GuildRef はキャッシュのロック。await をまたがないよう、この式の中で計算して値だけ取り出す
-    if let Some(permissions) = ctx.guild().map(|guild| guild.member_permissions(&member)) {
-        return Ok(Some(permissions));
+    if let Some(permissions) = ctx.guild().map(|guild| guild.member_permissions(member)) {
+        return Ok(permissions);
     }
-    let guild: serenity::PartialGuild = guild_id.to_partial_guild(ctx.http()).await?;
-    Ok(Some(guild.member_permissions(&member)))
+    let guild: serenity::PartialGuild = member.guild_id.to_partial_guild(ctx.http()).await?;
+    Ok(guild.member_permissions(member))
 }
 
 /// コマンドを実行したユーザーが「サーバー管理」権限を持つか。権限が分からないときは安全側に倒して false
@@ -187,6 +196,32 @@ pub async fn bot_permissions_in(
         permissions,
         is_thread,
     }))
+}
+
+/// 通知先に選ばれたチャンネルに Bot が投稿できるか確かめる。足りない権限があれば、それを示すエラーを返す。
+/// 権限が分からないときは旧 Bot と同じく通す (ログに残す)
+pub async fn ensure_can_post_notifications(
+    ctx: Context<'_>,
+    channel_id: ChannelId,
+) -> Result<(), BotError> {
+    let Some(bot) = bot_permissions_in(ctx, channel_id).await? else {
+        tracing::warn!(
+            guild_id = ?ctx.guild_id(),
+            channel_id = channel_id.get(),
+            "could not determine the bot's permissions in the channel; saving anyway"
+        );
+        return Ok(());
+    };
+    let missing = notification_permissions(bot.is_thread) - bot.permissions;
+    if missing.is_empty() {
+        return Ok(());
+    }
+    Err(crate::user_error!(
+        "<#{channel_id}> で Bot に {} の権限がないため、通知を投稿できません。\
+         Bot のロールかチャンネルの権限設定を見直してから、もう一度お試しください",
+        "The bot cannot post notifications in <#{channel_id}> because it lacks {}. Review its role or channel permissions and try again.",
+        describe_permissions_localized(missing, crate::i18n::user_locale(ctx))
+    ))
 }
 
 /// `@everyone` が対象チャンネルを閲覧できるか (公開チャンネルか) の純粋計算 (#325)。

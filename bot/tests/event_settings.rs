@@ -99,3 +99,39 @@ async fn concurrent_first_time_sets_leave_a_single_row(pool: PgPool) {
         "{current}"
     );
 }
+
+#[sqlx::test(migrations = "../api/migrations")]
+async fn set_if_unset_never_overwrites_an_existing_channel(pool: PgPool) {
+    // 案内のメニューで同時に選ばれても、先に保存された 1 つだけが残る (#540)
+    let (a, b) = tokio::join!(
+        event_settings::set_if_unset(&pool, GUILD, "1001"),
+        event_settings::set_if_unset(&pool, GUILD, "1002"),
+    );
+    let (a, b) = (a.unwrap(), b.unwrap());
+    let saved = event_settings::get(&pool, GUILD).await.unwrap();
+    assert!(
+        (a.is_none() && b == saved) || (b.is_none() && a == saved),
+        "{a:?} {b:?} {saved:?}"
+    );
+
+    // /init で変えた後のメニューの操作でも書き換えない
+    event_settings::set(&pool, GUILD, "1003").await.unwrap();
+    let existing = event_settings::set_if_unset(&pool, GUILD, "1004")
+        .await
+        .unwrap();
+    assert_eq!(existing.map(|s| s.channel_id), Some("1003".to_owned()));
+    let channels: Vec<String> =
+        sqlx::query_scalar("SELECT channel_id FROM event_settings ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(channels, ["1003"]);
+
+    // ほかのギルドが設定済みでも影響しない
+    assert_eq!(
+        event_settings::set_if_unset(&pool, OTHER_GUILD, "2001")
+            .await
+            .unwrap(),
+        None
+    );
+}

@@ -23,6 +23,15 @@ Run `/init` in the destination channel. To select another channel, use its `chan
 
 The bot confirms the destination, or reports that it changed an existing setting. Then [create events](/docs/calendar) to receive start-time and advance reminders.
 
+<h2 id="set-from-notice">Configure from the message after creating an event</h2>
+
+If the server has no reminder channel when you create an event in Discord with `/create`, `/quick`, or **Create event**, a message that only you can see explains that reminders will not be posted to a channel.
+Members with [management permissions](#who-can-configure) also get a channel menu. Choose a channel within five minutes to set it, just like `/init`.
+If the bot lacks permissions in the chosen channel, the setting is not saved and the missing permissions are shown. Grant them or choose another channel.
+
+- The message appears at most once a day for each person in a server.
+- If someone else sets the reminder channel in the meantime, their choice is kept.
+
 ## How reminders appear
 
 Discord displays timestamps in each member's language and time zone, with relative time until the start. All-day dates remain as registered. The reminder title and calendar link open the server calendar, returning there after sign-in if needed. Events with an active public share link also include a details link that needs no sign-in.
