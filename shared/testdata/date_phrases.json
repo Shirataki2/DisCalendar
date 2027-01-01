@@ -169,7 +169,19 @@
     {"text": "1/9か16どちらか", "date": null},
     {"text": "Saturday 16 January", "locale": "en", "date": null},
     {"text": "16 January, Saturday", "locale": "en", "date": null},
-    {"text": "Saturday the 16th", "locale": "en", "date": null}
+    {"text": "Saturday the 16th", "locale": "en", "date": null},
+    {"text": "本日と明日", "date": null},
+    {"text": "2日(土)", "date": "2027-01-02"},
+    {"text": "土曜(2日)", "date": "2027-01-02"},
+    {"text": "7日木曜", "date": "2027-01-07"},
+    {"text": "来月2日(土)", "date": null},
+    {"text": "10.2(土)", "date": null},
+    {"text": "18日金曜", "now": "2026-12-16T12:00:00", "date": "2026-12-18"},
+    {"text": "25日金曜", "now": "2026-12-16T12:00:00", "date": null},
+    {"text": "来月18日木曜", "now": "2027-02-15T12:00:00", "date": null},
+    {"text": "Saturday, January 2", "locale": "en", "date": "2027-01-02"},
+    {"text": "Saturday (Jan 16)", "locale": "en", "date": null},
+    {"text": "Saturday 16th", "locale": "en", "date": null}
   ],
   "times": [
     {"text": "21:00", "time": "21:00", "minutes": null},
@@ -248,7 +260,10 @@
     {"text": "21時から20時に早めます", "time": null, "minutes": null},
     {"text": "moving the raid from 20:00 to 21:00", "time": null, "minutes": null},
     {"text": "今夜レイドやります\n9時〜11時", "time": null, "minutes": null},
-    {"text": "ＰＭ9:00〜11:00", "time": null, "minutes": null}
+    {"text": "ＰＭ9:00〜11:00", "time": null, "minutes": null},
+    {"text": "21時〜22時頃にやります", "time": null, "minutes": null},
+    {"text": "13時〜17時のどこかで", "time": null, "minutes": null},
+    {"text": "Push the raid from 20:00 to 21:00", "time": null, "minutes": null}
   ],
   "messages": [
     {"text": "", "date": null, "time": null, "minutes": null},
@@ -421,6 +436,24 @@
     {"text": "土曜16日 21時", "date": null, "time": "21:00", "minutes": null},
     {"text": "今日のスクリムは今夜21時から", "date": "2027-01-01", "time": "21:00", "minutes": null},
     {"text": "勤続10年 明日21時", "date": "2027-01-02", "time": "21:00", "minutes": null},
-    {"text": "土曜1日中遊ぶ 10時から", "date": "2027-01-02", "time": "10:00", "minutes": null}
+    {"text": "土曜1日中遊ぶ 10時から", "date": "2027-01-02", "time": "10:00", "minutes": null},
+    {"text": "ヴァロ 4/5\nあと1人！\n22時から", "date": null, "time": "22:00", "minutes": null},
+    {"text": "22時からヴァロ、あと1人です！（4/5）", "date": null, "time": "22:00", "minutes": null},
+    {"text": "ヴァロ 4/5 求1 22時から", "date": null, "time": "22:00", "minutes": null},
+    {"text": "22時からヴァロ 現状4/5", "date": null, "time": "22:00", "minutes": null},
+    {"text": "締切まであと3日！1/9 21時開催", "date": "2027-01-09", "time": "21:00", "minutes": null},
+    {"text": "本日はお疲れ様でした！次回は土曜21時からです", "date": "2027-01-02", "time": "21:00", "minutes": null},
+    {"text": "本日の練習は21時から、明日は休みです", "date": null, "time": "21:00", "minutes": null},
+    {"text": "今夜21時から練習！明日は休みです", "date": null, "time": "21:00", "minutes": null},
+    {"text": "今夜は休みます。明日21時から", "date": "2027-01-02", "time": "21:00", "minutes": null},
+    {"text": "次回は木曜7日、21時からです", "date": "2027-01-07", "time": "21:00", "minutes": null},
+    {"text": "明日2日（土）21時から配信します！", "date": "2027-01-02", "time": "21:00", "minutes": null},
+    {"text": "土曜16日に開催します。21時〜23時", "date": null, "time": "21:00", "minutes": 120},
+    {"text": "Saturday 2nd run 21:00", "locale": "en", "date": "2027-01-02", "time": "21:00", "minutes": null},
+    {"text": "大会まであと3日になりました！今日21時から練習", "date": "2027-01-01", "time": "21:00", "minutes": null},
+    {"text": "来週レイドやります！\n日時: 土曜 21時〜23時", "date": null, "time": "21:00", "minutes": 120},
+    {"text": "来週はお休みです。土曜21時から", "date": "2027-01-02", "time": "21:00", "minutes": null},
+    {"text": "Saturday M+15 - 21:00", "locale": "en", "date": "2027-01-02", "time": "21:00", "minutes": null},
+    {"text": "Movie night Saturday from 20:00 to 22:00", "locale": "en", "date": "2027-01-02", "time": "20:00", "minutes": 120}
   ]
 }
