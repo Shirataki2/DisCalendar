@@ -263,6 +263,7 @@ APIによる作成・確定時のリンク付き案内は残します。投票�
 回答の締切・候補照合・上書きはAPIと共通の `shared/poll_votes.rs` を使い、親行のロック取得後の時刻で締切を確認します。
 古い候補や削除済み調整、締切済み調整では回答を保存せず、本人にだけ見えるフォローアップ (ephemeral) で理由を返します。
 締切・確定後の同期ではボタン行を外し、状態表示と集計だけを残します。
+確定後は、確定してできた予定 (`confirmed_event_id`) の今の日時も表示します (#543)。予定が変更・削除・復元されると、履歴の記録 (`shared/event_history.rs`) が `shared/poll_votes.rs` の `refresh_confirmed` を呼んで `discord_revision` を進め、次の同期で投稿を更新します。ゴミ箱に入った予定や完全に削除された予定の日時は表示しません。
 
 同期には `schedule_poll_posts` と `schedule_polls.discord_revision` を使います。
 回答や調整の変更をDBトリガーで記録し、編集用 `version` と分けることで他の人の投票が確定操作を妨げないようにします。
