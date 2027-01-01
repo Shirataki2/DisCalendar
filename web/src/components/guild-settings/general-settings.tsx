@@ -603,7 +603,7 @@ function NotificationSection({
           />
           <FieldDescription>
             {t(
-              "終日予定の通知を届ける時刻です (日本時間)。すでにある今日の予定には、変更前の時刻を使います",
+              "終日予定の通知を届ける時刻です (日本時間)。すでにある予定では、変更した日の分の通知 (当日の通知や「1日前」など) は変更前の時刻のままです",
             )}
           </FieldDescription>
           <FieldError errors={[errors.allDayNotificationTime]} />

@@ -51,7 +51,9 @@ Reminders for all-day events are based on **Reminder time for all-day events** i
 - The setting applies to both Discord reminders and [push notifications](/docs/calendar#push). Reminders for timed events do not change.
 - If you adjusted the delivery time with a reminder such as 15 hours before, it also shifts (to 18:00 the day before with 09:00). Change it to 1 day before or similar.
 
-A new time applies to events you create afterward, and to existing events from tomorrow's on-the-day reminders. On-the-day reminders for events already planned for today keep the previous time, and advance reminders may also arrive at the previous time right after the change. No reminder is sent twice or skipped on the day you change it.
+A new time applies immediately to events you create afterward. For existing events, reminders due on the day of the change (on-the-day reminders, or 1 day before an event tomorrow) keep the previous time, and the new time applies from the next day. Reminders set in hours or minutes, such as 1 hour before, may use the new time on the day of the change, or keep the previous time until the next day.
+
+Changing the time alone never sends a reminder twice or skips one. However, if you change a reminder for tomorrow's event from 15 hours before to 1 day before on the same day, it may not arrive because the previous time has already passed. Leave tomorrow's events as they are.
 
 <h2 id="notification-language">Language for replies and notifications</h2>
 

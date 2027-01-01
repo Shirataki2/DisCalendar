@@ -352,7 +352,8 @@ pub struct GuildConfigInput {
     #[serde(default)]
     pub notify_at_start: Option<bool>,
     /// 終日予定の通知の基準にする時刻 (#548)。JST の HH:mm (00:00〜23:59)。
-    /// 変更後に作った予定と、明日以降の予定の当日の通知から反映する (すでにある今日の予定は変更前の時刻のまま)
+    /// 変更後に作った予定にはすぐ反映する。すでにある予定では、変更した日の分の通知 (当日の通知や「1 日前」) は
+    /// 変更前の時刻のままで、翌日の分から反映する
     #[serde(default)]
     #[schema(example = "09:00")]
     pub all_day_notification_time: Option<String>,
