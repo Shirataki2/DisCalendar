@@ -599,9 +599,11 @@ impl Scan {
         let is_known_week = |i: usize| {
             let (_, unclear) = &dates[i];
             unclear.value == Err(DateProblem::Week)
-                && dates
-                    .iter()
-                    .any(|(_, date)| date.value.is_ok() && date.value.ok() == unclear.date)
+                && dates.iter().any(|(_, date)| {
+                    date.kind != DateKind::Weekday
+                        && date.value.is_ok()
+                        && date.value.ok() == unclear.date
+                })
         };
         let counted = (0..dates.len()).filter(|i| is_counted(*i) && !is_known_week(*i));
         match single(counted.map(|i| dates[i].1.value)) {

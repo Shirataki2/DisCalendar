@@ -203,7 +203,9 @@
     {"text": "来月の第3土曜", "date": null},
     {"text": "最終土曜", "date": null},
     {"text": "最後の土曜", "date": null},
-    {"text": "3週目の土曜", "date": null}
+    {"text": "3週目の土曜", "date": null},
+    {"text": "Saturday or next Saturday", "locale": "en", "date": null},
+    {"text": "土曜と第3土曜", "date": null}
   ],
   "times": [
     {"text": "21:00", "time": "21:00", "minutes": null},
