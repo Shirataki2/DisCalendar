@@ -1,4 +1,4 @@
-//! 文章や引数に書かれた日時の読み取り (#293, #544)。`/quick` と「予定にする」で同じ処理を使う。
+//! 文章や引数に書かれた日時の読み取り (#293, #544, #556)。`/quick` と「予定にする」で同じ処理を使う。
 //!
 //! 違う日時が入るくらいなら読み取らない方針。候補が複数ある・日付と曜日が食い違う・「今週の土曜」が過ぎているときは、
 //! 推測せずに理由を返す (「予定にする」は空欄、`/quick` はエラーにする)。相対的な日付は実行時の JST が基準。
@@ -85,6 +85,8 @@ pub enum DateProblem {
     Past,
     /// 英語では `1/9` が 1 月 9 日か 9 月 1 日か決まらない
     MonthDayOrder,
+    /// `next Saturday`・「第3土曜」など、どの週の曜日か決まらない
+    Week,
 }
 
 /// 時刻を決められなかった理由
@@ -96,6 +98,8 @@ pub enum TimeProblem {
     NotExist,
     /// `9:00〜5:00` のように、翌日なのか 12 時間制なのか決まらない範囲
     Backward,
+    /// 「夜12時」「夜9時〜11時」のように、午前か午後か、その日か翌日かが決まらない
+    HalfDay,
 }
 
 impl From<DateProblem> for BotError {
@@ -134,6 +138,10 @@ impl From<DateProblem> for BotError {
                 "月と日の順が決まりません。YYYY-MM-DD で入力してください",
                 "The order of the month and day is unclear. Enter the date as YYYY-MM-DD."
             ),
+            DateProblem::Week => crate::user_error!(
+                "どの週の曜日か決まりません。YYYY-MM-DD で入力してください",
+                "It is unclear which week is meant. Enter the date as YYYY-MM-DD."
+            ),
         }
     }
 }
@@ -142,8 +150,8 @@ impl From<TimeProblem> for BotError {
     fn from(problem: TimeProblem) -> Self {
         match problem {
             TimeProblem::Unreadable => crate::user_error!(
-                "開始時刻を読み取れませんでした。21:00・21時半・25:00（翌日の 1:00）・21:00〜23:00 のように、24 時間表記の時刻だけを入力してください",
-                "Could not read the start time. Enter only a 24-hour time, such as 21:00, 25:00 (1:00 the next day), or 21:00-23:00."
+                "開始時刻を読み取れませんでした。21:00・21時半・午後9時・25:00（翌日の 1:00）・21:00〜23:00 のように、時刻だけを入力してください",
+                "Could not read the start time. Enter only a time, such as 21:00, 9:00 PM, 25:00 (1:00 the next day), or 21:00-23:00."
             ),
             TimeProblem::Ambiguous => crate::user_error!(
                 "開始時刻の候補が複数あります。1 つだけ入力してください",
@@ -156,6 +164,10 @@ impl From<TimeProblem> for BotError {
             TimeProblem::Backward => crate::user_error!(
                 "終了時刻が開始時刻より前です。24 時間表記で、翌日の 1:00 は 25:00 のように入力してください",
                 "The end time is before the start time. Use 24-hour times, and enter 1:00 the next day as 25:00."
+            ),
+            TimeProblem::HalfDay => crate::user_error!(
+                "午前か午後か、またはその日か翌日かが決まりません。午後 9 時は 21:00、翌日の 1 時は 25:00 のように、24 時間表記で入力してください",
+                "It is unclear whether the time is AM or PM, or which day it falls on. Use a 24-hour time, such as 21:00, or 25:00 for 1:00 the next day."
             ),
         }
     }
@@ -355,6 +367,8 @@ const BRACKETED_WEEKDAY: &str = concat!(
 /// 矢印は「21:00→22:00 に変更」のように使うので、時刻の範囲には含めない
 const TO: &str = r"(?:[~\-－‐‑–—―−ー]|から|to|till|until)";
 const OR: &str = r"(?:か|または|又は|もしくは|or)";
+/// 「翌1:00」「翌日の1時」
+const NEXT_DAY: &str = "翌[日朝]?の? *";
 
 static CANDIDATES: LazyLock<Regex> = LazyLock::new(|| {
     let (weeks, years, days) = (words(&WEEKS), words(&YEAR_WORDS), words(&DAYS));
@@ -430,8 +444,31 @@ impl Scan {
             };
             scan.tokens.push(token);
         }
+        scan.resolve_half_days();
         scan.reject_weekdays_after_week();
+        scan.reject_unclear_weeks();
         scan
+    }
+
+    /// 「午後9時」「9:00 PM」を 21:00 と読む。範囲は `check_range` で除いてあり、ここでは扱わない
+    fn resolve_half_days(&mut self) {
+        let mut last = None;
+        for (span, token) in &mut self.tokens {
+            if let Token::Time(time) = token
+                && let Ok(StartTime {
+                    clock,
+                    minutes: None,
+                }) = *time
+            {
+                let (read, clock) = read_half_day(&self.text, span.clone(), last, clock);
+                *span = read;
+                *time = clock.map(|clock| StartTime {
+                    clock,
+                    minutes: None,
+                });
+            }
+            last = Some((span.end, matches!(token, Token::Time(_))));
+        }
     }
 
     /// 「来週の定例は土曜」「来週レイドやります！日時: 土曜」の土曜を、直近の土曜と読まない
@@ -456,11 +493,43 @@ impl Scan {
                     && date.kind == DateKind::Weekday
                     && later.contains(&span.start)
                 {
-                    date.value = Err(DateProblem::Ambiguous);
+                    date.value = Err(DateProblem::Week);
                 }
             }
             if !is_ended {
                 break;
+            }
+        }
+    }
+
+    /// 「next Saturday」「第3土曜」を、直近の土曜と読まない。
+    /// 「next Saturday 2027-01-09」「第1土曜(2日)」のように、日付も書かれていればその日付を使う
+    fn reject_unclear_weeks(&mut self) {
+        static BEFORE: LazyLock<Regex> = LazyLock::new(|| {
+            let number = "[1-5一二三四五]";
+            let day = "[月火水木金土日](?:曜日?)?";
+            Regex::new(&[
+                // 「第1・第3土曜」「第3週の土曜」「第2金・土曜」
+                &format!(r"(?:第 *{number}(?:[第・、,/と ]+{number})*(?:週目?)?|最終週?)の?"),
+                &format!(r"[ (]*(?:{day}[・、,/と] *)*$|(?:{number}週目|最後)の *$"),
+                r"|(?:^|[^a-z])(?:(?:next|last|previous|following|first|second|third|fourth|fifth",
+                r"|[1-5](?:st|nd|rd|th)|week from) +|next week[^\n.!?]*)$",
+            ]
+            .concat())
+            .expect("週の前の言葉の正規表現")
+        });
+        static AFTER: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"^,? *(?:of +)?(?:next week|after next)(?:[^a-z]|$)")
+                .expect("週の後ろの言葉の正規表現")
+        });
+        for (span, token) in &mut self.tokens {
+            if let Token::Date(date) = token
+                && date.kind == DateKind::Weekday
+                && !self.text[span.clone()].contains(|c: char| c.is_ascii_digit())
+                && (BEFORE.is_match(&self.text[..span.start])
+                    || AFTER.is_match(&self.text[span.end..]))
+            {
+                date.value = Err(DateProblem::Week);
             }
         }
     }
@@ -1024,14 +1093,10 @@ fn read_time(
         ))
         .expect("時刻の範囲の正規表現")
     });
-    const NEXT_DAY: &str = "翌[日朝]?の? *";
-    static AFTER_NEXT_DAY: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(&format!("{NEXT_DAY}$")).expect("翌日の正規表現"));
-
     let clock = read_clock(&text[span.clone()]);
     let gap_start = last.map_or(0, |(span, _)| span.end);
     let gap = &text[gap_start..span.start];
-    let next_day = AFTER_NEXT_DAY.find(gap);
+    let next_day = find_next_day(gap);
     let single_time = || {
         let time = match next_day {
             Some(_) => clock.and_then(Clock::next_day),
@@ -1070,7 +1135,7 @@ fn read_time(
         _ => return single_time(),
     };
     let time = match from.zip(clock) {
-        Some((from, to)) => check_range(text, start..span.end, from)
+        Some((from, to)) => check_range(text, start..span.end, from, to)
             .and_then(|()| read_range(from, to, next_day.is_some())),
         None => Err(TimeProblem::NotExist),
     };
@@ -1129,7 +1194,7 @@ fn is_range_start(before: &str, from: Clock, spaces: [bool; 2]) -> Option<bool> 
 }
 
 /// 範囲の前後の言葉から、終わりの時刻ではないもの・12 時間制かもしれないものを除く
-fn check_range(text: &str, range: Range<usize>, from: Clock) -> Result<(), TimeProblem> {
+fn check_range(text: &str, range: Range<usize>, from: Clock, to: Clock) -> Result<(), TimeProblem> {
     /// 「21〜22時ごろから」「21時〜22時の間に集合」は始まる時刻の幅
     static NOT_END: LazyLock<Regex> = LazyLock::new(|| {
         let start = "開始|集合|スタート|始";
@@ -1160,14 +1225,6 @@ fn check_range(text: &str, range: Range<usize>, from: Clock) -> Result<(), TimeP
         ))
         .expect("変更の正規表現")
     });
-    /// 範囲と同じ行か、それより前にあれば、9:00 は 21:00 のことかもしれない
-    static EVENING: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(concat!(
-            r"(?P<greeting>今晩は[!。\n])|午後|夕|夜|晩",
-            r"|(?:^|[^a-z])(?:tonight|evenings?|afternoons?|nights?|p\.?m)(?:[^a-z]|$)"
-        ))
-        .expect("午後の正規表現")
-    });
     static MORNING_BEFORE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?:午前|朝|昼|未明|a\.?m\.?)[のは]? *$").expect("午前の正規表現")
     });
@@ -1177,20 +1234,164 @@ fn check_range(text: &str, range: Range<usize>, from: Clock) -> Result<(), TimeP
         .find('\n')
         .map_or(text.len(), |at| range.end + at);
     let (before, after) = (&text[line_start..range.start], &text[range.end..line_end]);
+    // 「20:00〜9:00 PM」の終わりは、翌日の 9:00 ではない
+    let is_other_half =
+        find_am_pm(after).is_some_and(|(_, half_day)| half_day.apply(to) != Some(to));
     let is_changed = CHANGED.is_match(after)
         || MOVED.is_match(before)
         || (text[range].contains("から") && CHANGED_FROM.is_match(after));
     if is_changed || NOT_END.is_match(after) {
         return Err(TimeProblem::Ambiguous);
     }
-    let is_evening = || {
-        let mut words = EVENING.captures_iter(&text[..line_end]);
-        words.any(|word| word.name("greeting").is_none())
-    };
-    if from.hour <= 12 && (MORNING_BEFORE.is_match(before) || is_evening()) {
-        return Err(TimeProblem::Unreadable);
+    let is_unclear = from.hour <= 12
+        && (MORNING_BEFORE.is_match(before) || may_be_afternoon(text, line_end, from));
+    if is_unclear || is_other_half {
+        return Err(TimeProblem::HalfDay);
     }
     Ok(())
+}
+
+/// 「夜」などが同じ行か、それより前にあって、9:00 が 21:00 のことかもしれないか
+fn may_be_afternoon(text: &str, line_end: usize, clock: Clock) -> bool {
+    static EVENING: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r"(?P<greeting>今晩は[!。\n])|(?P<noon>昼)|午後|夕|夜|晩",
+            r"|(?:^|[^a-z])(?:tonight|evenings?|afternoons?|nights?|p\.?m)(?:[^a-z]|$)"
+        ))
+        .expect("午後の正規表現")
+    });
+    let mut words = EVENING.captures_iter(&text[..line_end]);
+    clock.hour <= 12
+        && words.any(|word| {
+            // 昼の 10 時や 12 時は、書かれたとおりの時刻
+            word.name("greeting").is_none() && (word.name("noon").is_none() || clock.hour < 6)
+        })
+}
+
+/// 時刻に付いた午前・午後など
+#[derive(Clone, Copy)]
+enum HalfDay {
+    Morning,
+    Noon,
+    Afternoon,
+    Night,
+    LateNight,
+    /// 後ろに付いた PM。12:00 PM は正午と決まっている
+    Pm,
+}
+
+impl HalfDay {
+    /// 24 時間表記に直す。正午か夜中か、その日か翌日かが決まらなければ `None`
+    fn apply(self, clock: Clock) -> Option<Clock> {
+        let hour = match (self, clock.hour) {
+            (_, hour @ 13..) | (Self::Morning, hour @ ..=11) => hour,
+            (Self::Noon, hour @ 6..) | (Self::Pm, hour @ 12) => hour,
+            (Self::Noon | Self::Afternoon | Self::Pm, hour) if hour != 12 => hour + 12,
+            (Self::Night, hour @ 6..=11) | (Self::LateNight, hour @ 10..=11) => hour + 12,
+            _ => return None,
+        };
+        Clock::new(hour, clock.minute)
+    }
+}
+
+/// 時刻の前後に付いた午前・午後などを読み、それを含めた範囲と時刻を返す。
+/// `last` は直前の候補の終わりと、それが時刻かどうか
+fn read_half_day(
+    text: &str,
+    span: Range<usize>,
+    last: Option<(usize, bool)>,
+    clock: Clock,
+) -> (Range<usize>, Result<Clock, TimeProblem>) {
+    /// 「前夜」「十五夜」「一晩」は、時刻に付いた夜とは限らない
+    static BEFORE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r"(?:(?P<morning>午前|朝|未明)|(?P<noon>昼)|(?P<afternoon>午後|夕方)|(?P<late>深夜)",
+            r"|(?:^|[^\p{Han}]|[今昨毎末週月火水木金土日曜])(?P<night>[夜晩])",
+            r"|(?:^|[^a-z])(?:(?P<am>a\.?m\.?)|(?P<pm>p\.?m\.?))) *[のは、,]? *$"
+        ))
+        .expect("時刻の前の午前・午後の正規表現")
+    });
+    /// 「9 PM - 11:00 PM」「午後9〜午後11時」の 11:00 は終わりの時刻
+    static RANGE_END: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(&format!(
+            r"[0-9] *(?:(?P<half>[ap]\.?m\.?) *)?{TO} *(?:{NEXT_DAY})?$"
+        ))
+        .expect("範囲の終わりの正規表現")
+    });
+    let last_end = last.map_or(0, |(end, _)| end);
+    // 「今夜9時」の今夜は日付の候補でもある。「9:00 PM 10:00」の PM は前の時刻のもの
+    let from = last.map_or(0, |(end, is_time)| if is_time { end } else { 0 });
+    let before = BEFORE.captures(&text[from..span.start]).and_then(|found| {
+        let read = [
+            ("morning", HalfDay::Morning),
+            ("am", HalfDay::Morning),
+            ("noon", HalfDay::Noon),
+            ("afternoon", HalfDay::Afternoon),
+            ("pm", HalfDay::Afternoon),
+            ("late", HalfDay::LateNight),
+            ("night", HalfDay::Night),
+        ];
+        read.into_iter().find_map(|(name, half_day)| {
+            let word = found.name(name)?;
+            Some((last_end.max(from + word.start()), half_day))
+        })
+    });
+    let after = find_am_pm(&text[span.end..]);
+    let start = before.map_or(span.start, |(start, _)| start);
+    let end = span.end + after.map_or(0, |(len, _)| len);
+    let gap = &text[last_end..start];
+    let is_range_end = RANGE_END
+        .captures(gap)
+        .is_some_and(|found| before.is_some() || found.name("half").is_some());
+    if is_range_end {
+        return (start..end, Err(TimeProblem::HalfDay));
+    }
+
+    let half_days = [before, after].map(|read| read.map(|(_, half_day)| half_day));
+    let clock = match single(
+        half_days
+            .into_iter()
+            .flatten()
+            .map(|read| read.apply(clock)),
+    ) {
+        // 「朝9:00 PM」は食い違う
+        Ok(Some(None)) | Err(Differ) => return (start..end, Err(TimeProblem::HalfDay)),
+        Ok(Some(Some(clock))) => clock,
+        Ok(None) => {
+            let line_end = text[end..].find('\n').map_or(text.len(), |at| end + at);
+            let clock = match may_be_afternoon(text, line_end, clock) {
+                true => Err(TimeProblem::HalfDay),
+                false => Ok(clock),
+            };
+            return (start..end, clock);
+        }
+    };
+    // 「翌日の午前1時」
+    match find_next_day(gap).filter(|_| before.is_some()) {
+        Some(next) => {
+            let clock = clock.next_day().ok_or(TimeProblem::NotExist);
+            (last_end + next.start()..end, clock)
+        }
+        None => (start..end, Ok(clock)),
+    }
+}
+
+/// 時刻のすぐ後ろに付いた AM・PM と、その終わりの位置
+fn find_am_pm(text: &str) -> Option<(usize, HalfDay)> {
+    static AM_PM: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^ *\(? *(?:(?P<am>a\.?m\.?)|(?P<pm>p\.?m\.?))(?:[^a-z]|$)")
+            .expect("時刻の後ろの AM・PM の正規表現")
+    });
+    let found = AM_PM.captures(text)?;
+    let am = found.name("am").map(|am| (am.end(), HalfDay::Morning));
+    am.or_else(|| Some((found.name("pm")?.end(), HalfDay::Pm)))
+}
+
+/// 時刻の直前に付いた「翌」「翌日の」
+fn find_next_day(gap: &str) -> Option<Match<'_>> {
+    static AFTER_NEXT_DAY: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(&format!("{NEXT_DAY}$")).expect("翌日の正規表現"));
+    AFTER_NEXT_DAY.find(gap)
 }
 
 fn read_range(from: Clock, to: Clock, next_day: bool) -> Result<StartTime, TimeProblem> {
@@ -1374,6 +1575,10 @@ mod tests {
             ("2/30", DateProblem::NotExist),
             ("13/40(土)", DateProblem::NotExist),
             ("今週の木曜", DateProblem::Past),
+            ("next Saturday", DateProblem::Week),
+            ("Saturday next week", DateProblem::Week),
+            ("第3土曜", DateProblem::Week),
+            ("来週の定例は土曜", DateProblem::Week),
             (
                 "1/9(日)",
                 DateProblem::Weekday("2027-01-09".parse().unwrap()),
@@ -1411,6 +1616,11 @@ mod tests {
             ("21:60", TimeProblem::NotExist),
             ("30:00", TimeProblem::NotExist),
             ("21:00〜21:00", TimeProblem::NotExist),
+            ("夜12時", TimeProblem::HalfDay),
+            ("12:30 AM", TimeProblem::HalfDay),
+            ("夜9時〜11時", TimeProblem::HalfDay),
+            ("午前9:00 PM", TimeProblem::HalfDay),
+            ("今夜9時", TimeProblem::Unreadable),
         ] {
             assert_eq!(parse_time(text), Err(problem), "{text}");
         }

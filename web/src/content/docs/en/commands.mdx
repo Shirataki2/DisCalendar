@@ -64,6 +64,7 @@ Confirmations, results, and errors are visible only to you. The result title ope
 | `2027-01-09`, `2027/1/9`, `2027年1月9日` | The date as written (1970 to 2099) |
 | `1月9日`, `1/9(土)` | The next January 9, including today |
 | `21:00`, `21時`, `21時半`, `21時30分` | The time as written, on a 24-hour clock |
+| `9:00 PM`, `午後9時`, `夜9時` | 21:00 |
 | `24:00` to `29:59`, `翌1:00` | A time on the next day (`25:00` is 1:00 the next day) |
 | `21:00-23:00`, `21:00 to 23:00`, `21時から23時` | Start time and duration (`22:00-1:00` ends at 1:00 the next day) |
 
@@ -72,8 +73,10 @@ Confirmations, results, and errors are visible only to you. The result title ope
 - When Discord is set to English, `1/9` is not read because it could mean January 9 or September 1. Write it as `2027-01-09`. A Japanese weekday, as in `1/9(土)`, makes it month/day.
 - Times use Japan Standard Time (JST), and dates are counted from the day you run the command, not the day the message was posted. Always review the date when using an old message.
 - To avoid creating events at the wrong time, nothing is read when there is more than one candidate (`Saturday or Sunday`), the date does not exist (`2027-02-30`), or a day such as `今週の木曜` has already passed. The field stays blank in **Create event**, and `/quick` explains why.
-- AM, PM, and month names such as `January 9` are not recognized. Write 9 PM as `21:00` and the date as `2027-01-09`.
-- Phrases such as `next Saturday` are read as `Saturday` in **Create event**, so check the date in the form.
+- **Include the minutes with AM and PM, and write midnight as `24:00`.** `9 PM` is not read, but `9:00 PM` is. `12:00 AM` is not read because it is unclear which day it falls on. Write ranges as `21:00-23:00`, not `9:00 PM - 11:00 PM`.
+- When words such as `tonight` or `evening` appear in the message without AM or PM next to the time, times up to 12:59 are not read (`Raid tonight! 9:00`). Write `21:00` or `9:00 PM`.
+- `next Saturday`, `last Saturday`, and `3rd Saturday` are not read because it is unclear which week is meant. Write the date instead.
+- Month names such as `January 9` are not recognized. Write the date as `2027-01-09`.
 
 The confirmation message shows the start and end with the year and weekday.
 
