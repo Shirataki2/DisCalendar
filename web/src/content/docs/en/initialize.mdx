@@ -23,7 +23,7 @@ Run `/init` in the destination channel. To select another channel, use its `chan
 
 The bot confirms the destination, or reports that it changed an existing setting. Then [create events](/docs/calendar) to receive start-time and advance reminders.
 
-<h2 id="set-from-notice">Configure from the message after creating an event</h2>
+<H2 id="set-from-notice">Configure from the message after creating an event</H2>
 
 If the server has no reminder channel when you create an event in Discord with `/create`, `/quick`, or **Create event**, a message that only you can see explains that reminders will not be posted to a channel.
 Members with [management permissions](#who-can-configure) also get a channel menu. Choose a channel within five minutes to set it, just like `/init`.
@@ -36,7 +36,7 @@ If the bot lacks permissions in the chosen channel, the setting is not saved and
 
 Discord displays timestamps in each member's language and time zone, with relative time until the start. All-day dates remain as registered. The reminder title and calendar link open that event's details in the server calendar, after sign-in if needed. If the event has since been rescheduled, it opens at its current date; if it was deleted, a message says it could not be found ([when links stop working](/docs/edit#copy-link)). Events with an active public share link also include a details link that needs no sign-in.
 
-<h2 id="notification-language">Language for replies and notifications</h2>
+<H2 id="notification-language">Language for replies and notifications</H2>
 
 The website language selector controls the interface and push notifications on that device.
 Discord help, command descriptions, input dialogs, replies, and errors follow the language of the person running the command.
@@ -61,7 +61,7 @@ Overnight, all-day, and repeating events are included. Discord's display setting
 
 After downtime, the bot posts that day's unsent summary if the posting time has passed. Weekly summaries catch up only on the selected weekday; earlier days are not replayed. Failed posts are not retried that day. Check the destination channel and permissions.
 
-<h2 id="who-can-configure">Who can configure settings?</h2>
+<H2 id="who-can-configure">Who can configure settings?</H2>
 
 The server owner or members with any of these permissions can run `/init` and change server settings:
 
@@ -78,7 +78,7 @@ If you lack permission, only you see the error reply.
 If the bot lacks View Channel, Send Messages, or Embed Links in the chosen channel, `/init` does not save the setting and reports the missing permissions. Grant them and try again. See [Invite the bot](/docs/invite).
 </Callout>
 
-<h3 id="channel-alert">When the calendar says the bot cannot post or a channel could not be checked</h3>
+<H3 id="channel-alert">When the calendar says the bot cannot post or a channel could not be checked</H3>
 
 Reminders and summaries stop if the bot loses its permissions or the channel is deleted after setup.
 When someone with [management permissions](#who-can-configure) opens the server calendar, a notice explains the problem. If scheduling polls use a separate channel, that channel is checked too.

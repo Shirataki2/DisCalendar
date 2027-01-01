@@ -27,6 +27,8 @@ import { SITE_NAME, SITE_TITLE } from "@/lib/site";
 
 const LanguageContext = createContext({
   language: "ja" as Language,
+  /** 保存済みの言語設定 (無ければブラウザの言語) を反映し終えたか。それまでは日本語で表示する */
+  loaded: false,
   setLanguage: (_language: Language) => {},
   t: (message: string, values?: MessageValues) =>
     translate("ja", message, values),
@@ -132,8 +134,8 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     [language],
   );
   const value = useMemo(
-    () => ({ language, setLanguage, t }),
-    [language, setLanguage, t],
+    () => ({ language, loaded, setLanguage, t }),
+    [language, loaded, setLanguage, t],
   );
   return (
     <LanguageContext value={value}>
