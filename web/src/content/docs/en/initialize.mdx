@@ -7,7 +7,8 @@ After adding the bot, choose the channel where reminders should be posted. Event
 [Sign in](/docs/login), open your server calendar, and select the gear icon. Under **Discord reminders**:
 
 - **Reminder channel**: choose a text channel. Channels where the bot lacks View Channel, Send Messages, or Embed Links are unavailable, with the missing permissions explained.
-- **Notify at the start time**: turn this off to send only advance reminders. Midnight reminders for all-day events are also disabled.
+- **Notify at the start time**: turn this off to send only advance reminders. Reminders on the day of an all-day event are also disabled.
+- **Reminder time for all-day events**: when reminders for all-day events arrive, in Japan Standard Time. The default is 00:00. See [examples](#all-day-notification-time).
 - **Scheduling poll channel**: choose a different channel for [scheduling poll](/docs/polls) announcements and voting messages. The default is **Same as the reminder channel**; `/init` does not change this setting.
 - **Default advance reminders**: initial values for new events, originally 1 day and 1 hour before. Each event can override them.
 
@@ -34,7 +35,25 @@ If the bot lacks permissions in the chosen channel, the setting is not saved and
 
 ## How reminders appear
 
-Discord displays timestamps in each member's language and time zone, with relative time until the start. All-day dates remain as registered. The reminder title and calendar link open that event's details in the server calendar, after sign-in if needed. If the event has since been rescheduled, it opens at its current date; if it was deleted, a message says it could not be found ([when links stop working](/docs/edit#copy-link)). Events with an active public share link also include a details link that needs no sign-in.
+Discord displays timestamps in each member's language and time zone, with relative time until the start. All-day dates remain as registered, and their reminders count in days, such as “The following event starts today” or “The following event starts tomorrow”. The reminder title and calendar link open that event's details in the server calendar, after sign-in if needed. If the event has since been rescheduled, it opens at its current date; if it was deleted, a message says it could not be found ([when links stop working](/docs/edit#copy-link)). Events with an active public share link also include a details link that needs no sign-in.
+
+<H2 id="all-day-notification-time">Reminder time for all-day events</H2>
+
+Reminders for all-day events are based on **Reminder time for all-day events** in Server settings ([management permissions](#who-can-configure) are required). The default is 00:00. Changing it to 09:00 has this effect:
+
+| Reminder | 00:00 (default) | 09:00 |
+|---|---|---|
+| On the day | 00:00 on the day | 09:00 on the day |
+| 1 day before | 00:00 the day before | 09:00 the day before |
+| 1 hour before | 23:00 the day before | 08:00 on the day |
+
+- For events lasting several days, the first day is used.
+- The setting applies to both Discord reminders and [push notifications](/docs/calendar#push). Reminders for timed events do not change.
+- If you adjusted the delivery time with a reminder such as 15 hours before, it also shifts (to 18:00 the day before with 09:00). Change it to 1 day before or similar.
+
+A new time applies immediately to events you create afterward. For existing events, reminders due on the day of the change (on-the-day reminders, or 1 day before an event tomorrow) keep the previous time, and the new time applies from the next day. Reminders set in hours or minutes, such as 1 hour before, may use the new time on the day of the change, or keep the previous time until the next day.
+
+Changing the time alone never sends a reminder twice or skips one. However, if you change a reminder for tomorrow's event from 15 hours before to 1 day before on the same day, it may not arrive because the previous time has already passed. Leave tomorrow's events as they are.
 
 <H2 id="notification-language">Language for replies and notifications</H2>
 

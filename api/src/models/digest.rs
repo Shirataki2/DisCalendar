@@ -31,20 +31,25 @@ impl Default for DigestSettings {
     }
 }
 
+/// 設定の時刻 (JST の `HH:mm`) を読む。`8:00` や秒付きは受け付けない
+pub fn parse_time(value: &str) -> Result<NaiveTime, ApiError> {
+    NaiveTime::parse_from_str(value, "%H:%M")
+        .ok()
+        .filter(|time| time.format("%H:%M").to_string() == value)
+        .ok_or_else(|| ApiError::BadRequest("time must be HH:mm (00:00–23:59 JST)".into()))
+}
+
 impl DigestSettings {
     pub fn validate(&self) -> Result<(NaiveTime, NaiveTime), ApiError> {
-        let parse = |value: &str| {
-            NaiveTime::parse_from_str(value, "%H:%M")
-                .ok()
-                .filter(|time| time.format("%H:%M").to_string() == value)
-                .ok_or_else(|| ApiError::BadRequest("time must be HH:mm (00:00–23:59 JST)".into()))
-        };
         if !(0..=6).contains(&self.weekly_day) {
             return Err(ApiError::BadRequest(
                 "weekly_day must be 0–6 (Monday–Sunday)".into(),
             ));
         }
-        Ok((parse(&self.daily_time)?, parse(&self.weekly_time)?))
+        Ok((
+            parse_time(&self.daily_time)?,
+            parse_time(&self.weekly_time)?,
+        ))
     }
 }
 

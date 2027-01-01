@@ -211,15 +211,16 @@ fn render_localized(
         }
     };
     let settings = match config {
-        Some(config) => crate::tr!(locale, "開始時刻の通知: {}\n既定の事前通知: {}", "Start notifications: {}\nDefault reminders: {}",
+        Some(config) => crate::tr!(locale, "開始時刻の通知: {}\n終日予定の通知時刻: {} (JST)\n既定の事前通知: {}", "Start notifications: {}\nReminder time for all-day events: {} (JST)\nDefault reminders: {}",
             if config.notify_at_start { crate::messages::message(locale, "有効") } else { crate::messages::message(locale, "無効") },
+            config.all_day_notification_time.format("%H:%M"),
             if config.default_notifications.is_empty() {
                 crate::messages::message(locale, "なし").into()
             } else {
                 config.default_notifications.iter().map(|n| n.localized(locale)).collect::<Vec<_>>().join(locale.text("、", ", "))
             }
         ),
-        None => crate::messages::message(locale, "開始時刻の通知: 取得失敗\n既定の事前通知: 取得失敗\n時間をおいて `/settings` を再実行してください。").into(),
+        None => crate::messages::message(locale, "開始時刻の通知: 取得失敗\n終日予定の通知時刻: 取得失敗\n既定の事前通知: 取得失敗\n時間をおいて `/settings` を再実行してください。").into(),
     };
     let status = match diagnosis {
         Diagnosis::Unset => crate::messages::message(locale, "通知先が未設定です。`/init` または Web のサーバー設定で通知先を設定してください。").into(),
@@ -279,6 +280,7 @@ mod tests {
             Diagnosis::Unset,
         );
         assert!(text.contains("Notification settings"));
+        assert!(text.contains("Reminder time for all-day events: 00:00 (JST)"));
         assert!(text.contains("Scheduling poll channel: Same as the notification channel"));
         assert!(text.contains("Send Messages"));
         assert!(text.contains("1 day before"));
@@ -302,6 +304,7 @@ mod tests {
         );
         assert!(text.contains("通知先: 未設定"));
         assert!(text.contains("開始時刻の通知: 有効"));
+        assert!(text.contains("終日予定の通知時刻: 00:00 (JST)"));
         assert!(text.contains("1日前、1時間前"));
         assert!(text.contains("`/init`"));
     }
@@ -310,6 +313,7 @@ mod tests {
     fn missing_permissions_and_saved_values_are_shown() {
         let config = guild_config::GuildConfig {
             notify_at_start: false,
+            all_day_notification_time: "09:00:00".parse().unwrap(),
             default_notifications: vec![],
             ..Default::default()
         };
@@ -323,6 +327,7 @@ mod tests {
         );
         assert!(text.contains("123456789012345678"));
         assert!(text.contains("開始時刻の通知: 無効"));
+        assert!(text.contains("終日予定の通知時刻: 09:00 (JST)"));
         assert!(text.contains("既定の事前通知: なし"));
         assert!(text.contains("不足する権限: 「メッセージを送信」「埋め込みリンク」"));
         assert!(text.contains("権限設定を変更"));

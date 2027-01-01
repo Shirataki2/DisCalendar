@@ -67,8 +67,8 @@ pub fn message(locale: Locale, ja: &str) -> &str {
         "有効" => "Enabled",
         "無効" => "Disabled",
         "あり" => "Yes",
-        "開始時刻の通知: 取得失敗\n既定の事前通知: 取得失敗\n時間をおいて `/settings` を再実行してください。" => {
-            "Start notifications: unavailable\nDefault reminders: unavailable\nPlease try `/settings` again later."
+        "開始時刻の通知: 取得失敗\n終日予定の通知時刻: 取得失敗\n既定の事前通知: 取得失敗\n時間をおいて `/settings` を再実行してください。" => {
+            "Start notifications: unavailable\nReminder time for all-day events: unavailable\nDefault reminders: unavailable\nPlease try `/settings` again later."
         }
         "通知先が未設定です。`/init` または Web のサーバー設定で通知先を設定してください。" => {
             "No notification channel is configured. Use `/init` or the server settings on the website."

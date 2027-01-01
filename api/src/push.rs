@@ -1,9 +1,10 @@
 //! Bot の通知待ちを端末ごとに配信する。時刻の判定は Bot だけが行う。
 //! 自分宛てのお知らせ (#526) の配信は [`personal`] にあり、送信と端末の停止をここと共用する。
 use crate::{
+    all_day_notifications::{self, AllDayTimes, EventTiming},
     discord::DiscordClient,
     i18n::Locale,
-    models::{now_jst, push::validate_endpoint},
+    models::{notifications::Notification, now_jst, push::validate_endpoint},
     state::AppState,
 };
 use actix_web::web;
@@ -229,6 +230,7 @@ struct Delivery {
     queued_start: NaiveDateTime,
     fire_at: NaiveDateTime,
     is_all_day: bool,
+    created_at: NaiveDateTime,
     notifications: serde_json::Value,
     notify_at_start: bool,
     discord_id: String,
@@ -263,7 +265,7 @@ async fn deliver_one(
         r#"
         SELECT d.outbox_id, d.subscription_id, d.attempts, s.endpoint, s.locale, s.p256dh, s.auth,
             e.guild_id, g.name AS guild_name, e.name, e.id AS event_id,
-            e.start_at, o.start_at AS queued_start, o.fire_at, e.is_all_day, e.notifications,
+            e.start_at, o.start_at AS queued_start, o.fire_at, e.is_all_day, e.created_at, e.notifications,
             COALESCE(c.notify_at_start, true) AS notify_at_start, a."accountId" AS discord_id
         FROM push_deliveries d JOIN push_outbox o ON o.id = d.outbox_id
         JOIN push_subscriptions s ON s.id = d.subscription_id
@@ -294,40 +296,53 @@ async fn deliver_one(
     } else {
         row.start_at
     };
-    let still_due = crate::models::notifications::Notification::fire_minutes(
-        &row.notifications,
-        row.notify_at_start,
-    )
-    .into_iter()
-    .any(|minutes| {
-        start.checked_sub_signed(chrono::Duration::minutes(minutes)) == Some(row.fire_at)
-    });
-    let outcome =
-        if start != row.queued_start || !still_due || !validate_endpoint(&row.target.endpoint) {
-            Outcome::Skip
-        } else {
-            match state
-                .discord
-                .is_current_member(&row.guild_id, &row.discord_id)
-                .await
-            {
-                Ok(false) => Outcome::Skip,
-                Err(_) => Outcome::Retry,
-                Ok(true) => {
-                    // 所属確認の待機中に解除・オフ・予定変更があれば送らない。
-                    let current_locale = revalidated_locale(&state.pool, &row).await?;
-                    if let Some(locale) = current_locale {
-                        // 所属確認の待機中に変更された端末言語をペイロードへ反映する。
-                        row.locale = locale;
-                        send(client, config, &row.target, &payload(&row)).await
-                    } else {
-                        Outcome::Skip
-                    }
+    // 終日予定は、Bot が通知待ちを積んだときと同じ「終日予定の通知時刻」で確かめる (#548)。
+    // 届ける段階になった通知の時刻は、そのあと設定を変えても動かないので、途中の変更で止まることはない
+    let times = if row.is_all_day {
+        all_day_notifications::load(&state.pool, &row.guild_id).await?
+    } else {
+        AllDayTimes::default()
+    };
+    let outcome = if start != row.queued_start
+        || !still_due(&row, &times)
+        || !validate_endpoint(&row.target.endpoint)
+    {
+        Outcome::Skip
+    } else {
+        match state
+            .discord
+            .is_current_member(&row.guild_id, &row.discord_id)
+            .await
+        {
+            Ok(false) => Outcome::Skip,
+            Err(_) => Outcome::Retry,
+            Ok(true) => {
+                // 所属確認の待機中に解除・オフ・予定変更があれば送らない。
+                let current_locale = revalidated_locale(&state.pool, &row).await?;
+                if let Some(locale) = current_locale {
+                    // 所属確認の待機中に変更された端末言語をペイロードへ反映する。
+                    row.locale = locale;
+                    send(client, config, &row.target, &payload(&row)).await
+                } else {
+                    Outcome::Skip
                 }
             }
-        };
+        }
+    };
     finish_delivery(&state.pool, &row, outcome).await?;
     Ok(true)
+}
+
+/// Bot が積んだ発火時刻が、今の予定の内容と通知の設定でも変わっていないか
+fn still_due(row: &Delivery, times: &AllDayTimes) -> bool {
+    let event = EventTiming {
+        start_at: row.start_at,
+        is_all_day: row.is_all_day,
+        created_at: row.created_at,
+    };
+    Notification::fire_minutes(&row.notifications, row.notify_at_start)
+        .into_iter()
+        .any(|minutes| all_day_notifications::fire_at(&event, minutes, times) == Some(row.fire_at))
 }
 
 /// 認可・予定・端末を送信直前に再検証し、その時点の購読言語を返す。
@@ -538,10 +553,43 @@ pub(crate) mod tests {
             queued_start: start,
             fire_at: start,
             is_all_day: false,
+            created_at: start,
             notifications: serde_json::json!([]),
             notify_at_start: true,
             discord_id: "222".into(),
         }
+    }
+
+    /// Bot と同じ「終日予定の通知時刻」で確かめないと、0:00 以外に設定したサーバーの通知が届かない (#548)
+    #[test]
+    fn all_day_deliveries_are_checked_against_the_guild_time() {
+        let change = |at: &str, time: &str| (at.parse().unwrap(), time.parse().unwrap());
+        let nine = AllDayTimes::new(vec![change("2026-12-01T12:00:00", "09:00:00")]);
+        let mut row = delivery("https://fcm.googleapis.com/test".into(), "test".into());
+        row.is_all_day = true;
+        row.created_at = "2026-12-01T12:00:00".parse().unwrap();
+        row.start_at = "2026-12-31T00:00:00".parse().unwrap();
+        row.notifications = serde_json::json!([{ "num": 1, "unit": "days" }]);
+        for (fire, times, expected) in [
+            ("2026-12-31T09:00:00", &nine, true),
+            ("2026-12-30T09:00:00", &nine, true),
+            ("2026-12-31T00:00:00", &nine, false),
+            ("2026-12-31T00:00:00", &AllDayTimes::default(), true),
+            ("2026-12-31T09:00:00", &AllDayTimes::default(), false),
+        ] {
+            row.fire_at = fire.parse().unwrap();
+            assert_eq!(still_due(&row, times), expected, "{fire}");
+        }
+        // 9:00 に積んだ通知は、配信を待っている間に設定を変えても止めない
+        let changed = AllDayTimes::new(vec![
+            change("2026-12-01T12:00:00", "09:00:00"),
+            change("2026-12-31T09:00:10", "21:00:00"),
+        ]);
+        row.fire_at = "2026-12-31T09:00:00".parse().unwrap();
+        assert!(still_due(&row, &changed));
+        // 時間指定の予定には効かない
+        row.is_all_day = false;
+        assert!(!still_due(&row, &nine));
     }
 
     #[sqlx::test(migrations = "./migrations")]

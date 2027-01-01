@@ -1,0 +1,96 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH channels AS (\n            -- 旧スキーマには guild_id の一意制約が無いので、Bot (event_settings::get) と同じく先頭の 1 行を使う\n            SELECT DISTINCT ON (guild_id) guild_id, channel_id\n            FROM event_settings ORDER BY guild_id, id\n        )\n        SELECT e.guild_id, e.start_at, e.is_all_day, e.created_at, e.notifications, c.channel_id,\n               -- 開始時刻に通知するか (#181)。設定の行が無いギルドは既定の true\n               COALESCE(gc.notify_at_start, TRUE) AS \"notify_at_start!\"\n        FROM events e\n        JOIN channels c ON c.guild_id = e.guild_id\n        -- Bot が退出したギルド (guilds に行が無い) には送れない\n        JOIN guilds g ON g.guild_id = e.guild_id\n        LEFT JOIN guild_config gc ON gc.guild_id = e.guild_id\n        WHERE e.deleted_at IS NULL AND e.start_at >= $1 AND e.start_at < $2\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "guild_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "guild_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "start_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "start_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "is_all_day",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "is_all_day"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "notifications",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "notifications"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "channel_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "event_settings",
+            "name": "channel_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "notify_at_start!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamp",
+        "Timestamp"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "94f0cdf1ff5a273ce8dde1ee20110d95102e6522de96004ff1596b7d8935a635"
+}

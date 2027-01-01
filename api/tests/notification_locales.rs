@@ -177,6 +177,12 @@ async fn server_locale_requires_membership_and_management_permissions(pool: PgPo
     assert_eq!(title, "日本語の予定", "利用者の入力は翻訳しない");
     // 後から入ったマイグレーションも新しい順に戻してから検証する
     sqlx::raw_sql(include_str!(
+        "../rollback/20270101120000_drop_guild_all_day_notification_times.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!(
         "../rollback/20261231093020_drop_user_notification_push.sql"
     ))
     .execute(&pool)

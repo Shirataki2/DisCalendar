@@ -594,6 +594,75 @@ async fn guild_config_notification_settings_are_updated_only_when_given(pool: Pg
     assert!(config.default_notifications.is_empty());
 }
 
+/// 終日予定の通知時刻 (#548) は、変えたときだけ履歴に足し、もう参照しない古い行を消す
+#[sqlx::test(migrations = "./migrations")]
+async fn all_day_notification_time_keeps_only_the_history_it_needs(pool: PgPool) {
+    async fn set(pool: &PgPool, time: &str) -> String {
+        let mut conn = pool.acquire().await.unwrap();
+        guilds::set_all_day_notification_time(&mut conn, GUILD, time.parse().unwrap())
+            .await
+            .unwrap();
+        guilds::get_config(pool, GUILD)
+            .await
+            .unwrap()
+            .all_day_notification_time
+    }
+    async fn history(pool: &PgPool) -> Vec<String> {
+        sqlx::query_scalar(
+            "SELECT to_char(notification_time, 'HH24:MI') FROM guild_all_day_notification_times WHERE guild_id = $1 ORDER BY changed_at",
+        )
+        .bind(GUILD)
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    let config = guilds::get_config(&pool, GUILD).await.unwrap();
+    assert_eq!(config.all_day_notification_time, "00:00");
+    // 既定の 0:00 を保存しても、変更としては扱わない
+    assert_eq!(set(&pool, "00:00:00").await, "00:00");
+    assert!(history(&pool).await.is_empty());
+
+    assert_eq!(set(&pool, "09:00:00").await, "09:00");
+    assert_eq!(set(&pool, "09:00:00").await, "09:00");
+    assert_eq!(history(&pool).await, ["09:00"]);
+    // 指定しない保存 (管理コンソールの restricted の切替など) では変わらない
+    set_restricted(&pool, true).await;
+    let config = guilds::get_config(&pool, GUILD).await.unwrap();
+    assert_eq!(config.all_day_notification_time, "09:00");
+
+    // 直近の変更は、まだ届いていない通知が参照するので残す
+    assert_eq!(set(&pool, "21:30:00").await, "21:30");
+    assert_eq!(history(&pool).await, ["09:00", "21:30"]);
+
+    // 保持期間より前の変更は、期間の始まりに有効だった 1 行 (9:00) を残して消す
+    sqlx::query(
+        "INSERT INTO guild_all_day_notification_times (guild_id, changed_at, notification_time) VALUES ($1, '2026-01-01 00:00:00', '07:00'), ('999999999999999999', '2026-01-01 00:00:00', '07:00')",
+    )
+    .bind(GUILD)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE guild_all_day_notification_times SET changed_at = changed_at - interval '10 days' WHERE guild_id = $1 AND notification_time = '09:00'",
+    )
+    .bind(GUILD)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(set(&pool, "00:00:00").await, "00:00");
+    assert_eq!(history(&pool).await, ["09:00", "21:30", "00:00"]);
+    // ほかのサーバーの行には触らない
+    let others: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM guild_all_day_notification_times WHERE guild_id <> $1",
+    )
+    .bind(GUILD)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(others, 1);
+}
+
 #[sqlx::test(migrations = "./migrations")]
 async fn notification_channel_is_shared_with_the_bot_init_rows(pool: PgPool) {
     let mut tx = pool.begin().await.unwrap();

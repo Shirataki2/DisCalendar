@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        DELETE FROM guild_all_day_notification_times\n        WHERE guild_id = $1 AND changed_at < (\n            SELECT max(changed_at) FROM guild_all_day_notification_times\n            WHERE guild_id = $1 AND changed_at <= $2\n        )\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b074190712b1d874baeaf4917a1450691c213a85d27ecdfe2c2e92d96b71d981"
+}

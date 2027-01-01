@@ -40,6 +40,7 @@ use sqlx::PgExecutor;
 use utoipa::ToSchema;
 
 use super::{admin_stats::is_sendable_channel, notifications::Notification};
+use crate::all_day_notifications::{AllDayTimes, EventTiming};
 
 /// 日別の推移で見る日数
 pub const DAILY_DAYS: i32 = 30;
@@ -458,9 +459,17 @@ pub async fn notification_stats<'e>(executor: impl PgExecutor<'e>) -> sqlx::Resu
         // fire_times には必ず開始時刻の通知が入るので、そのぶんを引くと「設定によって増えた通知」
         // ギルド設定で開始時刻の通知を止めていても (#181)、ここでは「設定によって増えた分」を
         // 数えたいので、開始時刻の通知を含めて並べてから 1 を引く
-        let extra = Notification::fire_times(row.start_at, row.is_all_day, &row.notifications, true)
-            .len() as i64
-            - 1;
+        // 数えたいのは設定の件数で、終日予定の通知時刻 (#548) は関係しないので、既定の 0:00 で計算する
+        // (変更の履歴が無ければ作成日時は結果に影響しない)
+        let event = EventTiming {
+            start_at: row.start_at,
+            is_all_day: row.is_all_day,
+            created_at: row.start_at,
+        };
+        let extra =
+            Notification::fire_times(&event, &row.notifications, true, &AllDayTimes::default())
+                .len() as i64
+                - 1;
         if extra > 0 {
             events_with_notifications += 1;
             total += extra;

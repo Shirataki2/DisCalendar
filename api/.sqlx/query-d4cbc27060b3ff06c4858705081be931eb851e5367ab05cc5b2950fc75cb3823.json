@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            COALESCE(gc.locale, guild.locale, 'ja') AS \"locale!\",\n            COALESCE(gc.editor_role_ids, '{}'::text[]) AS \"editor_role_ids!\",\n            COALESCE(gc.restricted, FALSE) AS \"restricted!\",\n            COALESCE(gc.notify_at_start, TRUE) AS \"notify_at_start!\",\n            COALESCE((\n                SELECT to_char(notification_time, 'HH24:MI') FROM guild_all_day_notification_times\n                WHERE guild_id = g.guild_id ORDER BY changed_at DESC LIMIT 1\n            ), '00:00') AS \"all_day_notification_time!\",\n            COALESCE(gc.default_notifications, $2::jsonb) AS \"default_notifications!\",\n            gc.poll_channel_id AS \"poll_channel_id?\",\n            es.channel_id AS \"notification_channel_id?\"\n        FROM (SELECT $1::text AS guild_id) g\n        LEFT JOIN guilds guild ON guild.guild_id = g.guild_id\n        LEFT JOIN guild_config gc ON gc.guild_id = g.guild_id\n        LEFT JOIN LATERAL (\n            SELECT channel_id FROM event_settings WHERE guild_id = g.guild_id ORDER BY id LIMIT 1\n        ) es ON TRUE\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "locale!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "editor_role_ids!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "restricted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "notify_at_start!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "all_day_notification_time!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "default_notifications!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "poll_channel_id?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "guild_config",
+            "name": "poll_channel_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "notification_channel_id?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "event_settings",
+            "name": "channel_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      true,
+      true
+    ]
+  },
+  "hash": "d4cbc27060b3ff06c4858705081be931eb851e5367ab05cc5b2950fc75cb3823"
+}

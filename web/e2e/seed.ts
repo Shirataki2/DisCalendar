@@ -333,6 +333,10 @@ export async function removeGuild(
     await pool.query("DELETE FROM events WHERE guild_id = $1", [guildId]);
     await pool.query("DELETE FROM event_series WHERE guild_id = $1", [guildId]);
     await pool.query("DELETE FROM guild_config WHERE guild_id = $1", [guildId]);
+    await pool.query(
+      "DELETE FROM guild_all_day_notification_times WHERE guild_id = $1",
+      [guildId],
+    );
     await pool.query("DELETE FROM guilds WHERE guild_id = $1", [guildId]);
   } finally {
     await pool.end();
@@ -369,9 +373,9 @@ export async function seedDatabase(databaseUrl: string): Promise<string> {
       await client.query("BEGIN");
       // 前回の実行で残ったものを消す (旧 Bot と共有するスキーマでも、ここは E2E 専用 DB)。
       // CASCADE は events を参照する子テーブル (event_discord_links #94 など) も一緒に空にするため。
-      // guild_feed_tokens (#95) は FK を持たないので明示する
+      // guild_feed_tokens (#95) や guild_all_day_notification_times (#548) は FK を持たないので明示する
       await client.query(
-        "TRUNCATE schedule_polls, events, event_series, guild_config, guild_digest_settings, guilds, guild_feed_tokens, announcements RESTART IDENTITY CASCADE",
+        "TRUNCATE schedule_polls, events, event_series, guild_config, guild_digest_settings, guild_all_day_notification_times, guilds, guild_feed_tokens, announcements RESTART IDENTITY CASCADE",
       );
       await client.query('DELETE FROM "session"');
       await client.query('DELETE FROM "account"');

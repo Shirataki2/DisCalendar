@@ -2,8 +2,8 @@
 //!
 //! 60秒ごとに全ギルド横断で未来の予定を取得し、各予定の通知設定 (「num unit 前」、
 //! 予定開始そのものを含む。ギルド設定 `guild_config.notify_at_start` で止められる、#181) の
-//! 発火時刻 (`start - num unit`) が前回チェックした時刻から
-//! 今回までの間に入っていれば `event_settings` の通知先チャンネルへ embed を送る。
+//! 発火時刻 (`start - num unit`。終日予定はこれにギルド設定の「終日予定の通知時刻」を加える、#548)
+//! が前回チェックした時刻から今回までの間に入っていれば `event_settings` の通知先チャンネルへ embed を送る。
 //! 固定長の判定窓ではなく前回時刻を引き継ぐ可変長の窓を使うことで、1回の実行が
 //! 60秒を超えても (Discord API が遅い、対象が多いなど) 未判定区間が生まれず取りこぼさない。
 
@@ -12,10 +12,11 @@ use std::{
     time::Duration as StdDuration,
 };
 
-use chrono::{Duration, NaiveDateTime};
+use chrono::{Duration, NaiveDate, NaiveDateTime};
 use poise::serenity_prelude::{self as serenity, ChannelId, HttpError};
 
 use crate::{
+    all_day_notifications::{self, AllDayTimes, EventTiming},
     data::Data,
     models::{
         event_settings, event_share_links,
@@ -49,6 +50,24 @@ const MAX_STALE_WINDOW: Duration = Duration::hours(1);
 /// 見送る。`MAX_STALE_WINDOW` (1時間) をそのまま使うと再送のリスク窓も1時間に広がってしまう
 /// ため、通常の再起動時間を十分にカバーしつつリスクを抑えられる、より短い値にする
 const STARTUP_LOOKBACK: Duration = Duration::minutes(5);
+
+/// 1 回の判定に使う条件
+struct Tick {
+    /// 判定窓 `[last_checked, now)`。固定長の窓ではなく実際に経過した時間で判定することで、1回の
+    /// `run_once` が (対象が多い・Discord API が遅いなどで) 60秒を超えても、その間に発火時刻を
+    /// 迎えた通知を取りこぼさない
+    last_checked: NaiveDateTime,
+    now: NaiveDateTime,
+    /// ギルドごとの「終日予定の通知時刻」(#548)。無いギルドは 0:00。
+    /// 判定窓に入る通知の時刻は後から設定を変えても動かないので、周期の先頭で 1 回だけ読めば足りる
+    all_day_times: HashMap<String, AllDayTimes>,
+}
+
+impl Tick {
+    fn contains(&self, fire: NaiveDateTime) -> bool {
+        fire >= self.last_checked && fire < self.now
+    }
+}
 
 pub async fn run_loop(ctx: serenity::Context, data: Data) {
     // sleep 方式だと実際の周期が「60秒 + 前回の処理時間」になるので、処理時間を含まない
@@ -165,18 +184,30 @@ async fn run_once(
     {
         tracing::warn!(error = %error, "failed to clean up old push outbox");
     }
-    // 開始時刻通知 (0分前) の発火時刻は start そのものなので、start >= last_checked の予定を
-    // 取得すれば、事前通知 (start は未来) と開始時刻通知 (start は前回チェック以降) の両方を拾える
     if let Err(error) = crate::recurring_events::replenish(&data.pool, now).await {
         tracing::error!(error = %error,"failed to replenish recurring events");
         return false;
     }
-    let events = match events::list_all_future(&data.pool, last_checked).await {
+    let events = match events::list_notifiable(&data.pool, last_checked).await {
         Ok(events) => events,
         Err(e) => {
             tracing::error!(error = %e, "failed to fetch upcoming events");
             return false;
         }
+    };
+    // 予定より後に読む。先に読むと、その間に「時刻を変えてから作った予定」を変更前の時刻で判定してしまう。
+    // 読めないときに 0:00 とみなして続けると二重や抜けになるので、予定を読めないときと同じくこの窓をやり直す
+    let all_day_times = match all_day_notifications::load_all(&data.pool).await {
+        Ok(times) => times,
+        Err(e) => {
+            tracing::error!(error = %e, "failed to fetch all-day notification times");
+            return false;
+        }
+    };
+    let tick = Tick {
+        last_checked,
+        now,
+        all_day_times,
     };
     let mut all_ok = true;
     for event in &events {
@@ -184,8 +215,7 @@ async fn run_once(
             &ctx.http,
             data,
             event,
-            last_checked,
-            now,
+            &tick,
             sent_in_window,
             failure_counts,
         )
@@ -202,15 +232,14 @@ async fn notify_for_event(
     http: &serenity::Http,
     data: &Data,
     event: &Event,
-    last_checked: NaiveDateTime,
-    now: NaiveDateTime,
+    tick: &Tick,
     sent_in_window: &mut HashSet<(i32, NaiveDateTime)>,
     failure_counts: &mut HashMap<(i32, NaiveDateTime), u32>,
 ) -> bool {
     // 先に今回送る通知があるかを手元のスナップショットで絞ってから予定を引き直す。
     // 全未来予定に対して毎 tick SELECT すると、予定が増えるほど DB 負荷とタスクの所要時間が
     // 際限なく伸びてしまうため、候補がある予定だけを引き直す。
-    if due_notifications(event, last_checked, now).is_empty() {
+    if due_notifications(event, tick).is_empty() {
         return true;
     }
     // `events` は周期の先頭でまとめて取得したもので、先の予定の Discord 投稿を待っている間に
@@ -232,7 +261,7 @@ async fn notify_for_event(
     let event = &event;
     let (start, end) = effective_range(event);
     let saved = event.notifications();
-    let due = due_notifications(event, last_checked, now);
+    let due = due_notifications(event, tick);
     if due.is_empty() {
         return true;
     }
@@ -317,7 +346,12 @@ async fn notify_for_event(
     let mut all_sent = all_enqueued;
     for (notification, fire) in due {
         let key = (event.id, fire);
-        if send_notification(http, channel_id, event, notification, start, end, &links).await {
+        let headline = if event.is_all_day {
+            all_day_headline(notification, tick.now.date(), start.date(), locale)
+        } else {
+            headline(notification, locale)
+        };
+        if send_notification(http, channel_id, event, &headline, start, end, &links).await {
             sent_in_window.insert(key);
             failure_counts.remove(&key);
             continue;
@@ -347,19 +381,26 @@ async fn notify_for_event(
 /// 判定窓 `[last_checked, now)` に発火時刻が入る通知と、その発火時刻。
 /// 予定開始そのものへの通知を、他の「num unit 前」の通知と同じ仕組みで扱う。
 /// ギルド設定で開始時刻の通知を止めているか (#181) はここでは見ない (呼び出し側で
-/// 候補があるときだけ設定を引いて `without_start_notification` で外す)
-fn due_notifications(
-    event: &Event,
-    last_checked: NaiveDateTime,
-    now: NaiveDateTime,
-) -> Vec<(Notification, NaiveDateTime)> {
-    let (start, _) = effective_range(event);
+/// 候補があるときだけ設定を引いて `without_start_notification` で外す)。
+///
+/// 終日予定の通知時刻 (#548) を変えた日は、「1時間前」と開始時刻の通知のように違う通知の発火時刻が
+/// 重なることがあるので、同じ時刻のものは 1 回にまとめる。自動で足した開始時刻の通知は最後に
+/// 並ぶので、重なったときは予定に保存された通知のほうが残る (開始時刻の通知を止めているギルドでも消えない)
+fn due_notifications(event: &Event, tick: &Tick) -> Vec<(Notification, NaiveDateTime)> {
+    let midnight = AllDayTimes::default();
+    let times = tick.all_day_times.get(&event.guild_id).unwrap_or(&midnight);
+    let timing = EventTiming {
+        start_at: event.start_at,
+        is_all_day: event.is_all_day,
+        created_at: event.created_at,
+    };
+    let mut seen = HashSet::new();
     with_start_notification(event.notifications())
         .into_iter()
         .filter_map(|notification| {
-            let minutes = notification.total_minutes();
-            let fire = fire_at(start, minutes)?;
-            is_due(start, minutes, last_checked, now).then_some((notification, fire))
+            let fire =
+                all_day_notifications::fire_at(&timing, notification.total_minutes(), times)?;
+            (tick.contains(fire) && seen.insert(fire)).then_some((notification, fire))
         })
         .collect()
 }
@@ -413,34 +454,6 @@ fn effective_range(event: &Event) -> (NaiveDateTime, NaiveDateTime) {
     }
 }
 
-/// `start` の `minutes_before` 分前の時刻 (通知の発火時刻)。
-///
-/// `num` は API 側で値域を検証していない `u32` なので、事前通知の分数換算値が巨大になり
-/// 日時の演算がオーバーフローし得る。checked 演算にして、オーバーフロー時は
-/// (どのみち計算不能な通知として) None を返す。ここで panic すると `run_loop` の
-/// tokio タスクごと停止し、`Data::mark_tasks_started` のガードで再起動もされず
-/// 全ギルドの通知が止まってしまうため、必ず素通りできない形にしておく
-fn fire_at(start: NaiveDateTime, minutes_before: i64) -> Option<NaiveDateTime> {
-    let offset = Duration::try_minutes(minutes_before)?;
-    start.checked_sub_signed(offset)
-}
-
-/// 通知の発火時刻が、前回チェックした時刻から今回のチェックまでの間 (`[last_checked, now)`)
-/// に入っているか。固定長の窓ではなく実際に経過した時間で判定することで、1回の `run_once` が
-/// (対象が多い・Discord API が遅いなどで) 60秒を超えても、その間に発火時刻を迎えた通知を
-/// 取りこぼさない
-fn is_due(
-    start: NaiveDateTime,
-    minutes_before: i64,
-    last_checked: NaiveDateTime,
-    now: NaiveDateTime,
-) -> bool {
-    let Some(fire) = fire_at(start, minutes_before) else {
-        return false;
-    };
-    fire >= last_checked && fire < now
-}
-
 /// embed かフォールバックのプレーンテキストのいずれかが実際に届いたら true。
 /// チャンネル削除・権限剥奪など再試行しても直らない Discord API エラーの場合も、
 /// これ以上 last_checked を止めて他ギルドの通知まで巻き込まないよう true (処理済み) を返す
@@ -448,7 +461,7 @@ async fn send_notification(
     http: &serenity::Http,
     channel_id: ChannelId,
     event: &Event,
-    notification: Notification,
+    headline: &str,
     start: NaiveDateTime,
     end: NaiveDateTime,
     links: &NotificationLinks,
@@ -475,7 +488,7 @@ async fn send_notification(
     } else {
         event
     };
-    let embed = build_embed(event, notification, start, end, links);
+    let embed = build_embed(event, headline, start, end, links);
     let (mentions, allowed) =
         crate::models::notification_mentions::message_mentions(&event.notification_mentions);
     let result = channel_id
@@ -494,7 +507,7 @@ async fn send_notification(
             channel_id = channel_id.get(),
             "failed to send notification embed, falling back to plain text"
         );
-        let content = build_plain_text(event, notification, start, end, links);
+        let content = build_plain_text(event, headline, start, end, links);
         let content = if mentions.is_empty() {
             content
         } else {
@@ -555,13 +568,9 @@ fn is_permanent_error_code(code: isize) -> bool {
     PERMANENT_DISCORD_ERROR_CODES.contains(&code)
 }
 
+/// 時間指定の予定の見出し。
 /// 「以下の予定が開催されます」(開始時刻通知) / 「30分後に以下の予定が開催されます」(事前通知)
-#[cfg(test)]
-fn author_text(notification: Notification) -> String {
-    author_text_localized(notification, crate::i18n::Locale::Ja)
-}
-
-fn author_text_localized(notification: Notification, locale: crate::i18n::Locale) -> String {
+fn headline(notification: Notification, locale: crate::i18n::Locale) -> String {
     if locale == crate::i18n::Locale::En {
         return if notification.num == 0 {
             "The following event is starting".into()
@@ -579,6 +588,49 @@ fn author_text_localized(notification: Notification, locale: crate::i18n::Locale
             "{}に以下の予定が開催されます",
             notification.to_string().replace('前', "後")
         )
+    }
+}
+
+/// 終日予定の見出し (#548)。「今日は以下の予定があります」「3日後に以下の予定があります」
+///
+/// 終日予定には開始の時刻が無いので、「1時間後に」ではなく、送る日から予定の初日までの日数で書く。
+/// 発火の日ではなく送る日を見るのは、日付をまたいで送るとき (23:59 の通知や送信のやり直し) に
+/// 「明日は」が 1 日ずれないようにするため。
+///
+/// 時間・分で指定した事前通知は、当日の通知や「1日前」と同じ日に届くことがある。日数だけだと同じ文が
+/// 2 回届いて二重送信に見えるので、どの通知かを添える
+fn all_day_headline(
+    notification: Notification,
+    sent_on: NaiveDate,
+    starts_on: NaiveDate,
+    locale: crate::i18n::Locale,
+) -> String {
+    use crate::i18n::Locale;
+
+    let days = (starts_on - sent_on).num_days().max(0);
+    let (count, unit_ja, unit_en) = if days % 7 == 0 {
+        (days / 7, "週間", "week")
+    } else {
+        (days, "日", "day")
+    };
+    let headline = match (days, locale) {
+        (0, Locale::Ja) => "今日は以下の予定があります".to_owned(),
+        (1, Locale::Ja) => "明日は以下の予定があります".to_owned(),
+        (_, Locale::Ja) => format!("{count}{unit_ja}後に以下の予定があります"),
+        (0, Locale::En) => "The following event starts today".to_owned(),
+        (1, Locale::En) => "The following event starts tomorrow".to_owned(),
+        (_, Locale::En) => format!(
+            "The following event starts in {count} {unit_en}{}",
+            if count == 1 { "" } else { "s" }
+        ),
+    };
+    if notification.total_minutes() % (24 * 60) == 0 {
+        return headline;
+    }
+    let reminder = notification.localized(locale);
+    match locale {
+        Locale::Ja => format!("{headline} ({reminder}の通知)"),
+        Locale::En => format!("{headline} (reminder set for {reminder})"),
     }
 }
 
@@ -622,7 +674,7 @@ impl NotificationLinks {
 
 fn build_embed(
     event: &Event,
-    notification: Notification,
+    headline: &str,
     start: NaiveDateTime,
     end: NaiveDateTime,
     links: &NotificationLinks,
@@ -633,10 +685,7 @@ fn build_embed(
         .title(&event.name)
         .url(&links.calendar)
         .colour(color)
-        .author(serenity::CreateEmbedAuthor::new(author_text_localized(
-            notification,
-            links.locale,
-        )))
+        .author(serenity::CreateEmbedAuthor::new(headline))
         .field(
             links.locale.text("日時", "Date/time"),
             crate::datetime::format_date_range_localized(
@@ -659,7 +708,7 @@ fn build_embed(
 /// embed の送信に失敗したとき用のプレーンテキスト版
 fn build_plain_text(
     event: &Event,
-    notification: Notification,
+    headline: &str,
     start: NaiveDateTime,
     end: NaiveDateTime,
     links: &NotificationLinks,
@@ -667,11 +716,7 @@ fn build_plain_text(
     use std::fmt::Write as _;
 
     let mut content = String::new();
-    let _ = writeln!(
-        content,
-        ":bell: {}\n",
-        author_text_localized(notification, links.locale)
-    );
+    let _ = writeln!(content, ":bell: {headline}\n");
     let _ = writeln!(content, "**{}**", event.name);
     if let Some(description) = &event.description {
         let _ = writeln!(content, "{}\n", description);
@@ -717,6 +762,35 @@ mod tests {
 
     fn dt(s: &str) -> NaiveDateTime {
         s.parse().unwrap()
+    }
+
+    /// `from` から 1 分間の判定窓 (終日予定の通知時刻を設定したギルドは無い)
+    fn one_minute_from(from: NaiveDateTime) -> Tick {
+        tick(from, from + Duration::minutes(1))
+    }
+
+    fn tick(last_checked: NaiveDateTime, now: NaiveDateTime) -> Tick {
+        Tick {
+            last_checked,
+            now,
+            all_day_times: HashMap::new(),
+        }
+    }
+
+    /// 時間指定の予定の `minutes_before` 分前の通知が、判定窓 `[last_checked, now)` に入るか
+    fn is_due(
+        start: NaiveDateTime,
+        minutes_before: i64,
+        last_checked: NaiveDateTime,
+        now: NaiveDateTime,
+    ) -> bool {
+        let timing = EventTiming {
+            start_at: start,
+            is_all_day: false,
+            created_at: start,
+        };
+        all_day_notifications::fire_at(&timing, minutes_before, &AllDayTimes::default())
+            .is_some_and(|fire| tick(last_checked, now).contains(fire))
     }
 
     #[sqlx::test(migrations = "../api/migrations")]
@@ -766,8 +840,7 @@ mod tests {
                 &http,
                 &data,
                 &event,
-                start,
-                start + Duration::minutes(1),
+                &one_minute_from(start),
                 &mut sent,
                 &mut failures
             )
@@ -787,8 +860,7 @@ mod tests {
                 &http,
                 &data,
                 &event,
-                start,
-                start + Duration::minutes(1),
+                &one_minute_from(start),
                 &mut sent,
                 &mut failures
             )
@@ -860,8 +932,7 @@ mod tests {
                     &http,
                     &data,
                     stale,
-                    start,
-                    start + Duration::minutes(1),
+                    &one_minute_from(start),
                     &mut sent,
                     &mut failures
                 )
@@ -882,8 +953,7 @@ mod tests {
                 &http,
                 &data,
                 &kept,
-                start,
-                start + Duration::minutes(1),
+                &one_minute_from(start),
                 &mut sent,
                 &mut failures
             )
@@ -953,7 +1023,7 @@ mod tests {
         crate::recurring_events::replenish(&pool, replenish_at)
             .await
             .unwrap();
-        let events = events::list_all_future(&pool, now).await.unwrap();
+        let events = events::list_notifiable(&pool, now).await.unwrap();
         assert_eq!(events.len(), 3);
         let data = Data {
             pool: pool.clone(),
@@ -978,8 +1048,7 @@ mod tests {
                     &http,
                     &data,
                     event,
-                    fire,
-                    fire + Duration::minutes(1),
+                    &one_minute_from(fire),
                     &mut sent,
                     &mut failures
                 )
@@ -993,8 +1062,7 @@ mod tests {
                     &http,
                     &data,
                     event,
-                    fire,
-                    fire + Duration::minutes(1),
+                    &one_minute_from(fire),
                     &mut sent,
                     &mut failures
                 )
@@ -1016,20 +1084,6 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(count, 2);
-    }
-
-    #[test]
-    fn fire_at_computes_minutes_before_start() {
-        let start = dt("2026-08-23T10:00:00");
-        assert_eq!(fire_at(start, 30), Some(dt("2026-08-23T09:30:00")));
-        assert_eq!(fire_at(start, 0), Some(start));
-    }
-
-    #[test]
-    fn fire_at_returns_none_on_overflow() {
-        let start = dt("2026-08-23T10:00:00");
-        assert_eq!(fire_at(start, i64::MAX), None);
-        assert_eq!(fire_at(start, i64::MIN), None);
     }
 
     #[test]
@@ -1196,6 +1250,247 @@ mod tests {
         assert_eq!(without_start_notification(due.clone(), &explicit), due);
     }
 
+    /// 終日予定の通知時刻 (#548) を `changes` (変更日時, 時刻) のように変えてきたギルド "123" の判定窓
+    fn tick_with_all_day_times(last_checked: &str, now: &str, changes: &[(&str, &str)]) -> Tick {
+        let times = AllDayTimes::new(
+            changes
+                .iter()
+                .map(|(at, time)| (dt(at), time.parse().unwrap()))
+                .collect(),
+        );
+        Tick {
+            all_day_times: HashMap::from([("123".to_owned(), times)]),
+            ..tick(dt(last_checked), dt(now))
+        }
+    }
+
+    fn all_day_event(start: &str, notifications: serde_json::Value) -> Event {
+        Event {
+            is_all_day: true,
+            start_at: dt(start),
+            end_at: dt(start),
+            created_at: dt("2026-08-01T00:00:00"),
+            notifications,
+            ..sample_event()
+        }
+    }
+
+    #[test]
+    fn all_day_events_are_due_at_the_guild_time_and_timed_events_are_not_moved() {
+        let changes = [("2026-08-01T12:00:00", "09:00:00")];
+        let hour = serde_json::json!([{ "num": 1, "unit": "hours" }]);
+        let event = all_day_event("2026-08-23T00:00:00", hour.clone());
+        let fires = |event: &Event, from: &str, to: &str| -> Vec<NaiveDateTime> {
+            due_notifications(event, &tick_with_all_day_times(from, to, &changes))
+                .into_iter()
+                .map(|(_, fire)| fire)
+                .collect()
+        };
+        // 0:00 基準なら届いていた前日の 23:00 と当日の 0:00 には送らず、8:00 と 9:00 に送る
+        assert!(fires(&event, "2026-08-22T00:00:00", "2026-08-23T08:00:00").is_empty());
+        assert_eq!(
+            fires(&event, "2026-08-23T08:00:00", "2026-08-23T09:01:00"),
+            [dt("2026-08-23T08:00:00"), dt("2026-08-23T09:00:00")]
+        );
+        // 設定の無いギルドは 0:00 のまま
+        let other = Event {
+            guild_id: "456".to_owned(),
+            ..event
+        };
+        assert_eq!(
+            fires(&other, "2026-08-22T00:00:00", "2026-08-24T00:00:00"),
+            [dt("2026-08-22T23:00:00"), dt("2026-08-23T00:00:00")]
+        );
+        // 時間指定の予定は動かない
+        let timed = Event {
+            notifications: hour,
+            ..sample_event()
+        };
+        assert_eq!(
+            fires(&timed, "2026-08-22T00:00:00", "2026-08-24T00:00:00"),
+            [dt("2026-08-23T09:00:00"), dt("2026-08-23T10:00:00")]
+        );
+    }
+
+    #[test]
+    fn notifications_that_fall_on_the_same_moment_after_a_change_are_sent_once() {
+        // 8/22 の 23:30 に 9:00 → 8:00。「1時間前」は変更前の 9:00 から数えて 8/23 の 8:00、
+        // 当日の通知は新しい 8:00 で、同じ時刻になる
+        let tick = tick_with_all_day_times(
+            "2026-08-23T08:00:00",
+            "2026-08-23T08:01:00",
+            &[
+                ("2026-08-01T12:00:00", "09:00:00"),
+                ("2026-08-22T23:30:00", "08:00:00"),
+            ],
+        );
+        let event = all_day_event(
+            "2026-08-23T00:00:00",
+            serde_json::json!([{ "num": 1, "unit": "hours" }]),
+        );
+        let due = due_notifications(&event, &tick);
+        let hour_before = Notification::new(1, NotificationUnit::Hours);
+        assert_eq!(due, [(hour_before, dt("2026-08-23T08:00:00"))]);
+        // 開始時刻の通知を止めているギルドでも、予定に保存された「1時間前」は残る
+        assert_eq!(
+            without_start_notification(due.clone(), &event.notifications()),
+            due
+        );
+    }
+
+    #[test]
+    fn all_day_headlines_count_the_days_until_the_event() {
+        use crate::i18n::Locale::{En, Ja};
+        use NotificationUnit::{Days, Hours, Minutes, Weeks};
+        let date = |s: &str| s.parse::<NaiveDate>().unwrap();
+        for (num, unit, sent_on, ja, en) in [
+            (
+                0,
+                Minutes,
+                "2026-08-23",
+                "今日は以下の予定があります",
+                "The following event starts today",
+            ),
+            (
+                1,
+                Days,
+                "2026-08-22",
+                "明日は以下の予定があります",
+                "The following event starts tomorrow",
+            ),
+            (
+                3,
+                Days,
+                "2026-08-20",
+                "3日後に以下の予定があります",
+                "The following event starts in 3 days",
+            ),
+            (
+                1,
+                Weeks,
+                "2026-08-16",
+                "1週間後に以下の予定があります",
+                "The following event starts in 1 week",
+            ),
+            (
+                14,
+                Days,
+                "2026-08-09",
+                "2週間後に以下の予定があります",
+                "The following event starts in 2 weeks",
+            ),
+            // 当日の通知や「1日前」と同じ日に届くものは、どの通知かを添える
+            (
+                1,
+                Hours,
+                "2026-08-23",
+                "今日は以下の予定があります (1時間前の通知)",
+                "The following event starts today (reminder set for 1 hour before)",
+            ),
+            (
+                30,
+                Minutes,
+                "2026-08-22",
+                "明日は以下の予定があります (30分前の通知)",
+                "The following event starts tomorrow (reminder set for 30 minutes before)",
+            ),
+            // 送信が日付をまたいだら、送る日から数える。予定の日を過ぎても「-1日後」にはしない
+            (
+                1,
+                Days,
+                "2026-08-23",
+                "今日は以下の予定があります",
+                "The following event starts today",
+            ),
+            (
+                0,
+                Minutes,
+                "2026-08-24",
+                "今日は以下の予定があります",
+                "The following event starts today",
+            ),
+        ] {
+            let notification = Notification::new(num, unit);
+            for (locale, expected) in [(Ja, ja), (En, en)] {
+                assert_eq!(
+                    all_day_headline(notification, date(sent_on), date("2026-08-23"), locale),
+                    expected
+                );
+            }
+        }
+    }
+
+    /// 終日予定は 0:00 を過ぎても、設定した時刻に Discord と端末への通知が出る (#548)
+    #[sqlx::test(migrations = "../api/migrations")]
+    async fn all_day_events_of_today_are_notified_at_the_chosen_time(pool: sqlx::PgPool) {
+        sqlx::raw_sql("INSERT INTO guilds (guild_id, name) VALUES ('111', 'テスト'); INSERT INTO event_settings (guild_id, channel_id) VALUES ('111', '222'); INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, device_name) VALUES ('user', 'https://fcm.googleapis.com/test', 'test', 'test', '端末'); INSERT INTO guild_all_day_notification_times (guild_id, changed_at, notification_time) VALUES ('111', '2026-09-01 12:00:00', '09:00')")
+            .execute(&pool).await.unwrap();
+        let start = dt("2026-09-07T00:00:00");
+        let event = events::create(
+            &pool,
+            &events::NewEvent {
+                guild_id: "111",
+                name: "終日",
+                description: None,
+                location: None,
+                notifications: &[],
+                color: "#0000ff",
+                is_all_day: true,
+                start_at: start,
+                // 複数日でも初日を基準にする
+                end_at: start + Duration::days(2),
+                created_at: start,
+                created_by: "333",
+            },
+        )
+        .await
+        .unwrap();
+        let data = Data {
+            pool: pool.clone(),
+            site_base_url: "https://example.com".into(),
+            log_channel_id: None,
+            invite_url: String::new(),
+            support_guild_id: None,
+            guild_sync: Default::default(),
+            tasks_started: Default::default(),
+            presence_tasks: Default::default(),
+        };
+        let http = serenity::HttpBuilder::new("test")
+            .proxy("http://127.0.0.1:1")
+            .ratelimiter_disabled(true)
+            .build();
+        let mut sent = HashSet::new();
+        let mut failures = HashMap::new();
+        let nine = dt("2026-09-07T09:00:00");
+        for (from, due) in [
+            (start, false),
+            (nine, true),
+            (nine + Duration::days(1), false),
+        ] {
+            let tick = Tick {
+                all_day_times: all_day_notifications::load_all(&pool).await.unwrap(),
+                ..one_minute_from(from)
+            };
+            // 9:00 の時点でも候補に入る (0:00 に始まった予定として外さない)
+            let candidates = events::list_notifiable(&pool, from).await.unwrap();
+            for candidate in &candidates {
+                notify_for_event(&http, &data, candidate, &tick, &mut sent, &mut failures).await;
+            }
+            assert_eq!(
+                failures.remove(&(event.id, nine)).is_some(),
+                due,
+                "{from} からの 1 分間"
+            );
+            assert!(failures.is_empty());
+        }
+        let outbox: Vec<(NaiveDateTime, NaiveDateTime)> =
+            sqlx::query_as("SELECT fire_at, start_at FROM push_outbox")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(outbox, [(nine, start)]);
+    }
+
     #[test]
     fn dedup_notifications_keeps_only_the_first_occurrence() {
         let notifications = vec![
@@ -1302,17 +1597,18 @@ mod tests {
     }
 
     #[test]
-    fn author_text_distinguishes_start_time_from_advance_notice() {
+    fn headline_distinguishes_start_time_from_advance_notice() {
+        let locale = crate::i18n::Locale::Ja;
         assert_eq!(
-            author_text(Notification::new(0, NotificationUnit::Minutes)),
+            headline(Notification::new(0, NotificationUnit::Minutes), locale),
             "以下の予定が開催されます"
         );
         assert_eq!(
-            author_text(Notification::new(30, NotificationUnit::Minutes)),
+            headline(Notification::new(30, NotificationUnit::Minutes), locale),
             "30分後に以下の予定が開催されます"
         );
         assert_eq!(
-            author_text(Notification::new(1, NotificationUnit::Days)),
+            headline(Notification::new(1, NotificationUnit::Days), locale),
             "1日後に以下の予定が開催されます"
         );
     }
@@ -1403,15 +1699,15 @@ mod tests {
     fn english_notification_units_and_links_are_localized() {
         let locale = crate::i18n::Locale::En;
         assert_eq!(
-            author_text_localized(Notification::new(1, NotificationUnit::Hours), locale),
+            headline(Notification::new(1, NotificationUnit::Hours), locale),
             "The following event starts in 1 hour"
         );
         assert_eq!(
-            author_text_localized(Notification::new(2, NotificationUnit::Days), locale),
+            headline(Notification::new(2, NotificationUnit::Days), locale),
             "The following event starts in 2 days"
         );
         assert_eq!(
-            author_text_localized(Notification::new(0, NotificationUnit::Minutes), locale),
+            headline(Notification::new(0, NotificationUnit::Minutes), locale),
             "The following event is starting"
         );
         let mut links =
@@ -1434,26 +1730,28 @@ mod tests {
     #[test]
     fn notification_embed_and_plain_text_include_dates_and_links() {
         let mut event = sample_event();
-        let notification = Notification::new(30, NotificationUnit::Minutes);
+        let headline = "30分後に以下の予定が開催されます";
         for token in [None, Some("published-token")] {
             let links = NotificationLinks::new("https://discalendar.app", &event, token);
             let embed = serde_json::to_value(build_embed(
                 &event,
-                notification,
+                headline,
                 event.start_at,
                 event.end_at,
                 &links,
             ))
             .unwrap();
             assert_eq!(embed["url"], links.calendar);
+            assert_eq!(embed["author"]["name"], headline);
             assert_eq!(
                 embed["fields"][0]["value"],
                 "<t:1787446800:F> - <t:1787452200:F> (<t:1787446800:R>)"
             );
-            let text = build_plain_text(&event, notification, event.start_at, event.end_at, &links);
+            let text = build_plain_text(&event, headline, event.start_at, event.end_at, &links);
             assert!(text.contains(embed["fields"][0]["value"].as_str().unwrap()));
             assert!(text.contains(&links.calendar));
             assert!(text.contains("会議室 A"));
+            assert!(text.contains(headline));
             assert_eq!(embed["fields"][1]["name"], "場所");
             assert_eq!(text.contains("詳細を見る"), token.is_some());
             if let Some(url) = &links.share {
@@ -1463,7 +1761,7 @@ mod tests {
         event.name = "@everyone @here".into();
         event.description = Some("<@123> <@!123> <@&456>".into());
         let links = NotificationLinks::new("https://discalendar.app", &event, None);
-        let text = build_plain_text(&event, notification, event.start_at, event.end_at, &links);
+        let text = build_plain_text(&event, headline, event.start_at, event.end_at, &links);
         assert!(
             !text.contains("@everyone")
                 && !text.contains("@here")

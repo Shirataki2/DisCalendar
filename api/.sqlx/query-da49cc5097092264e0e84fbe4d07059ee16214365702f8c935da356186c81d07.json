@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO guild_all_day_notification_times (guild_id, changed_at, notification_time) VALUES ($1, $2, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamp",
+        "Time"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "da49cc5097092264e0e84fbe4d07059ee16214365702f8c935da356186c81d07"
+}

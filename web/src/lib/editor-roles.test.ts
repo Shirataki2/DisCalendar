@@ -13,6 +13,7 @@ test("編集ロールは変更時だけ送り、空配列で解除する", () =>
     restricted: true,
     editor_role_ids: ["123"],
     notify_at_start: true,
+    all_day_notification_time: "00:00",
     default_notifications: [],
     notification_channel_id: null,
     locale: "ja",

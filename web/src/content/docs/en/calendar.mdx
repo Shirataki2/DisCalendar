@@ -84,7 +84,7 @@ The editor has three tabs: **Basic** for event details and Discord sync; **Repea
 | Title | Required; up to 32 characters |
 | Start and end dates and times | New duration follows personal defaults unless a range was selected. Moving the start date after the end date moves the end date to the same day without changing times. An end before the start is rejected. |
 | Repeat | Daily, weekly, every two weeks, monthly, or yearly, with an end date or count |
-| All day | Hides time inputs and uses dates only; the end date is included |
+| All day | Hides time inputs and uses dates only; the end date is included. Reminders follow the [reminder time for all-day events](/docs/initialize#all-day-notification-time) |
 | Color | Personal default for new events; choose a preset or custom color |
 | Reminders | Personal defaults, or server defaults if unspecified. Set a number of minutes, hours, days, or weeks before; up to 10 reminders. |
 | Reminder mentions | Up to 10 targets total: everyone, roles, or users. Choose roles from the list and add users by Discord user ID. |
@@ -175,6 +175,8 @@ When sync is enabled, images in **Files & sharing** show **Use as Discord cover*
 
 The bot posts embeds at the start time and each configured advance reminder time to the channel set in Server settings or `/init`. Start-time reminders can still be sent with no advance reminders; disable them in Server settings if desired. Server defaults initially include 1 day and 1 hour before, unless personal defaults override them.
 
+Reminders for **all-day events** are based on **Reminder time for all-day events** in Server settings (00:00 by default). With 09:00, for example, the on-the-day reminder arrives at 09:00, 1 day before at 09:00 the day before, and 1 hour before at 08:00 on the day. Events lasting several days use the first day. See [Reminder time for all-day events](/docs/initialize#all-day-notification-time).
+
 <Callout type="warning">
 Configure a reminder channel first; see [Initial setup](/docs/initialize).
 </Callout>
@@ -188,7 +190,7 @@ Configure a reminder channel first; see [Initial setup](/docs/initialize).
 
 The choices in steps 2 and 3 apply to all devices.
 
-Event reminders include the title, start time in JST, and server name at start time and advance reminder times. Disabling server start-time reminders also disables those push reminders. A Discord reminder channel is not required. Opening a notification shows the event's details in the calendar; notifications for the same event are grouped on the device.
+Event reminders include the title, start time in JST, and server name at start time and advance reminder times. All-day events use the same time as Discord reminders. Disabling server start-time reminders also disables those push reminders. A Discord reminder channel is not required. Opening a notification shows the event's details in the calendar; notifications for the same event are grouped on the device.
 
 On iPhone / iPad, use an app added to the Home Screen on iOS 16.4 or later. If notifications were blocked, allow them in browser site settings. Focus modes and power-saving settings may delay delivery.
 

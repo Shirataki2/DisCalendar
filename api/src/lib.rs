@@ -7,6 +7,8 @@
 //! - 管理コンソール (`/admin/*`): `ADMIN_DISCORD_USER_IDS` に含まれるユーザーだけが使える (`admin` モジュール)
 
 pub mod admin;
+#[path = "../../shared/all_day_notifications.rs"]
+pub mod all_day_notifications;
 pub mod attachments;
 pub mod auth;
 pub mod auth_cleanup;

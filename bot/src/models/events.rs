@@ -200,9 +200,12 @@ pub async fn list_future(
     .await
 }
 
-/// `now` 以降に始まる予定を全ギルド横断で取得する
-/// (旧 Bot の `find_all_future_events` と同じく `start_at >= now`。通知タスクが使う)
-pub async fn list_all_future(pool: &PgPool, now: NaiveDateTime) -> sqlx::Result<Vec<Event>> {
+/// `since` 以降に届ける通知がありうる予定を、全ギルド横断で取得する (通知タスクが使う)。
+///
+/// 通知は開始時刻より後には届かないので、`since` 以降に始まる予定だけを見ればよい。ただし終日予定は
+/// 「終日予定の通知時刻」(#548) の分だけ 0:00 より後に届くので、1 日前までに始まったものも含める
+/// (時刻は 24:00 より前なので、実際に届くかは呼び出し側が発火時刻で判定する)
+pub async fn list_notifiable(pool: &PgPool, since: NaiveDateTime) -> sqlx::Result<Vec<Event>> {
     sqlx::query_as!(
         Event,
         r#"
@@ -210,9 +213,12 @@ pub async fn list_all_future(pool: &PgPool, now: NaiveDateTime) -> sqlx::Result<
                l.entity_type AS "discord_entity_type?", l.channel_id AS "discord_channel_id?"
         FROM events e
         LEFT JOIN event_discord_links l ON l.event_id = e.id
-        WHERE e.deleted_at IS NULL AND e.start_at >= $1 ORDER BY e.start_at, e.id
+        WHERE e.deleted_at IS NULL
+          AND e.start_at >= $1::timestamp - INTERVAL '1 day'
+          AND (e.is_all_day OR e.start_at >= $1)
+        ORDER BY e.start_at, e.id
         "#,
-        now
+        since
     )
     .fetch_all(pool)
     .await
