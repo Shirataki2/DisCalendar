@@ -3,6 +3,7 @@
 import { CheckIcon, ChevronsUpDownIcon, SettingsIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import { ChannelAlertBanner } from "@/components/channel-alert-banner";
 import { DonationNotice } from "@/components/donation-notice";
 import { EventCalendar } from "@/components/event-calendar";
 import { FirstEventGuide } from "@/components/first-event-guide";
@@ -108,6 +109,7 @@ export function GuildDashboard({
           </Link>
         </div>
       </div>
+      <ChannelAlertBanner guildId={guildId} settingsHref={settingsHref} />
       <EventCalendar
         guildName={guild.name ?? guildId}
         guildId={guildId}
