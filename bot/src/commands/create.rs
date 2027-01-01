@@ -320,8 +320,8 @@ fn quick_input(
     let time = date_phrases::parse_time(time)?;
     if duration.is_some_and(|minutes| !date_phrases::DURATION_MINUTES.contains(&minutes)) {
         return Err(crate::user_error!(
-            "所要時間は 1〜10080 分（7 日）の整数で指定してください。省略すると 60 分です",
-            "Duration must be a whole number from 1 to 10080 minutes (7 days). Default: 60 minutes."
+            "所要時間は 1〜10080 分（7 日）の整数で指定してください。省略すると 60 分、時刻を範囲で書いたときはその長さです",
+            "Duration must be a whole number from 1 to 10080 minutes (7 days). Default: 60 minutes, or the length of the time range."
         ));
     }
     if let (Some(range), Some(minutes)) = (time.minutes, duration)

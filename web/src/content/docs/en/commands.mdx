@@ -52,7 +52,7 @@ Unrecognized or ambiguous fields remain blank. Submit the form within five minut
 
 Confirmations, results, and errors are visible only to you. The result title opens the new event's details. The description includes a link to the original message, without copying its body; only people with Discord channel access can open it. The event is blue with no advance reminders, while start-time reminders follow server settings. When editing is restricted, permissions are checked when saving, as with `/create`.
 
-<h2 id="date-time-phrases">Writing dates and times</h2>
+## <span id="date-time-phrases" className="scroll-mt-20">Writing dates and times</span>
 
 `/quick` and **Create event** read the following formats. Full-width digits and symbols also work.
 
@@ -71,8 +71,8 @@ Confirmations, results, and errors are visible only to you. The result title ope
 - A date can include its weekday, such as `1/9(土)` or `2027-01-09 (Sat)`. It is not read if the date and weekday do not match.
 - When Discord is set to English, `1/9` is not read because it could mean January 9 or September 1. Write it as `2027-01-09`. A Japanese weekday, as in `1/9(土)`, makes it month/day.
 - Times use Japan Standard Time (JST), and dates are counted from the day you run the command, not the day the message was posted. Always review the date when using an old message.
-- To avoid creating events at the wrong time, nothing is read when there is more than one candidate (`Saturday or Sunday`), the date does not exist (`2/30`), or a day such as `今週の木曜` has already passed. The field stays blank in **Create event**, and `/quick` explains why.
-- AM and PM are not recognized. Write 9 PM as `21:00`.
+- To avoid creating events at the wrong time, nothing is read when there is more than one candidate (`Saturday or Sunday`), the date does not exist (`2027-02-30`), or a day such as `今週の木曜` has already passed. The field stays blank in **Create event**, and `/quick` explains why.
+- AM, PM, and month names such as `January 9` are not recognized. Write 9 PM as `21:00` and the date as `2027-01-09`.
 - Phrases such as `next Saturday` are read as `Saturday` in **Create event**, so check the date in the form.
 
 The confirmation message shows the start and end with the year and weekday.
