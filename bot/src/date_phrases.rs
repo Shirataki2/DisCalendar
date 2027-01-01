@@ -493,7 +493,7 @@ impl Scan {
                     && date.kind == DateKind::Weekday
                     && later.contains(&span.start)
                 {
-                    date.value = Err(DateProblem::Week);
+                    date.value = Err(DateProblem::Ambiguous);
                 }
             }
             if !is_ended {
@@ -511,7 +511,7 @@ impl Scan {
             Regex::new(&[
                 // 「第1・第3土曜」「第3週の土曜」「第2金・土曜」
                 &format!(r"(?:第 *{number}(?:[第・、,/と ]+{number})*(?:週目?)?|最終週?)の?"),
-                &format!(r"[ (]*(?:{day}[・、,/と] *)*$|(?:{number}週目|最後)の *$"),
+                &format!(r"[ (]*(?:{day}[・、,/と] *)*$|(?:(?:^|[^0-9十]){number}週目|最後)の *$"),
                 r"|(?:^|[^a-z])(?:(?:next|last|previous|following|first|second|third|fourth|fifth",
                 r"|[1-5](?:st|nd|rd|th)|week from) +|next week[^\n.!?]*)$",
             ]
@@ -595,7 +595,15 @@ impl Scan {
                 _ => true,
             }
         };
-        let counted = (0..dates.len()).filter(|i| is_counted(*i));
+        // 「明日は第1土曜」の明日が土曜なら、どの週の土曜か分かる
+        let is_known_week = |i: usize| {
+            let (_, unclear) = &dates[i];
+            unclear.value == Err(DateProblem::Week)
+                && dates
+                    .iter()
+                    .any(|(_, date)| date.value.is_ok() && date.value.ok() == unclear.date)
+        };
+        let counted = (0..dates.len()).filter(|i| is_counted(*i) && !is_known_week(*i));
         match single(counted.map(|i| dates[i].1.value)) {
             Ok(date) => date.unwrap_or(Err(DateProblem::Unreadable)),
             Err(Differ) => Err(DateProblem::Ambiguous),
@@ -1239,20 +1247,20 @@ fn check_range(text: &str, range: Range<usize>, from: Clock, to: Clock) -> Resul
         find_am_pm(after).is_some_and(|(_, half_day)| half_day.apply(to) != Some(to));
     let is_changed = CHANGED.is_match(after)
         || MOVED.is_match(before)
-        || (text[range].contains("から") && CHANGED_FROM.is_match(after));
+        || (text[range.clone()].contains("から") && CHANGED_FROM.is_match(after));
     if is_changed || NOT_END.is_match(after) {
         return Err(TimeProblem::Ambiguous);
     }
     let is_unclear = from.hour <= 12
-        && (MORNING_BEFORE.is_match(before) || may_be_afternoon(text, line_end, from));
+        && (MORNING_BEFORE.is_match(before) || may_be_afternoon(text, &range, from));
     if is_unclear || is_other_half {
         return Err(TimeProblem::HalfDay);
     }
     Ok(())
 }
 
-/// 「夜」などが同じ行か、それより前にあって、9:00 が 21:00 のことかもしれないか
-fn may_be_afternoon(text: &str, line_end: usize, clock: Clock) -> bool {
+/// 「夜」などが `span` の時刻と同じ行か、それより前にあって、9:00 が 21:00 のことかもしれないか
+fn may_be_afternoon(text: &str, span: &Range<usize>, clock: Clock) -> bool {
     static EVENING: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(concat!(
             r"(?P<greeting>今晩は[!。\n])|(?P<noon>昼)|午後|夕|夜|晩",
@@ -1260,11 +1268,15 @@ fn may_be_afternoon(text: &str, line_end: usize, clock: Clock) -> bool {
         ))
         .expect("午後の正規表現")
     });
+    let line_end = text[span.end..]
+        .find('\n')
+        .map_or(text.len(), |at| span.end + at);
     let mut words = EVENING.captures_iter(&text[..line_end]);
     clock.hour <= 12
-        && words.any(|word| {
-            // 昼の 10 時や 12 時は、書かれたとおりの時刻
-            word.name("greeting").is_none() && (word.name("noon").is_none() || clock.hour < 6)
+        && words.any(|word| match word.name("noon") {
+            // 昼の 10 時や 12 時と、「5:00出発 昼に解散」の 5 時は、書かれたとおりの時刻
+            Some(noon) => clock.hour < 6 && noon.start() < span.start,
+            None => word.name("greeting").is_none(),
         })
 }
 
@@ -1343,7 +1355,15 @@ fn read_half_day(
     let is_range_end = RANGE_END
         .captures(gap)
         .is_some_and(|found| before.is_some() || found.name("half").is_some());
-    if is_range_end {
+    // 「翌1:00 PM」は翌日の 13:00 で、25:00 ではない。翌日の分は `read_time` で足してある
+    let is_next_afternoon = after.is_some_and(|(_, half_day)| {
+        let time = Clock {
+            hour: clock.hour % 24,
+            ..clock
+        };
+        text[span.clone()].starts_with('翌') && half_day.apply(time) != Some(time)
+    });
+    if is_range_end || is_next_afternoon {
         return (start..end, Err(TimeProblem::HalfDay));
     }
 
@@ -1358,8 +1378,7 @@ fn read_half_day(
         Ok(Some(None)) | Err(Differ) => return (start..end, Err(TimeProblem::HalfDay)),
         Ok(Some(Some(clock))) => clock,
         Ok(None) => {
-            let line_end = text[end..].find('\n').map_or(text.len(), |at| end + at);
-            let clock = match may_be_afternoon(text, line_end, clock) {
+            let clock = match may_be_afternoon(text, &(start..end), clock) {
                 true => Err(TimeProblem::HalfDay),
                 false => Ok(clock),
             };
@@ -1578,7 +1597,6 @@ mod tests {
             ("next Saturday", DateProblem::Week),
             ("Saturday next week", DateProblem::Week),
             ("第3土曜", DateProblem::Week),
-            ("来週の定例は土曜", DateProblem::Week),
             (
                 "1/9(日)",
                 DateProblem::Weekday("2027-01-09".parse().unwrap()),

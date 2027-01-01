@@ -313,6 +313,8 @@
     {"text": "深夜25時", "time": "25:00", "minutes": null},
     {"text": "翌日の午前1時", "time": "25:00", "minutes": null},
     {"text": "翌日の夜9時", "time": null, "minutes": null},
+    {"text": "翌1:00 PM", "time": null, "minutes": null},
+    {"text": "翌1:00 AM", "time": "25:00", "minutes": null},
     {"text": "夜12時", "time": null, "minutes": null},
     {"text": "夜0時", "time": null, "minutes": null},
     {"text": "夜1時", "time": null, "minutes": null},
@@ -562,6 +564,12 @@
     {"text": "第3土曜(1/16)", "date": "2027-01-16", "time": null, "minutes": null},
     {"text": "第1土曜(2日)", "date": "2027-01-02", "time": null, "minutes": null},
     {"text": "22:00〜1:00 AM", "date": null, "time": "22:00", "minutes": 180},
-    {"text": "21:00〜23:00 PM", "date": null, "time": "21:00", "minutes": 120}
+    {"text": "21:00〜23:00 PM", "date": null, "time": "21:00", "minutes": 120},
+    {"text": "土曜 朝活 5:00〜7:00 昼に解散", "date": "2027-01-02", "time": "05:00", "minutes": 120},
+    {"text": "土曜 5:00出発 昼に解散", "date": "2027-01-02", "time": "05:00", "minutes": null},
+    {"text": "シーズン13週目の土曜 21時", "date": "2027-01-02", "time": "21:00", "minutes": null},
+    {"text": "明日は第1土曜なので21時から", "date": "2027-01-02", "time": "21:00", "minutes": null},
+    {"text": "tomorrow, the first Saturday, 21:00", "locale": "en", "date": "2027-01-02", "time": "21:00", "minutes": null},
+    {"text": "明日は休み。第2日曜21時から", "date": null, "time": "21:00", "minutes": null}
   ]
 }
