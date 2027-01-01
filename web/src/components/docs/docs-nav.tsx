@@ -17,17 +17,26 @@ export function DocsNav({ orientation }: Props) {
   const { t } = useLanguage();
   const pathname = usePathname();
   const vertical = orientation === "vertical";
+  const listRef = useRef<HTMLOListElement>(null);
   const activeRef = useRef<HTMLAnchorElement>(null);
 
-  // 横並び (スマホ) では現在のページが画面外に隠れがちなので、表示時にスクロールして見せる
+  // 横並び (スマホ) では現在のページが画面外に隠れがちなので、表示時に中央へ寄せて見せる。
+  // scrollIntoView はページ全体も動かし、URL の #id への移動を打ち消すので、一覧の横スクロールだけを変える
   useEffect(() => {
-    if (!vertical) {
-      activeRef.current?.scrollIntoView({ inline: "center", block: "nearest" });
-    }
+    const list = listRef.current;
+    const active = activeRef.current;
+    if (vertical || !list || !active) return;
+    const listRect = list.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    list.scrollLeft +=
+      activeRect.left +
+      activeRect.width / 2 -
+      (listRect.left + listRect.width / 2);
   }, [vertical]);
   return (
     <nav aria-label={t("使い方の目次")}>
       <ol
+        ref={listRef}
         className={cn(
           "flex gap-1 text-sm",
           vertical

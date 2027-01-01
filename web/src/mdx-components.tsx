@@ -1,6 +1,6 @@
 import type { MDXComponents } from "mdx/types";
-import Link from "next/link";
 import type { ComponentPropsWithoutRef } from "react";
+import { ContentLink } from "@/components/docs/content-link";
 
 // @next/mdx が MDX の描画に使うコンポーネントの対応表 (App Router では必須のファイル)。
 // docs (src/content/docs/*.mdx) の見出し・段落・リンクなどをサイトの配色に合わせる。
@@ -9,11 +9,11 @@ import type { ComponentPropsWithoutRef } from "react";
 function Anchor({ href, children, ...rest }: ComponentPropsWithoutRef<"a">) {
   const className =
     "text-indigo-300 underline underline-offset-4 transition-colors hover:text-indigo-200";
-  if (href?.startsWith("/")) {
+  if (href?.startsWith("/") || href?.startsWith("#")) {
     return (
-      <Link href={href} className={className} {...rest}>
+      <ContentLink href={href} className={className} {...rest}>
         {children}
-      </Link>
+      </ContentLink>
     );
   }
   return (
@@ -29,22 +29,40 @@ function Anchor({ href, children, ...rest }: ComponentPropsWithoutRef<"a">) {
   );
 }
 
-const components = {
-  h2: (props) => (
+// 見出し。scroll-mt-20 は、#id で開いたときに固定ヘッダ (SiteHeader) の下へ隠れないための余白。
+// リンク先にする見出しは本文に `<H2 id="...">見出し</H2>` と大文字で書く。MDX は `##` にだけこの装飾を当て、
+// 小文字の `<h2 id="...">` は素の HTML のまま出すので、装飾も余白も付かない (lib/docs-content.test.ts で検査する)
+function Heading2(props: ComponentPropsWithoutRef<"h2">) {
+  return (
     <h2
       className="mt-12 mb-4 scroll-mt-20 border-b border-white/10 pb-2 text-xl font-bold first:mt-0 sm:text-2xl"
       {...props}
     />
-  ),
-  h3: (props) => (
+  );
+}
+
+function Heading3(props: ComponentPropsWithoutRef<"h3">) {
+  return (
     <h3 className="mt-8 mb-3 scroll-mt-20 text-lg font-semibold" {...props} />
-  ),
-  h4: (props) => (
+  );
+}
+
+function Heading4(props: ComponentPropsWithoutRef<"h4">) {
+  return (
     <h4
       className="mt-6 mb-2 scroll-mt-20 text-base font-semibold text-neutral-300"
       {...props}
     />
-  ),
+  );
+}
+
+const components = {
+  h2: Heading2,
+  h3: Heading3,
+  h4: Heading4,
+  H2: Heading2,
+  H3: Heading3,
+  H4: Heading4,
   p: (props) => (
     <p className="my-4 leading-8 text-neutral-200 sm:text-[15px]" {...props} />
   ),
