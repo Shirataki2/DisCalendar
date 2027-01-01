@@ -1298,6 +1298,8 @@ impl HalfDay {
     /// 24 時間表記に直す。正午か夜中か、その日か翌日かが決まらなければ `None`
     fn apply(self, clock: Clock) -> Option<Clock> {
         let hour = match (self, clock.hour) {
+            // 「21:00 AM」は食い違う。25:00 は翌日の午前 1 時なので、午前と書いてもよい
+            (Self::Morning, 13..=23) => return None,
             (_, hour @ 13..) | (Self::Morning, hour @ ..=11) => hour,
             (Self::Noon, hour @ 6..) | (Self::Pm, hour @ 12) => hour,
             (Self::Noon | Self::Afternoon | Self::Pm, hour) if hour != 12 => hour + 12,
