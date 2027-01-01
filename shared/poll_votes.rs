@@ -49,9 +49,10 @@ pub async fn vote(
 /// メッセージには予定の今の日時を出すので、予定の書き込みと同じトランザクションで呼ぶ。
 /// 編集用の `version` は変えない
 pub async fn refresh_confirmed(conn: &mut PgConnection, event_ids: &[i32]) -> sqlx::Result<()> {
-    // discord_revision は UPDATE のトリガーが増やす
+    // 値は変えず、UPDATE のトリガーに discord_revision を増やさせる。列名を書かないのは、
+    // 投票メッセージの機能だけを戻して列が消えても、予定の書き込みが失敗しないようにするため
     sqlx::query(
-        "UPDATE schedule_polls SET discord_revision = discord_revision + 1 WHERE confirmed_event_id = ANY($1)",
+        "UPDATE schedule_polls SET confirmed_event_id = confirmed_event_id WHERE confirmed_event_id = ANY($1)",
     )
     .bind(event_ids)
     .execute(conn)
