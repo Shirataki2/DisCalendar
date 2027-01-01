@@ -414,7 +414,8 @@ fn payload(row: &Delivery) -> serde_json::Value {
     let time = event_time(Locale::resolve(&row.locale), row.start_at, row.is_all_day);
     serde_json::json!({
         "title": row.name, "body": format!("{}\n{}", row.guild_name, time),
-        "url": format!("/dashboard/{}?date={}", row.guild_id, row.start_at.date()),
+        // オリジンは付けない (Service Worker が自分のオリジンで開く)
+        "url": crate::dashboard_links::event_path(&row.guild_id, row.event_id, row.start_at),
         // 同じ予定の再試行・近接通知は端末上で1枚にまとめる。
         "tag": format!("event-{}", row.event_id)
     })
@@ -509,7 +510,7 @@ pub(crate) mod tests {
         let english = payload(&row);
         assert_eq!(english["title"], "予定");
         assert_eq!(english["body"], "サーバー\nDec 31, 2026 All day");
-        assert_eq!(english["url"], "/dashboard/111?date=2026-12-31");
+        assert_eq!(english["url"], "/dashboard/111?date=2026-12-31&event=1");
         assert_eq!(english["tag"], "event-1");
         row.locale = "fr".into();
         assert_eq!(payload(&row)["body"], "サーバー\n2026/12/31 終日");

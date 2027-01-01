@@ -22,7 +22,7 @@ const MAX_LINE_OCTETS: usize = 75;
 /// `UID` のドメイン部。環境 (本番 / staging / ローカル) に関わらず同じ予定は同じ UID にする
 const UID_DOMAIN: &str = "discalendar.app";
 
-/// ギルドの予定を 1 つの VCALENDAR にする。`site_base_url` はカレンダー画面へのリンク (`URL`) の起点、
+/// ギルドの予定を 1 つの VCALENDAR にする。`site_base_url` は予定の詳細へのリンク (`URL`) の起点、
 /// `generated_at` はこのフィードを作った時刻 (各 VEVENT の `DTSTAMP` になる)。
 ///
 /// `METHOD` は付けない。付けるなら Content-Type の `method` パラメータも同じ値にしなければならず
@@ -46,12 +46,17 @@ pub fn render_feed(
     push_line(&mut out, "REFRESH-INTERVAL;VALUE=DURATION:PT1H");
     push_line(&mut out, "X-PUBLISHED-TTL:PT1H");
     push_vtimezone(&mut out);
-    let dashboard_url = format!("{site_base_url}/dashboard/{}", guild.guild_id);
     let dtstamp = format_dtstamp(generated_at);
     for event in events {
+        let link = crate::dashboard_links::event_url(
+            site_base_url,
+            &event.guild_id,
+            event.id,
+            event.start_at,
+        );
         push_vevent(
             &mut out,
-            &VEvent::from_row(event, public_channel_ids, &dashboard_url),
+            &VEvent::from_row(event, public_channel_ids, &link),
             &dtstamp,
         );
     }
@@ -387,9 +392,8 @@ mod tests {
         // TEXT のエスケープ: ; , \ と改行
         assert!(lines.contains(&"DESCRIPTION:議題\\;\\n1\\, 2\\\\3".to_owned()));
         assert!(lines.contains(&"LOCATION:会議室\\, A\\;\\n2階".to_owned()));
-        assert!(
-            lines.contains(&"URL:https://discalendar.app/dashboard/782502586817314816".to_owned())
-        );
+        // 購読した側から、その予定の詳細を開ける (#542)
+        assert!(lines.contains(&format!("URL:{EVENT_LINK}")));
     }
 
     #[test]

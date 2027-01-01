@@ -156,10 +156,12 @@ async fn save(ctx: Context<'_>, validated: ValidatedEvent) -> Result<(), BotErro
 
     let mut embed = CreateEmbed::new()
         .title(&event.name)
-        .url(format!(
-            "{}/dashboard/{}",
-            ctx.data().site_base_url.trim_end_matches('/'),
-            guild_id
+        // 作った予定の詳細を開く (#542)
+        .url(crate::dashboard_links::event_url(
+            &ctx.data().site_base_url,
+            &event.guild_id,
+            event.id,
+            event.start_at,
         ))
         .colour(validated.color.rgb())
         .timestamp(Timestamp::now())

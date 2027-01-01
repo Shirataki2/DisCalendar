@@ -311,7 +311,7 @@ async fn notify_for_event(
             return false;
         }
     };
-    let mut links = NotificationLinks::new(&data.site_base_url, &event.guild_id, token.as_deref());
+    let mut links = NotificationLinks::new(&data.site_base_url, event, token.as_deref());
     links.locale = locale;
 
     let mut all_sent = all_enqueued;
@@ -582,7 +582,7 @@ fn author_text_localized(notification: Notification, locale: crate::i18n::Locale
     }
 }
 
-/// 通知から辿る URL。共有リンクは発行済みの場合だけ案内する。
+/// 通知から辿る URL。`calendar` はその予定の詳細を開く (#542)。共有リンクは発行済みの場合だけ案内する。
 struct NotificationLinks {
     calendar: String,
     share: Option<String>,
@@ -590,11 +590,17 @@ struct NotificationLinks {
 }
 
 impl NotificationLinks {
-    fn new(site_base_url: &str, guild_id: &str, token: Option<&str>) -> Self {
+    /// `event` は送信直前に引き直した予定を渡す (日時が古いと、リンクの日付も古くなる)
+    fn new(site_base_url: &str, event: &Event, token: Option<&str>) -> Self {
         let base = site_base_url.trim_end_matches('/');
         Self {
             locale: crate::i18n::Locale::Ja,
-            calendar: format!("{base}/dashboard/{guild_id}"),
+            calendar: crate::dashboard_links::event_url(
+                base,
+                &event.guild_id,
+                event.id,
+                event.start_at,
+            ),
             share: token.map(|token| format!("{base}/share/{token}")),
         }
     }
@@ -1339,16 +1345,39 @@ mod tests {
             "<t:1787490000:F> - <t:1787500800:F> (<t:1787490000:R>)"
         );
     }
+    fn sample_event() -> Event {
+        Event {
+            id: 1,
+            guild_id: "123".to_owned(),
+            name: "定例".to_owned(),
+            description: Some("説明".to_owned()),
+            location: Some("会議室 A".to_owned()),
+            notifications: serde_json::json!([]),
+            notification_mentions: serde_json::json!([]),
+            color: "#2196F3".to_owned(),
+            is_all_day: false,
+            start_at: dt("2026-08-23T10:00:00"),
+            end_at: dt("2026-08-23T11:30:00"),
+            created_at: dt("2026-08-01T00:00:00"),
+            created_by: None,
+            updated_by: None,
+            updated_at: None,
+            discord_entity_type: None,
+            discord_channel_id: None,
+        }
+    }
+
     #[test]
-    fn notification_links_use_the_configured_site_and_optional_share_token() {
+    fn notification_links_open_the_event_and_include_an_issued_share_link() {
+        let event = sample_event();
         for base in [
             "https://staging.discalendar.app",
             "https://staging.discalendar.app/",
         ] {
-            let links = NotificationLinks::new(base, "123456789012345678", None);
+            let links = NotificationLinks::new(base, &event, None);
             assert_eq!(
                 links.calendar,
-                "https://staging.discalendar.app/dashboard/123456789012345678"
+                "https://staging.discalendar.app/dashboard/123?date=2026-08-23&event=1"
             );
             assert!(links.share.is_none());
             let row = serde_json::to_value(links.buttons()).unwrap();
@@ -1358,7 +1387,7 @@ mod tests {
             assert_eq!(row["components"][0]["style"], 5);
 
             let token = "a".repeat(64);
-            let links = NotificationLinks::new(base, "123456789012345678", Some(&token));
+            let links = NotificationLinks::new(base, &event, Some(&token));
             let row = serde_json::to_value(links.buttons()).unwrap();
             assert_eq!(row["components"].as_array().unwrap().len(), 2);
             assert_eq!(row["components"][1]["label"], "詳細を見る");
@@ -1385,7 +1414,8 @@ mod tests {
             author_text_localized(Notification::new(0, NotificationUnit::Minutes), locale),
             "The following event is starting"
         );
-        let mut links = NotificationLinks::new("https://example.com", "111", Some("test"));
+        let mut links =
+            NotificationLinks::new("https://example.com", &sample_event(), Some("test"));
         links.locale = locale;
         let buttons = serde_json::to_value(links.buttons()).unwrap();
         assert_eq!(buttons["components"][0]["label"], "Open calendar");
@@ -1403,28 +1433,10 @@ mod tests {
 
     #[test]
     fn notification_embed_and_plain_text_include_dates_and_links() {
-        let mut event = Event {
-            id: 1,
-            guild_id: "123".to_owned(),
-            name: "定例".to_owned(),
-            description: Some("説明".to_owned()),
-            location: Some("会議室 A".to_owned()),
-            notifications: serde_json::json!([]),
-            notification_mentions: serde_json::json!([]),
-            color: "#2196F3".to_owned(),
-            is_all_day: false,
-            start_at: dt("2026-08-23T10:00:00"),
-            end_at: dt("2026-08-23T11:30:00"),
-            created_at: dt("2026-08-01T00:00:00"),
-            created_by: None,
-            updated_by: None,
-            updated_at: None,
-            discord_entity_type: None,
-            discord_channel_id: None,
-        };
+        let mut event = sample_event();
         let notification = Notification::new(30, NotificationUnit::Minutes);
         for token in [None, Some("published-token")] {
-            let links = NotificationLinks::new("https://discalendar.app", &event.guild_id, token);
+            let links = NotificationLinks::new("https://discalendar.app", &event, token);
             let embed = serde_json::to_value(build_embed(
                 &event,
                 notification,
@@ -1450,7 +1462,7 @@ mod tests {
         }
         event.name = "@everyone @here".into();
         event.description = Some("<@123> <@!123> <@&456>".into());
-        let links = NotificationLinks::new("https://discalendar.app", &event.guild_id, None);
+        let links = NotificationLinks::new("https://discalendar.app", &event, None);
         let text = build_plain_text(&event, notification, event.start_at, event.end_at, &links);
         assert!(
             !text.contains("@everyone")

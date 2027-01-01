@@ -63,9 +63,23 @@ fn discord_payload(kind: &str, event: &Value, site: &str) -> Value {
     json!({"allowed_mentions": {"parse": []}, "embeds": [{
         "title": event["name"], "description": event["description"], "color": color,
         "author": {"name": title},
-        "url": format!("{}/dashboard/{}", site.trim_end_matches('/'), event["guild_id"].as_str().unwrap_or("")),
+        "url": discord_payload_url(kind, event, site),
         "fields": [{"name": "日時", "value": dates}]
     }]})
+}
+
+/// 埋め込みのリンク先。作成・変更は予定の詳細、削除は開ける予定が無いのでサーバーのカレンダー (#542)
+fn discord_payload_url(kind: &str, event: &Value, site: &str) -> String {
+    let guild_id = event["guild_id"].as_str().unwrap_or("");
+    // `event` は DB の行を JSON にしたもので、id は数値
+    let id = event["id"].as_i64().and_then(|id| i32::try_from(id).ok());
+    let start_at = event["start_at"].as_str().and_then(|v| v.parse().ok());
+    match id.zip(start_at) {
+        Some((id, start_at)) if kind != "event.deleted" => {
+            crate::dashboard_links::event_url(site, guild_id, id, start_at)
+        }
+        _ => format!("{}/dashboard/{guild_id}", site.trim_end_matches('/')),
+    }
 }
 
 pub async fn run(pool: PgPool, site: String, discord: crate::discord::DiscordClient) {
@@ -234,5 +248,42 @@ mod tests {
         ] {
             assert!(!discord_url(&reqwest::Url::parse(url).unwrap()));
         }
+    }
+
+    #[test]
+    fn discord_payload_links_to_the_event_except_for_deletions() {
+        let site = "https://discalendar.app/";
+        let event = json!({
+            "id": 42, "guild_id": "782502586817314816", "name": "定例", "description": null,
+            "color": "#2196F3", "is_all_day": false,
+            "start_at": "2026-10-01T00:30:00", "end_at": "2026-10-01T01:30:00",
+        });
+        let url = |kind: &str, event: &Value| {
+            discord_payload(kind, event, site)["embeds"][0]["url"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let calendar = "https://discalendar.app/dashboard/782502586817314816";
+        for kind in ["event.created", "event.updated"] {
+            assert_eq!(
+                url(kind, &event),
+                format!("{calendar}?date=2026-10-01&event=42")
+            );
+        }
+        // 削除された予定は開けないので、サーバーのカレンダーへ
+        assert_eq!(url("event.deleted", &event), calendar);
+        // ID か日時を読めないときも、開けないリンクにはしない
+        for key in ["id", "start_at"] {
+            let mut broken = event.clone();
+            broken[key] = Value::Null;
+            assert_eq!(url("event.updated", &broken), calendar);
+        }
+        // テスト送信は予定を持たない
+        assert!(
+            discord_payload("webhook.test", &Value::Null, site)
+                .get("embeds")
+                .is_none()
+        );
     }
 }

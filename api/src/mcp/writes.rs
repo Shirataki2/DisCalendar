@@ -492,7 +492,18 @@ async fn write(
         row.discord_scheduled_event_entity_type = None;
         row.discord_scheduled_event_channel_id = None;
     }
-    let mut result = json!({"request_id":user.request_id,"discord_event_id":linked,"database":"succeeded","discord":if desired || linked.is_some() { "unknown" } else { "not_required" },"event_id":event_id,"event":output_event(row)?,"url":format!("{}/dashboard/{}", state.site_base_url, input.guild_id)});
+    // 削除した予定は開けないので、サーバーのカレンダーへ案内する
+    let url = if action == "delete" {
+        format!("{}/dashboard/{}", state.site_base_url, input.guild_id)
+    } else {
+        crate::dashboard_links::event_url(
+            &state.site_base_url,
+            &input.guild_id,
+            event_id,
+            row.start_at,
+        )
+    };
+    let mut result = json!({"request_id":user.request_id,"discord_event_id":linked,"database":"succeeded","discord":if desired || linked.is_some() { "unknown" } else { "not_required" },"event_id":event_id,"event":output_event(row)?,"url":url});
     if action != "delete" {
         result["event"]["recurrence"] = serde_json::to_value(
             crate::recurring_events::info(&mut tx, &input.guild_id, event_id).await?,
@@ -926,6 +937,10 @@ mod tests {
         assert_eq!(first["discord"], "not_required");
         assert_eq!(first["event"]["start_at"], "2099-09-13T10:00:00+09:00");
         let id = first["event_id"].as_i64().unwrap() as i32;
+        // 作成・更新の結果は予定の詳細へ、削除の結果はサーバーのカレンダーへ案内する (#542)
+        let calendar_url = format!("{}/dashboard/111", state.site_base_url);
+        let event_url = format!("{calendar_url}?date=2099-09-13&event={id}");
+        assert_eq!(first["url"], event_url);
         assert_eq!(
             first,
             result(
@@ -1063,6 +1078,7 @@ mod tests {
         patch.event_id = Some(id);
         patch.expected_version = first["event"]["version"].as_str().map(str::to_owned);
         let updated = result(write(user(), patch, state.clone(), "update").await.unwrap()).await;
+        assert_eq!(updated["url"], event_url);
         assert_eq!(updated["event"]["description"], changes["description"]);
         assert_eq!(updated["event"]["location"], changes["location"]);
         assert_eq!(updated["event"]["notifications"], changes["notifications"]);
@@ -1533,15 +1549,14 @@ mod tests {
         let mut deletion = input("delete", json!({}));
         deletion.event_id = Some(id);
         deletion.expected_version = Some(super::super::event_version(&row).unwrap());
-        assert_eq!(
-            result(
-                write(user(), deletion, state.clone(), "delete")
-                    .await
-                    .unwrap()
-            )
-            .await["database"],
-            "succeeded"
-        );
+        let deleted = result(
+            write(user(), deletion, state.clone(), "delete")
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(deleted["database"], "succeeded");
+        assert_eq!(deleted["url"], calendar_url);
         assert!(
             events::find_by_id(&pool, "111", id)
                 .await

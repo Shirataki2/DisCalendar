@@ -467,12 +467,11 @@ impl DetailLinks {
     fn new(site_base_url: &str, event: &Event, token: Option<&str>) -> Self {
         let base = site_base_url.trim_end_matches('/');
         Self {
-            // web のカレンダーは `date` と `event` で該当日を開いて予定を選んだ状態にする (ログインとサーバーの閲覧権限が要る)
-            calendar: format!(
-                "{base}/dashboard/{}?date={}&event={}",
-                event.guild_id,
-                event.start_at.format("%Y-%m-%d"),
-                event.id
+            calendar: crate::dashboard_links::event_url(
+                base,
+                &event.guild_id,
+                event.id,
+                event.start_at,
             ),
             share: token.map(|token| format!("{base}/share/{token}")),
         }

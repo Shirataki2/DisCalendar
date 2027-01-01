@@ -270,12 +270,7 @@ fn payload(row: &Delivery, content: &Content) -> Option<serde_json::Value> {
                     poll_title
                 ),
                 "body": lines.join("\n"),
-                "url": format!(
-                    "/dashboard/{}?date={}&event={}",
-                    row.guild_id,
-                    event.start_at.date(),
-                    event.id
-                ),
+                "url": crate::dashboard_links::event_path(&row.guild_id, event.id, event.start_at),
                 // 再送されても端末上で 1 枚にまとめる
                 "tag": format!("notification-{}", row.notification_id)
             }))
