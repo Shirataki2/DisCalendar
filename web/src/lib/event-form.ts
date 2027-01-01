@@ -79,7 +79,8 @@ export const DEFAULT_NOTIFICATIONS: Notification[] = [
   { num: 1, unit: "hours" },
 ];
 
-const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** "HH:mm" (00:00〜23:59) */
+export const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 const HEX_COLOR_PATTERN = /^#[0-9A-Fa-f]{6}$/;
 const NOTIFICATION_NUM_MESSAGE = `${NOTIFICATION_NUM_MIN}〜${NOTIFICATION_NUM_MAX}の範囲で入力してください`;
 

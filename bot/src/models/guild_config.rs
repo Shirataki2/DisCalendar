@@ -1,3 +1,4 @@
+use chrono::NaiveTime;
 use sqlx::PgPool;
 
 use super::notifications::Notification;
@@ -12,6 +13,9 @@ pub struct GuildConfig {
     /// 予定の開始時刻に通知するか (#181)。false なら通知タスクは「0 分前」を自動で足さず、
     /// 予定に保存された事前通知だけを送る
     pub notify_at_start: bool,
+    /// 終日予定の通知の基準にする時刻の、今の設定 (#548)。通知タスクは変更の履歴まで見て時刻を決めるので、
+    /// これではなく `all_day_notifications` を使う
+    pub all_day_notification_time: NaiveTime,
     /// web で予定を新規作成するときの事前通知の初期値 (#181)。Bot の `/create` では使わない
     /// (引数で指定しなければ事前通知なし、のままにしておく)
     pub default_notifications: Vec<Notification>,
@@ -25,6 +29,7 @@ impl Default for GuildConfig {
             restricted: false,
             editor_role_ids: vec![],
             notify_at_start: true,
+            all_day_notification_time: NaiveTime::MIN,
             // 行が無いギルドの既定値。api (`models::guilds::DEFAULT_NOTIFICATIONS`) と同じ
             default_notifications: vec![
                 Notification::new(1, super::notifications::NotificationUnit::Days),
@@ -38,7 +43,14 @@ impl Default for GuildConfig {
 /// ギルドの設定。行が無ければ既定値 (restricted = false、開始時刻に通知する)
 pub async fn get(pool: &PgPool, guild_id: &str) -> sqlx::Result<GuildConfig> {
     let row = sqlx::query!(
-        "SELECT restricted, editor_role_ids, notify_at_start, default_notifications, poll_channel_id FROM guild_config WHERE guild_id = $1",
+        r#"
+        SELECT restricted, editor_role_ids, notify_at_start, default_notifications, poll_channel_id,
+               COALESCE((
+                   SELECT notification_time FROM guild_all_day_notification_times
+                   WHERE guild_id = $1 ORDER BY changed_at DESC LIMIT 1
+               ), '00:00') AS "all_day_notification_time!"
+        FROM guild_config WHERE guild_id = $1
+        "#,
         guild_id
     )
     .fetch_optional(pool)
@@ -47,6 +59,7 @@ pub async fn get(pool: &PgPool, guild_id: &str) -> sqlx::Result<GuildConfig> {
         restricted: row.restricted,
         editor_role_ids: row.editor_role_ids,
         notify_at_start: row.notify_at_start,
+        all_day_notification_time: row.all_day_notification_time,
         default_notifications: Notification::decode_all(&row.default_notifications),
         poll_channel_id: row.poll_channel_id,
     }))

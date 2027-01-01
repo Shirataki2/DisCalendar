@@ -12,10 +12,11 @@
 
 use chrono::NaiveDateTime;
 use serde::Serialize;
-use sqlx::PgExecutor;
+use sqlx::{PgExecutor, PgPool};
 use utoipa::ToSchema;
 
 use super::notifications::Notification;
+use crate::all_day_notifications::{self, AllDayTimes, EventTiming};
 
 /// 概要に載せる「直近」の件数
 pub const RECENT_LIMIT: i64 = 10;
@@ -164,7 +165,7 @@ pub async fn left_guilds<'e>(executor: impl PgExecutor<'e>) -> sqlx::Result<Vec<
 ///
 /// 判定は Bot (bot/src/tasks/notify.rs の `notify_for_event`) に合わせる:
 ///
-/// - 発火時刻は `開始 - num unit`。終日予定の開始は 0:00 に丸める (`effective_range`)
+/// - 発火時刻は `開始 - num unit`。終日予定の開始は 0:00 に丸め、サーバーの「終日予定の通知時刻」(#548) を加える
 /// - 保存済みの設定に加えて**開始時刻 (0 分前) の通知**を送り (ギルド設定 `notify_at_start` が
 ///   false なら送らない、#181)、同じ分数のものは 1 回にまとめる
 /// - 通知先チャンネル (`event_settings` の先頭の行) が無いギルドや、`channel_id` が
@@ -173,14 +174,15 @@ pub async fn left_guilds<'e>(executor: impl PgExecutor<'e>) -> sqlx::Result<Vec<
 ///   送信が Missing Access になって届かないので数に入れない
 ///
 /// 対象の予定は `start_at` が今日以降 [`NOTIFICATION_LOOKAHEAD_DAYS`] 日先までのものに限る
-/// (終日予定の丸めで発火が最大 1 日手前にずれる分だけ広く取る)。
+/// (終日予定の丸めで発火が最大 1 日手前にずれる分だけ広く取る。通知時刻を加えても発火は予定の初日の
+/// うちに収まるので、昨日までに始まった予定を見る必要は無い)。
 ///
 /// 参加中かどうかの判定は `guilds` テーブル (Bot 自身の記録) だけで行い、Discord API には問い合わせない。
 /// 概要は運用時に最初に開く画面なので、全ギルドを辿る重い呼び出しと Discord 障害への依存を持ち込まないため。
 /// そのため「再参加したが `guilds` への反映を取りこぼした」ギルドの通知は数に入らないが、
 /// そのずれ自体は `GET /admin/guilds/sync-check` (差分検出) で明示的に確認できる
-pub async fn notifications_between<'e>(
-    executor: impl PgExecutor<'e>,
+pub async fn notifications_between(
+    pool: &PgPool,
     day_start: NaiveDateTime,
     day_end: NaiveDateTime,
 ) -> sqlx::Result<i64> {
@@ -192,7 +194,7 @@ pub async fn notifications_between<'e>(
             SELECT DISTINCT ON (guild_id) guild_id, channel_id
             FROM event_settings ORDER BY guild_id, id
         )
-        SELECT e.start_at, e.is_all_day, e.notifications, c.channel_id,
+        SELECT e.guild_id, e.start_at, e.is_all_day, e.created_at, e.notifications, c.channel_id,
                -- 開始時刻に通知するか (#181)。設定の行が無いギルドは既定の true
                COALESCE(gc.notify_at_start, TRUE) AS "notify_at_start!"
         FROM events e
@@ -205,18 +207,24 @@ pub async fn notifications_between<'e>(
         day_start,
         horizon
     )
-    .fetch_all(executor)
+    .fetch_all(pool)
     .await?;
+    let all_day_times = all_day_notifications::load_all(pool).await?;
+    let midnight = AllDayTimes::default();
 
     Ok(rows
         .into_iter()
         .filter(|row| is_sendable_channel(&row.channel_id))
         .map(|row| {
             count_fired_between(
-                row.start_at,
-                row.is_all_day,
+                &EventTiming {
+                    start_at: row.start_at,
+                    is_all_day: row.is_all_day,
+                    created_at: row.created_at,
+                },
                 &row.notifications,
                 row.notify_at_start,
+                all_day_times.get(&row.guild_id).unwrap_or(&midnight),
                 day_start,
                 day_end,
             ) as i64
@@ -234,16 +242,16 @@ pub fn is_sendable_channel(channel_id: &str) -> bool {
 
 /// 1 件の予定について、Bot が `[day_start, day_end)` に送る通知の数
 fn count_fired_between(
-    start_at: NaiveDateTime,
-    is_all_day: bool,
+    event: &EventTiming,
     raw_notifications: &serde_json::Value,
     notify_at_start: bool,
+    all_day_times: &AllDayTimes,
     day_start: NaiveDateTime,
     day_end: NaiveDateTime,
 ) -> usize {
-    // 終日予定の丸め・開始時刻の通知の追加・同じ分数のものの統合・計算できない通知の除外は
+    // 終日予定の丸めと通知時刻・開始時刻の通知の追加・同じ分数のものの統合・計算できない通知の除外は
     // すべて Notification::fire_times に一本化してある (Bot と数え方を揃えるため)
-    Notification::fire_times(start_at, is_all_day, raw_notifications, notify_at_start)
+    Notification::fire_times(event, raw_notifications, notify_at_start, all_day_times)
         .into_iter()
         .filter(|&fire| fire >= day_start && fire < day_end)
         .count()
@@ -254,10 +262,18 @@ mod tests {
     use chrono::NaiveDateTime;
     use serde_json::{Value, json};
 
-    use super::{count_fired_between, is_sendable_channel};
+    use super::{AllDayTimes, EventTiming, count_fired_between, is_sendable_channel};
 
     fn dt(s: &str) -> NaiveDateTime {
         s.parse().unwrap()
+    }
+
+    fn timing(start: &str, is_all_day: bool) -> EventTiming {
+        EventTiming {
+            start_at: dt(start),
+            is_all_day,
+            created_at: dt("2026-08-01T00:00:00"),
+        }
     }
 
     /// 8/23 の 1 日ぶんを判定窓にする
@@ -272,10 +288,10 @@ mod tests {
         notify_at_start: bool,
     ) -> usize {
         count_fired_between(
-            dt(start),
-            is_all_day,
+            &timing(start, is_all_day),
             notifications,
             notify_at_start,
+            &AllDayTimes::default(),
             dt("2026-08-23T00:00:00"),
             dt("2026-08-24T00:00:00"),
         )
@@ -347,5 +363,27 @@ mod tests {
         assert_eq!(count("2026-08-24T15:30:00", true, &notifications), 1);
         // 終日でなければ 8/24 09:30 なので今日ではない (開始通知も 8/24)
         assert_eq!(count("2026-08-24T15:30:00", false, &notifications), 0);
+    }
+
+    #[test]
+    fn all_day_events_are_counted_on_the_day_the_chosen_time_falls_on() {
+        let nine = AllDayTimes::new(vec![(
+            dt("2026-08-01T12:00:00"),
+            "09:00:00".parse().unwrap(),
+        )]);
+        let count = |start| {
+            count_fired_between(
+                &timing(start, true),
+                &json!([{ "num": 1, "unit": "days" }, { "num": 1, "unit": "hours" }]),
+                true,
+                &nine,
+                dt("2026-08-23T00:00:00"),
+                dt("2026-08-24T00:00:00"),
+            )
+        };
+        // 今日の予定は 8:00 と 9:00、明日の予定は「1 日前」の 9:00 だけが今日届く
+        // (0:00 を基準にすると、明日の予定の「1 時間前」も今日の 23:00 に数えてしまう)
+        assert_eq!(count("2026-08-23T00:00:00"), 2);
+        assert_eq!(count("2026-08-24T00:00:00"), 1);
     }
 }

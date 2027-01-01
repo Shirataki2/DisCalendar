@@ -264,6 +264,11 @@ export interface GuildConfig {
   editor_role_ids: string[];
   /** 予定の開始時刻に通知するか (#181)。false なら事前通知だけが届く */
   notify_at_start: boolean;
+  /**
+   * 終日予定の通知時刻 (JST の "HH:mm"、#548)。当日の通知はこの時刻、「1日前」は前日のこの時刻に届く。
+   * 既定は "00:00"
+   */
+  all_day_notification_time: string;
   /** 予定を新規作成するときの事前通知の初期値 (#181)。最大 NOTIFICATIONS_MAX 件 */
   default_notifications: Notification[];
   /**
@@ -291,6 +296,8 @@ export interface GuildConfigInput {
   restricted?: boolean;
   editor_role_ids?: string[];
   notify_at_start?: boolean;
+  /** 終日予定の通知時刻 (JST の "HH:mm"、#548) */
+  all_day_notification_time?: string;
   default_notifications?: Notification[];
   notification_channel_id?: string;
   /** 日程調整の投稿先 (#478)。null で予定の通知先と同じに戻す */

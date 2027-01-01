@@ -137,6 +137,36 @@ async fn counts_notifications_firing_today(pool: PgPool) {
     assert_eq!(tomorrow, 1);
 }
 
+/// 終日予定は、サーバーの「終日予定の通知時刻」(#548) で届く日に数える
+#[sqlx::test(migrations = "./migrations")]
+async fn counts_all_day_notifications_at_the_guild_time(pool: PgPool) {
+    seed_guilds(&pool).await;
+    sqlx::query("UPDATE events SET is_all_day = true, start_at = '2026-08-24 00:00:00', created_at = '2026-08-01 00:00:00', notifications = '[{\"num\":1,\"unit\":\"hours\"}]' WHERE guild_id = $1 AND start_at = '2026-08-24 10:00:00'")
+        .bind(GUILD)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let count = |from: &'static str, to: &'static str| {
+        let pool = pool.clone();
+        async move {
+            admin_stats::notifications_between(&pool, dt(from), dt(to))
+                .await
+                .unwrap()
+        }
+    };
+    // 0:00 のままなら「1 時間前」は前日の 23:00
+    assert_eq!(count("2026-08-23T00:00:00", "2026-08-24T00:00:00").await, 1);
+    assert_eq!(count("2026-08-24T00:00:00", "2026-08-25T00:00:00").await, 1);
+    sqlx::query("INSERT INTO guild_all_day_notification_times (guild_id, changed_at, notification_time) VALUES ($1, '2026-08-10 12:00:00', '09:00')")
+        .bind(GUILD)
+        .execute(&pool)
+        .await
+        .unwrap();
+    // 9:00 にすると、当日の 8:00 と 9:00
+    assert_eq!(count("2026-08-23T00:00:00", "2026-08-24T00:00:00").await, 0);
+    assert_eq!(count("2026-08-24T00:00:00", "2026-08-25T00:00:00").await, 2);
+}
+
 #[sqlx::test(migrations = "./migrations")]
 async fn upcoming_events_keeps_all_day_events_until_the_next_midnight(pool: PgPool) {
     create_auth_tables(&pool).await;

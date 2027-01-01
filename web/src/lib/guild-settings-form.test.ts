@@ -11,6 +11,7 @@ const config: GuildConfig = {
   restricted: true,
   editor_role_ids: [],
   notify_at_start: false,
+  all_day_notification_time: "09:00",
   default_notifications: [{ num: 30, unit: "minutes" }],
   notification_channel_id: "400000000000000001",
   locale: "ja",
@@ -27,6 +28,7 @@ describe("configToFormValues / formValuesToConfigInput", () => {
       restricted: true,
       editorRoleIds: [],
       notifyAtStart: false,
+      allDayNotificationTime: "09:00",
       notifications: [{ num: 30, unit: "minutes" }],
       notificationChannelId: "400000000000000001",
       pollChannelId: "",
@@ -48,6 +50,34 @@ describe("configToFormValues / formValuesToConfigInput", () => {
     const input = formValuesToConfigInput(values);
     expect("restricted" in input).toBe(false);
     expect("editor_role_ids" in input).toBe(false);
+  });
+
+  it("終日予定の通知時刻は変えたときだけ送る (#548)", () => {
+    const values = {
+      ...configToFormValues(config),
+      allDayNotificationTime: "21:30",
+    };
+    expect(formValuesToConfigInput(values)).not.toHaveProperty(
+      "all_day_notification_time",
+    );
+    expect(
+      formValuesToConfigInput(values, { allDayNotificationTime: true })
+        .all_day_notification_time,
+    ).toBe("21:30");
+  });
+
+  it("終日予定の通知時刻は HH:mm だけを受け付ける", () => {
+    const accepts = (allDayNotificationTime: string) =>
+      guildSettingsSchema.safeParse({
+        ...configToFormValues(config),
+        allDayNotificationTime,
+      }).success;
+    for (const time of ["00:00", "09:00", "23:59"]) {
+      expect(accepts(time), time).toBe(true);
+    }
+    for (const time of ["", "9:00", "24:00", "09:60", "09:00:00"]) {
+      expect(accepts(time), time).toBe(false);
+    }
   });
 
   it("通知先が未設定なら空文字で持ち、送信では省略する (api が「変更しない」と解釈する)", () => {

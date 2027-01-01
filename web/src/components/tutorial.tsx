@@ -9,6 +9,7 @@ import { useLanguage } from "@/components/language-provider";
 import { Button } from "@/components/ui/button";
 import type { ApiEvent } from "@/lib/api/types";
 import {
+  describeAllDayReminder,
   describeEventRange,
   describeNotification,
 } from "@/lib/calendar-events";
@@ -322,9 +323,10 @@ function NotificationPreview({ event }: { event: ApiEvent }) {
   const [selected, setSelected] = useState("start");
   const selectedNotification = event.notifications[Number(selected)];
   const notification = selected === "start" ? undefined : selectedNotification;
-  const introduction = notification
-    ? `${describeNotification(notification).replace(/前$/, "後")}に以下の予定が開催されます`
-    : "以下の予定が開催されます";
+  let introduction = "以下の予定が開催されます";
+  if (event.is_all_day) introduction = describeAllDayReminder(notification);
+  else if (notification)
+    introduction = `${describeNotification(notification).replace(/前$/, "後")}に以下の予定が開催されます`;
   return (
     <div className="mt-4 space-y-3">
       <label

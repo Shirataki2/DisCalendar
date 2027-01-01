@@ -10,6 +10,7 @@ const RESTRICTED_NOTICE =
 const RESTRICTED_LABEL =
   "予定の編集を管理権限または指定ロールのあるメンバーに限定する";
 const NOTIFY_AT_START_LABEL = "開始時刻に通知する";
+const ALL_DAY_TIME_LABEL = "終日予定の通知時刻";
 const CHANNEL_LABEL = "通知先チャンネル";
 const POLL_CHANNEL_LABEL = "日程調整の投稿先";
 const configApi = `/local/api/guilds/${E2E_GUILDS.admin.id}/config`;
@@ -25,12 +26,13 @@ async function setRestricted(page: Page, restricted: boolean) {
   expect(res.status()).toBe(200);
 }
 
-/** 通知の設定 (#181) を既定 (開始時刻に通知する、1 日前と 1 時間前) に戻す。restricted は変えない */
+/** 通知の設定 (#181) を既定 (開始時刻に通知する、終日予定は 0:00、1 日前と 1 時間前) に戻す。restricted は変えない */
 async function resetNotificationSettings(page: Page) {
   const res = await page.request.put(configApi, {
     data: {
       restricted: false,
       notify_at_start: true,
+      all_day_notification_time: "00:00",
       default_notifications: [
         { num: 1, unit: "days" },
         { num: 1, unit: "hours" },
@@ -362,6 +364,59 @@ test.describe("通知の設定 (#181)", () => {
     expect(staffOnly.status()).toBe(400);
   });
 
+  test("終日予定の通知時刻を変えられ、触っていなければ別の管理者の変更を巻き戻さない (#548)", async ({
+    page,
+  }) => {
+    await resetNotificationSettings(page);
+    await page.goto(`/dashboard/${E2E_GUILDS.admin.id}`);
+    const dialog = await openSettings(page);
+    const time = dialog.getByLabel(ALL_DAY_TIME_LABEL, { exact: true });
+    await expect(time).toHaveValue("00:00");
+
+    // 空のままでは保存できず、入力欄に理由が出る
+    await time.fill("");
+    await dialog.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(
+      dialog.getByText("終日予定の通知時刻を入力してください"),
+    ).toBeVisible();
+
+    await time.fill("09:00");
+    await expect(
+      dialog.getByText("終日予定の通知時刻を入力してください"),
+    ).toBeHidden();
+    // 開始時刻の通知の補足も、入力中の時刻に合わせる
+    await dialog.getByRole("button", { name: "開始時刻の通知の補足" }).click();
+    await expect(
+      page.getByText("終日予定の当日 9:00 の通知も届きません"),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await saveSettings(page, dialog);
+    const saved = await page.request.get(configApi);
+    expect(await saved.json()).toMatchObject({
+      all_day_notification_time: "09:00",
+    });
+
+    await page.reload();
+    const reopened = page.getByRole("main");
+    const again = reopened.getByLabel(ALL_DAY_TIME_LABEL, { exact: true });
+    await expect(again).toHaveValue("09:00");
+    const save = reopened.getByRole("button", { name: "保存", exact: true });
+    await expect(save).toBeEnabled();
+    await page.request.put(configApi, {
+      data: { all_day_notification_time: "21:30" },
+    });
+    await saveSettings(page, reopened);
+    await expect(again).toHaveValue("21:30");
+
+    for (const invalid of ["24:00", "9:00", "09:00:00", ""]) {
+      const res = await page.request.put(configApi, {
+        data: { all_day_notification_time: invalid },
+      });
+      expect(res.status(), invalid).toBe(400);
+    }
+    await resetNotificationSettings(page);
+  });
+
   test("API は Bot が投稿できないチャンネルや不正な通知設定を拒否する (表示だけの制御ではない)", async ({
     page,
   }) => {
@@ -476,6 +531,9 @@ test.describe("管理権限のないギルド (restricted)", () => {
     // 通知の設定 (#181) も見えるが変更できない。このギルドは通知先が未設定
     await expect(
       dialog.getByRole("checkbox", { name: NOTIFY_AT_START_LABEL }),
+    ).toBeDisabled();
+    await expect(
+      dialog.getByLabel(ALL_DAY_TIME_LABEL, { exact: true }),
     ).toBeDisabled();
     await expect(
       dialog.getByRole("combobox", { name: CHANNEL_LABEL }),

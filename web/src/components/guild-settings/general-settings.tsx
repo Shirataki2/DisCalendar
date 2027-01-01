@@ -8,11 +8,15 @@ import {
   FormProvider,
   useForm,
   useFormContext,
+  useWatch,
 } from "react-hook-form";
 import { NotificationsField } from "@/components/form/notifications-field";
 import { GuildDigestSettingsSection } from "@/components/guild-digest-settings";
 import { SettingsHint } from "@/components/guild-settings/settings-hint";
-import { useLanguage } from "@/components/language-provider";
+import {
+  LocalizedFieldError as FieldError,
+  useLanguage,
+} from "@/components/language-provider";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,6 +35,7 @@ import {
   FieldDescription,
   FieldLabel,
 } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -75,6 +80,7 @@ import {
 
 const RESTRICTED_CHECKBOX_ID = "guild-settings-restricted";
 const NOTIFY_AT_START_CHECKBOX_ID = "guild-settings-notify-at-start";
+const ALL_DAY_TIME_INPUT_ID = "guild-settings-all-day-notification-time";
 /** 投稿先の選択肢のうち「予定の通知先と同じ」の値 (フォームでは "")。チャンネル ID (数字) とは重ならない */
 const SAME_AS_NOTIFICATIONS = "same";
 
@@ -84,6 +90,7 @@ const FALLBACK_CONFIG: Omit<GuildConfig, "guild_id"> = {
   restricted: false,
   editor_role_ids: [],
   notify_at_start: true,
+  all_day_notification_time: "00:00",
   default_notifications: [],
   notification_channel_id: null,
   notification_channel_configured: false,
@@ -132,7 +139,8 @@ export function GuildGeneralSettings({ guildId }: { guildId: string }) {
     void refetchConfig();
   }, [refetchConfig]);
   // 取り直した設定をフォームに反映する。まだ何も触っていないときだけ置き換え、編集中の入力は消さない
-  // (編集後に届いた変更のうち、自分が触っていない編集制限・編集ロール・日程調整の投稿先は送らないので上書きしない (#456)。
+  // (編集後に届いた変更のうち、自分が触っていない編集制限・編集ロール・日程調整の投稿先・終日予定の通知時刻は
+  // 送らないので上書きしない (#456)。
   // それ以外の項目は「保存」で上書きされる。競合の解決までは持ち込まない)
   useEffect(() => {
     if (config && !isDirty) reset(configToFormValues(config));
@@ -190,6 +198,7 @@ export function GuildGeneralSettings({ guildId }: { guildId: string }) {
           editorRoles: rolesChanged,
           restricted: !!dirtyFields.restricted,
           pollChannel: !!dirtyFields.pollChannelId,
+          allDayNotificationTime: !!dirtyFields.allDayNotificationTime,
         }),
       );
       reset(configToFormValues(updated));
@@ -475,7 +484,7 @@ export function GuildGeneralSettings({ guildId }: { guildId: string }) {
 
 /**
  * 通知の節 (#181): 通知先チャンネル (`/init` と同じ設定)、開始時刻の通知の ON/OFF、
- * 日程調整の投稿先 (#478)、新しい予定の既定の事前通知。いずれも「保存」で反映する
+ * 終日予定の通知時刻 (#548)、日程調整の投稿先 (#478)、新しい予定の既定の事前通知。いずれも「保存」で反映する
  */
 function NotificationSection({
   guildId,
@@ -495,7 +504,16 @@ function NotificationSection({
   pollChannelConfigured: boolean;
 }) {
   const { t, language } = useLanguage();
-  const { control } = useFormContext<GuildSettingsFormValues>();
+  const {
+    control,
+    register,
+    formState: { errors, defaultValues },
+  } = useFormContext<GuildSettingsFormValues>();
+  // 入力の途中で空になっている間は、保存済みの時刻で案内する
+  const allDayTime =
+    useWatch({ control, name: "allDayNotificationTime" }) ||
+    defaultValues?.allDayNotificationTime ||
+    FALLBACK_CONFIG.all_day_notification_time;
   return (
     <section
       aria-labelledby="guild-settings-notifications"
@@ -556,11 +574,39 @@ function NotificationSection({
               </FieldLabel>
               <SettingsHint label={t("開始時刻の通知")}>
                 {t(
-                  "外すと、予定ごとに設定した事前通知だけが届きます。終日予定の 0:00 の通知も届きません。",
+                  "外すと、予定ごとに設定した事前通知だけが届きます。終日予定の当日 {time} の通知も届きません。",
+                  { time: allDayTime.replace(/^0/, "") },
                 )}
               </SettingsHint>
             </div>
           </FieldContent>
+        </Field>
+
+        <Field data-invalid={!!errors.allDayNotificationTime}>
+          <div className="flex items-center gap-1">
+            <FieldLabel htmlFor={ALL_DAY_TIME_INPUT_ID}>
+              {t("終日予定の通知時刻")}
+            </FieldLabel>
+            <SettingsHint label={t("終日予定の通知時刻")}>
+              {t(
+                "「1日前」の通知は前日のこの時刻に、「1時間前」の通知は当日のこの時刻の1時間前に届きます。「15時間前」などで届く時刻を調整している予定は、届く時刻も一緒にずれるので、設定を見直してください。",
+              )}
+            </SettingsHint>
+          </div>
+          <Input
+            id={ALL_DAY_TIME_INPUT_ID}
+            type="time"
+            step={60}
+            disabled={!canManage}
+            aria-invalid={!!errors.allDayNotificationTime}
+            {...register("allDayNotificationTime")}
+          />
+          <FieldDescription>
+            {t(
+              "終日予定の通知を届ける時刻です (日本時間)。すでにある今日の予定には、変更前の時刻を使います",
+            )}
+          </FieldDescription>
+          <FieldError errors={[errors.allDayNotificationTime]} />
         </Field>
 
         <Controller

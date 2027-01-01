@@ -351,6 +351,11 @@ pub struct GuildConfigInput {
     /// 予定の開始時刻に通知するか (#181)
     #[serde(default)]
     pub notify_at_start: Option<bool>,
+    /// 終日予定の通知の基準にする時刻 (#548)。JST の HH:mm (00:00〜23:59)。
+    /// 変更後に作った予定と、明日以降の予定の当日の通知から反映する (すでにある今日の予定は変更前の時刻のまま)
+    #[serde(default)]
+    #[schema(example = "09:00")]
+    pub all_day_notification_time: Option<String>,
     /// 新しい予定の既定の事前通知 (#181)。最大 10 件、`num` は 1〜100
     #[serde(default)]
     pub default_notifications: Option<Vec<Notification>>,
@@ -370,6 +375,13 @@ pub struct GuildConfigInput {
 }
 
 impl GuildConfigInput {
+    fn all_day_notification_time(&self) -> Result<Option<chrono::NaiveTime>, ApiError> {
+        self.all_day_notification_time
+            .as_deref()
+            .map(crate::models::digest::parse_time)
+            .transpose()
+    }
+
     /// 形式の検証 (Discord への問い合わせが要る投稿可否は [`put_config`] で見る)
     pub fn validate(&self) -> Result<(), ApiError> {
         if self
@@ -387,6 +399,7 @@ impl GuildConfigInput {
                 ));
             }
         }
+        self.all_day_notification_time()?;
         if let Some(list) = &self.default_notifications {
             Notification::validate_list(list, "default_notifications", NOTIFICATIONS_MAX)?;
         }
@@ -416,7 +429,7 @@ impl GuildConfigInput {
     request_body = GuildConfigInput,
     responses(
         (status = 200, body = GuildConfig),
-        (status = 400, description = "通知の件数・値域、チャンネル ID の形式、Bot が投稿できないチャンネル", body = ErrorBody),
+        (status = 400, description = "通知の件数・値域、終日予定の通知時刻の形式、チャンネル ID の形式、Bot が投稿できないチャンネル", body = ErrorBody),
         (status = 401, body = ErrorBody),
         (status = 403, description = "非メンバー / 管理権限なし", body = ErrorBody),
         (status = 502, description = "チャンネルの確認で Discord に問い合わせられなかった", body = ErrorBody),
@@ -519,6 +532,10 @@ pub async fn put_config(
             .bind(locale)
             .execute(&mut *tx)
             .await?;
+    }
+    // ロック待ちや他の書き込みを済ませてから、コミットの直前に記録する (理由は関数の説明)
+    if let Some(time) = body.all_day_notification_time()? {
+        guilds::set_all_day_notification_time(&mut tx, guild_id, time).await?;
     }
     let config = guilds::get_config(&mut *tx, guild_id).await?;
     tx.commit().await?;
@@ -624,6 +641,7 @@ mod tests {
             restricted: Some(false),
             editor_role_ids: None,
             notify_at_start: Some(true),
+            all_day_notification_time: Some("09:00".to_owned()),
             default_notifications: Some(vec![Notification {
                 num: 30,
                 unit: NotificationUnit::Minutes,
@@ -659,6 +677,7 @@ mod tests {
         let minimal: GuildConfigInput = serde_json::from_str(r#"{"restricted": true}"#).unwrap();
         assert!(minimal.validate().is_ok());
         assert_eq!(minimal.notify_at_start, None);
+        assert_eq!(minimal.all_day_notification_time, None);
         assert_eq!(minimal.default_notifications, None);
         assert_eq!(minimal.notification_channel_id, None);
         assert_eq!(minimal.poll_channel_id, None);
@@ -666,6 +685,15 @@ mod tests {
         let reset: GuildConfigInput = serde_json::from_str(r#"{"poll_channel_id": null}"#).unwrap();
         assert!(reset.validate().is_ok());
         assert_eq!(reset.poll_channel_id, Some(None));
+    }
+
+    #[test]
+    fn rejects_all_day_times_that_are_not_hours_and_minutes() {
+        for time in ["24:00", "09:60", "9:00", "09:00:00", "", "朝"] {
+            let mut i = input();
+            i.all_day_notification_time = Some(time.to_owned());
+            assert!(i.validate().is_err(), "{time}");
+        }
     }
 
     #[test]

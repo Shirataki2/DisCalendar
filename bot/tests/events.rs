@@ -134,7 +134,7 @@ async fn lists_are_scoped_to_guild_and_split_by_now(pool: PgPool) {
     );
     // 通知タスクはギルドを横断して未来の予定を集める (start_at, id 順)
     assert_eq!(
-        events::list_all_future(&pool, at).await.unwrap(),
+        events::list_notifiable(&pool, at).await.unwrap(),
         vec![now, other_now, future, other_future]
     );
 }
@@ -400,7 +400,7 @@ async fn trashed_events_are_hidden_from_lists_and_notifications(pool: PgPool) {
     );
     // 通知タスクの対象
     assert_eq!(
-        names(events::list_all_future(&pool, at).await.unwrap()),
+        names(events::list_notifiable(&pool, at).await.unwrap()),
         ["未来"]
     );
 
@@ -411,8 +411,40 @@ async fn trashed_events_are_hidden_from_lists_and_notifications(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(
-        names(events::list_all_future(&pool, at).await.unwrap()),
+        names(events::list_notifiable(&pool, at).await.unwrap()),
         ["未来", "消した予定"]
+    );
+}
+
+/// 終日予定は「終日予定の通知時刻」(#548) の分だけ 0:00 より後に届くので、その日のうちは通知の対象に残す
+#[sqlx::test(migrations = "../api/migrations")]
+async fn all_day_events_stay_notifiable_through_their_first_day(pool: PgPool) {
+    for (name, is_all_day, start) in [
+        ("昨日の終日", true, "2026-08-22T00:00:00"),
+        ("今日の終日", true, "2026-08-23T00:00:00"),
+        ("今日の朝", false, "2026-08-23T08:00:00"),
+        ("今日の夜", false, "2026-08-23T20:00:00"),
+    ] {
+        events::create(
+            &pool,
+            &NewEvent {
+                is_all_day,
+                ..new_event(GUILD, name, start, start)
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let names = |events: Vec<events::Event>| -> Vec<String> {
+        events.into_iter().map(|e| e.name).collect()
+    };
+    assert_eq!(
+        names(
+            events::list_notifiable(&pool, dt("2026-08-23T09:00:00"))
+                .await
+                .unwrap()
+        ),
+        ["今日の終日", "今日の夜"]
     );
 }
 

@@ -230,6 +230,27 @@ export function notificationsInFiringOrder<
   );
 }
 
+/**
+ * 終日予定の通知の見出し。Bot の `all_day_headline` (bot/src/tasks/notify.rs) と同じ文で、チュートリアルの
+ * 見本に使う。通知時刻は既定の 0:00 とみなす。`notification` が無ければ当日の通知 (#548)
+ */
+export function describeAllDayReminder(
+  notification?: ApiEvent["notifications"][number],
+): string {
+  const minutes = notification ? notificationMinutes(notification) : 0;
+  // 0:00 から数えるので、「1時間前」は前日の 23:00 に届く
+  const days = Math.ceil(minutes / NOTIFICATION_UNIT_MINUTES.days);
+  let when = `${days}日後に`;
+  if (days === 0) when = "今日は";
+  else if (days === 1) when = "明日は";
+  else if (days % 7 === 0) when = `${days / 7}週間後に`;
+  const reminder =
+    notification && minutes % NOTIFICATION_UNIT_MINUTES.days !== 0
+      ? ` (${describeNotification(notification)}の通知)`
+      : "";
+  return `${when}以下の予定があります${reminder}`;
+}
+
 /** 通知設定の表示用文字列 ("30分前" など) */
 export function describeNotification(
   { num, unit }: ApiEvent["notifications"][number],

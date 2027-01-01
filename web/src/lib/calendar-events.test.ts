@@ -2,6 +2,7 @@ import type { EventApi } from "@fullcalendar/react";
 import { describe, expect, it } from "vitest";
 import type { ApiEvent } from "@/lib/api/types";
 import {
+  describeAllDayReminder,
   describeEventRange,
   describeNotification,
   isWithinRange,
@@ -306,6 +307,20 @@ describe("describeNotification", () => {
     expect(describeNotification({ num: 2, unit: "hours" })).toBe("2時間前");
     expect(describeNotification({ num: 1, unit: "days" })).toBe("1日前");
     expect(describeNotification({ num: 1, unit: "weeks" })).toBe("1週間前");
+  });
+});
+
+describe("describeAllDayReminder (#548)", () => {
+  it("終日予定の通知を、届く日から予定日までの日数で書く", () => {
+    for (const [notification, expected] of [
+      [undefined, "今日は以下の予定があります"],
+      [{ num: 1, unit: "days" }, "明日は以下の予定があります"],
+      [{ num: 1, unit: "hours" }, "明日は以下の予定があります (1時間前の通知)"],
+      [{ num: 3, unit: "days" }, "3日後に以下の予定があります"],
+      [{ num: 2, unit: "weeks" }, "2週間後に以下の予定があります"],
+    ] as const) {
+      expect(describeAllDayReminder(notification)).toBe(expected);
+    }
   });
 });
 

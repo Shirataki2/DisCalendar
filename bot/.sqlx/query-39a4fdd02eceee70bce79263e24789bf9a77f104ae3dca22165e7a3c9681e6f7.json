@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT restricted, editor_role_ids, notify_at_start, default_notifications, poll_channel_id FROM guild_config WHERE guild_id = $1",
+  "query": "\n        SELECT restricted, editor_role_ids, notify_at_start, default_notifications, poll_channel_id,\n               COALESCE((\n                   SELECT notification_time FROM guild_all_day_notification_times\n                   WHERE guild_id = $1 ORDER BY changed_at DESC LIMIT 1\n               ), '00:00') AS \"all_day_notification_time!\"\n        FROM guild_config WHERE guild_id = $1\n        ",
   "describe": {
     "columns": [
       {
@@ -57,6 +57,12 @@
             "name": "poll_channel_id"
           }
         }
+      },
+      {
+        "ordinal": 5,
+        "name": "all_day_notification_time!",
+        "type_info": "Time",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -69,8 +75,9 @@
       false,
       false,
       false,
-      true
+      true,
+      null
     ]
   },
-  "hash": "c27fc43809d2bf6df6518e87aab3f4c21c82d6155a071dd5096fbe28d7df388a"
+  "hash": "39a4fdd02eceee70bce79263e24789bf9a77f104ae3dca22165e7a3c9681e6f7"
 }

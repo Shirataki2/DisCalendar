@@ -687,8 +687,15 @@ export const english: Readonly<
     "The bot posts advance reminders and start-time reminders to the selected channel. This is the same setting as /init in Discord.",
   開始時刻に通知する: "Notify at the start time",
   開始時刻の通知: "Start-time reminders",
-  "外すと、予定ごとに設定した事前通知だけが届きます。終日予定の 0:00 の通知も届きません。":
-    "When unchecked, only each event's advance reminders are sent. Midnight reminders for all-day events are also disabled.",
+  "外すと、予定ごとに設定した事前通知だけが届きます。終日予定の当日 {time} の通知も届きません。":
+    "When unchecked, only each event's advance reminders are sent. The {time} reminder on the day of an all-day event is also disabled.",
+  終日予定の通知時刻: "Reminder time for all-day events",
+  "「1日前」の通知は前日のこの時刻に、「1時間前」の通知は当日のこの時刻の1時間前に届きます。「15時間前」などで届く時刻を調整している予定は、届く時刻も一緒にずれるので、設定を見直してください。":
+    "“1 day before” arrives at this time on the previous day, and “1 hour before” arrives one hour before this time on the day. If you use reminders such as “15 hours before” to adjust the delivery time, review them because they will shift too.",
+  "終日予定の通知を届ける時刻です (日本時間)。すでにある今日の予定には、変更前の時刻を使います":
+    "When reminders for all-day events arrive (Japan Standard Time). Events already planned for today keep the previous time.",
+  終日予定の通知時刻を入力してください:
+    "Enter a reminder time for all-day events",
   "新しい予定に使う初期値です。予定ごとに変更できます":
     "Defaults for new events. You can change them for each event.",
   通知先チャンネル: "Reminder channel",

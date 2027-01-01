@@ -1,8 +1,13 @@
+use chrono::{Duration, NaiveTime};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use utoipa::ToSchema;
 
-use super::notifications::{Notification, NotificationUnit};
+use super::{
+    notifications::{Notification, NotificationUnit},
+    now_jst,
+};
+use crate::all_day_notifications;
 
 /// Bot が参加しているギルド (`guilds` テーブル。Bot が参加/更新時に書き込む)
 #[derive(Debug, Serialize, ToSchema)]
@@ -51,7 +56,7 @@ pub const DEFAULT_NOTIFICATIONS: [Notification; 2] = [
 ];
 
 /// ギルドごとの設定。`locale` / `restricted` / `notify_at_start` / `default_notifications` / `poll_channel_id` は
-/// `guild_config` テーブル、
+/// `guild_config` テーブル、`all_day_notification_time` は `guild_all_day_notification_times` テーブル、
 /// `notification_channel_id` は `/init` と共有の `event_settings` テーブル (#181)
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 pub struct GuildConfig {
@@ -66,6 +71,10 @@ pub struct GuildConfig {
     pub editor_role_ids: Vec<String>,
     /// 予定の開始時刻に通知するか (#181)。false なら Bot は事前通知だけを送る。既定は true
     pub notify_at_start: bool,
+    /// 終日予定の通知の基準にする時刻 (#548)。JST の HH:mm (00:00〜23:59)。既定は 00:00。
+    /// 09:00 なら開始の通知は当日の 9:00、「1 日前」は前日の 9:00、「1 時間前」は当日の 8:00 に届く
+    #[schema(example = "09:00")]
+    pub all_day_notification_time: String,
     /// web で予定を新規作成するときの事前通知の初期値 (#181)。既定は 1 日前と 1 時間前
     pub default_notifications: Vec<Notification>,
     /// 通知先チャンネルの ID (`/init` またはサーバー設定で設定する)。
@@ -110,7 +119,7 @@ impl GuildConfig {
     }
 }
 
-/// 未設定なら既定値 (restricted = false、開始時刻に通知する、既定の事前通知は
+/// 未設定なら既定値 (restricted = false、開始時刻に通知する、終日予定の通知は 0:00 から、既定の事前通知は
 /// [`DEFAULT_NOTIFICATIONS`]、通知先なし) を返す。読み取りでは行を作らない。
 /// 通知先は旧スキーマに `guild_id` の一意制約が無いので、Bot (`event_settings::get`) と同じく先頭の 1 行を使う
 pub async fn get_config<'e>(
@@ -124,6 +133,10 @@ pub async fn get_config<'e>(
             COALESCE(gc.editor_role_ids, '{}'::text[]) AS "editor_role_ids!",
             COALESCE(gc.restricted, FALSE) AS "restricted!",
             COALESCE(gc.notify_at_start, TRUE) AS "notify_at_start!",
+            COALESCE((
+                SELECT to_char(notification_time, 'HH24:MI') FROM guild_all_day_notification_times
+                WHERE guild_id = g.guild_id ORDER BY changed_at DESC LIMIT 1
+            ), '00:00') AS "all_day_notification_time!",
             COALESCE(gc.default_notifications, $2::jsonb) AS "default_notifications!",
             gc.poll_channel_id AS "poll_channel_id?",
             es.channel_id AS "notification_channel_id?"
@@ -145,6 +158,7 @@ pub async fn get_config<'e>(
         restricted: row.restricted,
         editor_role_ids: row.editor_role_ids,
         notify_at_start: row.notify_at_start,
+        all_day_notification_time: row.all_day_notification_time,
         default_notifications: Notification::decode_all(&row.default_notifications),
         notification_channel_configured: row.notification_channel_id.is_some(),
         notification_channel_id: row.notification_channel_id,
@@ -213,8 +227,8 @@ impl GuildConfigUpdate {
     }
 }
 
-/// `guild_config` の行を作る・更新する。通知先 (`event_settings`) と日程調整の投稿先は含まない
-/// ([`set_notification_channel`] / [`set_poll_channel`])。
+/// `guild_config` の行を作る・更新する。通知先 (`event_settings`)・日程調整の投稿先・終日予定の通知時刻は含まない
+/// ([`set_notification_channel`] / [`set_poll_channel`] / [`set_all_day_notification_time`])。
 /// 監査ログと同じトランザクションで呼べるよう接続を受け取る。結果は [`get_config`] で読み直す
 pub async fn upsert_config(
     conn: &mut PgConnection,
@@ -241,6 +255,51 @@ pub async fn upsert_config(
         default_notifications,
         Notification::encode_all(&DEFAULT_NOTIFICATIONS),
         update.editor_role_ids.as_deref()
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// 終日予定の通知時刻を変える (#548)。変更を 1 行足し、もう参照しない古い行を消す。今と同じ値なら何もしない。
+///
+/// [`upsert_config`] と同じトランザクションで、**コミットの直前に**呼ぶこと。
+///
+/// - `upsert_config` が取る `guild_config` の行ロックで、同時の変更を直列にする
+/// - 変更日時を記録してからコミットするまでの間は、Bot からまだ変更が見えない。その間に 0:00 などの基準を
+///   またぐと、Bot は変更前の時刻で判定したのに、あとからは変更後の時刻だったことになり、通知が二重に届くか抜ける。
+///   ほかのロック待ち (まとめ投稿の送信中は数十秒かかる) を挟まなければ、その隙間はごく短い
+pub async fn set_all_day_notification_time(
+    conn: &mut PgConnection,
+    guild_id: &str,
+    time: NaiveTime,
+) -> sqlx::Result<()> {
+    let current = all_day_notifications::load(&mut *conn, guild_id)
+        .await?
+        .current();
+    if current == time {
+        return Ok(());
+    }
+    let now = now_jst();
+    sqlx::query!(
+        "INSERT INTO guild_all_day_notification_times (guild_id, changed_at, notification_time) VALUES ($1, $2, $3)",
+        guild_id,
+        now,
+        time
+    )
+    .execute(&mut *conn)
+    .await?;
+    // 保持期間の始まりの時点で有効だった行は残す (それより後の通知が参照する)
+    sqlx::query!(
+        r#"
+        DELETE FROM guild_all_day_notification_times
+        WHERE guild_id = $1 AND changed_at < (
+            SELECT max(changed_at) FROM guild_all_day_notification_times
+            WHERE guild_id = $1 AND changed_at <= $2
+        )
+        "#,
+        guild_id,
+        now - Duration::days(all_day_notifications::HISTORY_DAYS)
     )
     .execute(conn)
     .await?;

@@ -6,6 +6,8 @@
 //! - 定期タスク (通知 / presence / アイコン更新、#4) はこの上に載せる
 //! - DB スキーマは api (`api/migrations/`) が正。Bot はマイグレーションを実行しない
 
+#[path = "../../shared/all_day_notifications.rs"]
+pub mod all_day_notifications;
 pub mod checks;
 pub mod commands;
 pub mod config;

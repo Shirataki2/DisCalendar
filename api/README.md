@@ -43,8 +43,8 @@ curl などからは cookie の値をそのまま `Authorization: Bearer <value>
 | GET | `/guilds/{guild_id}/@me/permissions` | 自分のギルド権限 (`can_manage_server` と、編集ロール・restricted を含む `can_edit_events` など) |
 | GET | `/guilds/{guild_id}/roles` | 編集許可に選べるロール (ID・名前・色・位置)。所属メンバーのみ。@everyone・managed は除外、位置の降順。ギルドの既存キャッシュを共有 (#170) |
 | GET | `/guilds/{guild_id}/channels` | 通知先に選べるチャンネル (テキスト / アナウンス) と Bot がそこに投稿できるか (`can_post` と足りない権限)。返すのは呼び出した本人に「チャンネルを見る」があるチャンネルだけ。Discord の応答を 1 分キャッシュ (#181) |
-| GET | `/guilds/{guild_id}/config` | ギルド設定 (`restricted` / `editor_role_ids` / `notify_at_start` / `default_notifications` / `notification_channel_id` / `notification_channel_configured` / `poll_channel_id` / `poll_channel_configured`)。通知先は `/init` と同じ `event_settings` の先頭の行で、ID は管理権限を持つ呼び出し元にだけ返す (それ以外は設定済みかどうかだけ)。`poll_channel_id` は日程調整の投稿先で、null なら通知先と同じ。ID の扱いは通知先と同じ (#478) |
-| PUT | `/guilds/{guild_id}/config` | ギルド設定の更新 (管理権限が必要)。`restricted` 以外は省略すると変更しない。`editor_role_ids` は最大25件、空配列で全解除。指定されたロールは同一ギルドの選択可能なロールか確認する。通知先を変えるときは Bot が投稿できるチャンネルか確認し、できなければ 400 (#181)。`poll_channel_id` も同じ確認をし、明示的な `null` で通知先と同じに戻す (#478) |
+| GET | `/guilds/{guild_id}/config` | ギルド設定 (`restricted` / `editor_role_ids` / `notify_at_start` / `all_day_notification_time` / `default_notifications` / `notification_channel_id` / `notification_channel_configured` / `poll_channel_id` / `poll_channel_configured`)。通知先は `/init` と同じ `event_settings` の先頭の行で、ID は管理権限を持つ呼び出し元にだけ返す (それ以外は設定済みかどうかだけ)。`poll_channel_id` は日程調整の投稿先で、null なら通知先と同じ。ID の扱いは通知先と同じ (#478)。`all_day_notification_time` は終日予定の通知時刻 (JST の `HH:mm`、既定 `00:00`、#548) |
+| PUT | `/guilds/{guild_id}/config` | ギルド設定の更新 (管理権限が必要)。`restricted` 以外は省略すると変更しない。`editor_role_ids` は最大25件、空配列で全解除。指定されたロールは同一ギルドの選択可能なロールか確認する。通知先を変えるときは Bot が投稿できるチャンネルか確認し、できなければ 400 (#181)。`poll_channel_id` も同じ確認をし、明示的な `null` で通知先と同じに戻す (#478)。`all_day_notification_time` は `00:00`〜`23:59` の `HH:mm` だけを受け付ける (#548) |
 | GET / PUT | `/guilds/{guild_id}/digest` | まとめ投稿の設定。GET はメンバー、PUT はサーバー管理権限が必要。`daily_enabled` / `daily_time` / `weekly_enabled` / `weekly_day` / `weekly_time` / `skip_empty` を全て指定。時刻は JST の `HH:mm`、曜日は月曜=0〜日曜=6。有効化には通知先設定が必要。Bot の投稿済み日付は変更しない |
 | GET | `/events/{guild_id}?start=&end=` | 期間に重なる予定 |
 | GET | `/events/{guild_id}/search?q=&scope=` | 全期間の予定のキーワード検索 (#488)。タイトル・説明・場所の部分一致 (`%` / `_` はそのままの文字)。`scope` は `future` (既定) / `past` / `all`。最大 100 件で、超えたら `truncated: true`。繰り返し予定は過去 366 日〜未来 730 日の回が対象 |
@@ -209,6 +209,15 @@ migrations/         スキーマ (適用済みのファイルは変更禁止、�
 予定の添付ファイルの設定・API・テスト・回収手順は[添付ファイルの運用](../docs/attachments.md)を参照。
 
 繰り返し予定の条件・対象範囲・競合・移行は [繰り返し予定のAPI契約](../docs/recurring-events.md) を参照。
+
+### 終日予定の通知時刻 (#548)
+
+終日予定の通知は「初日の 0:00 − 事前通知」(基準) に、サーバーが選んだ時刻を足した時刻に送る。計算は bot と共用の `shared/all_day_notifications.rs` にあり、
+Bot の通知・配信直前の確認 (`src/push.rs`)・管理コンソールの「今日の通知予定」(`models/notifications.rs` の `fire_times`) が同じ関数を使う。
+
+足す時刻は、基準が来た時点 (基準より後に作った予定は作った時点) の設定で決める。設定を変えた日に同じ通知が二重に届いたり抜けたりしないようにするためで、
+今の値だけでは決められないので `guild_all_day_notification_times` に変更の履歴を持つ (最新の行が今の設定、行が無ければ 0:00)。もう参照しない行は次の変更のときに消す。
+戻す場合は `api/rollback/20270101120000_drop_guild_all_day_notification_times.sql` を使用する (設定は失われ、0:00 に戻る)。
 
 ### 日程調整 (#169・第1段階)
 

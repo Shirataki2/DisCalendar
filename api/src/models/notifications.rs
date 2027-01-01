@@ -4,11 +4,12 @@
 //! の形で入っている。旧 Web / 旧 Bot が使っていた `{"key":0,"num":30,"type":"分前"}` の
 //! JSON 文字列配列からは #15 のマイグレーションで移行済み。
 
-use chrono::{Duration, NaiveDateTime};
+use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
 
+use crate::all_day_notifications::{self, AllDayTimes, EventTiming};
 use crate::error::ApiError;
 
 /// `num` の値域 (web の `NOTIFICATION_NUM_MIN` / `NOTIFICATION_NUM_MAX` と同じ)。
@@ -139,35 +140,25 @@ impl Notification {
         minutes
     }
 
-    /// 予定の開始時刻。終日予定は 0:00 に丸める (web / api / Bot 共通の規約)
-    pub fn effective_start(start_at: NaiveDateTime, is_all_day: bool) -> NaiveDateTime {
-        if is_all_day {
-            start_at
-                .date()
-                .and_hms_opt(0, 0, 0)
-                .expect("date always has midnight")
-        } else {
-            start_at
-        }
-    }
-
     /// その予定について Bot が実際に送る通知の発火時刻 ([`Notification::fire_minutes`] の順、発火が遅い順)。
+    /// 終日予定は 0:00 に丸め、`times` (サーバーの「終日予定の通知時刻」、#548) を加える。
+    /// 計算は Bot と共有の [`all_day_notifications::fire_at`]
     ///
     /// 旧実装が保存した値域外の `num` が残っている (#46 以降も更新で引き継がれる) ので、`total_minutes()` に直した時点や
-    /// 開始からの減算で溢れることがある。Bot (`fire_at`) はそれを送れないので、ここでも除く。
+    /// 開始からの減算で溢れることがある。Bot はそれを送れないので、ここでも除く。
+    /// 設定を変えた日は「1 時間前」と開始の通知が同じ時刻になることがあり、Bot は 1 回にまとめるので、ここでもまとめる。
     /// `notify_at_start` が true なら**開始時刻の通知は必ず計算できるため、戻り値は必ず 1 件以上**になる
     pub fn fire_times(
-        start_at: NaiveDateTime,
-        is_all_day: bool,
+        event: &EventTiming,
         raw: &Value,
         notify_at_start: bool,
+        times: &AllDayTimes,
     ) -> Vec<NaiveDateTime> {
-        let start = Self::effective_start(start_at, is_all_day);
+        let mut seen = std::collections::HashSet::new();
         Self::fire_minutes(raw, notify_at_start)
             .into_iter()
-            .filter_map(|minutes| {
-                Duration::try_minutes(minutes).and_then(|offset| start.checked_sub_signed(offset))
-            })
+            .filter_map(|minutes| all_day_notifications::fire_at(event, minutes, times))
+            .filter(|fire| seen.insert(*fire))
             .collect()
     }
 }
@@ -178,6 +169,14 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    fn timing(start_at: NaiveDateTime, is_all_day: bool) -> EventTiming {
+        EventTiming {
+            start_at,
+            is_all_day,
+            created_at: "2026-08-01T00:00:00".parse().unwrap(),
+        }
+    }
 
     #[test]
     fn decodes_the_stored_json() {
@@ -351,7 +350,7 @@ mod tests {
         ]);
         // 30 分前と、必ず送られる開始時刻の通知だけが残る
         assert_eq!(
-            Notification::fire_times(start, false, &raw, true),
+            Notification::fire_times(&timing(start, false), &raw, true, &AllDayTimes::default()),
             vec![start, "2026-08-25T09:30:00".parse().unwrap()]
         );
     }
@@ -361,11 +360,35 @@ mod tests {
         let start: NaiveDateTime = "2026-08-25T15:30:00".parse().unwrap();
         let raw = json!([{ "num": 30, "unit": "minutes" }]);
         assert_eq!(
-            Notification::fire_times(start, true, &raw, true),
+            Notification::fire_times(&timing(start, true), &raw, true, &AllDayTimes::default()),
             vec![
                 "2026-08-25T00:00:00".parse().unwrap(),
                 "2026-08-24T23:30:00".parse().unwrap(),
             ]
+        );
+    }
+
+    #[test]
+    fn fire_times_use_the_all_day_time_and_merge_the_same_moment() {
+        let start: NaiveDateTime = "2026-08-25T00:00:00".parse().unwrap();
+        let raw = json!([{ "num": 1, "unit": "hours" }]);
+        let change = |at: &str, time: &str| (at.parse().unwrap(), time.parse().unwrap());
+        let nine = AllDayTimes::new(vec![change("2026-08-01T12:00:00", "09:00:00")]);
+        assert_eq!(
+            Notification::fire_times(&timing(start, true), &raw, true, &nine),
+            vec![
+                "2026-08-25T09:00:00".parse().unwrap(),
+                "2026-08-25T08:00:00".parse().unwrap(),
+            ]
+        );
+        // 前日の 23:30 に 9:00 → 8:00 と変えると、「1 時間前」(変更前の 9:00 から) と当日の通知 (8:00) が重なる
+        let changed = AllDayTimes::new(vec![
+            change("2026-08-01T12:00:00", "09:00:00"),
+            change("2026-08-24T23:30:00", "08:00:00"),
+        ]);
+        assert_eq!(
+            Notification::fire_times(&timing(start, true), &raw, true, &changed),
+            vec!["2026-08-25T08:00:00".parse().unwrap()]
         );
     }
 
