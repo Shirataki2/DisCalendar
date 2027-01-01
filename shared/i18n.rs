@@ -1,5 +1,5 @@
 //! 通知・連携投稿の言語。日時の保存と発火判定は JST のまま維持する。
-use chrono::NaiveDateTime;
+use chrono::{Datelike, NaiveDateTime};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Locale {
@@ -36,6 +36,16 @@ impl Locale {
 
     pub fn date(self, value: NaiveDateTime) -> String {
         value.format(self.text("%Y/%m/%d", "%b %d, %Y")).to_string()
+    }
+
+    /// 曜日付きの日付。時刻付きの日時は Discord のタイムスタンプ表示に曜日が入るので、終日の日付に使う
+    pub fn date_with_weekday(self, value: NaiveDateTime) -> String {
+        if self == Self::En {
+            return value.format("%a, %b %d, %Y").to_string();
+        }
+        let weekday = ["月", "火", "水", "木", "金", "土", "日"]
+            [value.weekday().num_days_from_monday() as usize];
+        format!("{}({weekday})", self.date(value))
     }
 
     pub fn datetime(self, value: NaiveDateTime) -> String {
@@ -89,5 +99,7 @@ mod tests {
         let date = "2026-12-31T23:59:00".parse().unwrap();
         assert_eq!(Locale::Ja.date(date), "2026/12/31");
         assert_eq!(Locale::En.date(date), "Dec 31, 2026");
+        assert_eq!(Locale::Ja.date_with_weekday(date), "2026/12/31(木)");
+        assert_eq!(Locale::En.date_with_weekday(date), "Thu, Dec 31, 2026");
     }
 }

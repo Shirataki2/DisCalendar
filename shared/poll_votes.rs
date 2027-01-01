@@ -1,6 +1,6 @@
 //! Web/APIとDiscordで同じ締切・候補・上書きルールを使う。呼び出し元でメンバー認証する。
 use chrono::NaiveDateTime;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 
 #[derive(Debug, PartialEq)]
 pub enum VoteOutcome {
@@ -43,4 +43,19 @@ pub async fn vote(
     }
     tx.commit().await?;
     Ok(VoteOutcome::Saved)
+}
+
+/// 確定してできた予定が変わったことを、Bot の投票メッセージの同期に伝える (#543)。
+/// メッセージには予定の今の日時を出すので、予定の書き込みと同じトランザクションで呼ぶ。
+/// 編集用の `version` は変えない
+pub async fn refresh_confirmed(conn: &mut PgConnection, event_ids: &[i32]) -> sqlx::Result<()> {
+    // 値は変えず、UPDATE のトリガーに discord_revision を増やさせる。列名を書かないのは、
+    // 投票メッセージの機能だけを戻して列が消えても、予定の書き込みが失敗しないようにするため
+    sqlx::query(
+        "UPDATE schedule_polls SET confirmed_event_id = confirmed_event_id WHERE confirmed_event_id = ANY($1)",
+    )
+    .bind(event_ids)
+    .execute(conn)
+    .await?;
+    Ok(())
 }

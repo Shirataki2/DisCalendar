@@ -16,8 +16,16 @@ struct Poll {
     description: Option<String>,
     deadline: Option<NaiveDateTime>,
     status: String,
+    confirmed_event_id: Option<i32>,
     discord_revision: i64,
     locale: String,
+}
+/// 確定してできた予定の今の日時
+#[derive(FromRow)]
+struct ConfirmedTime {
+    start_at: NaiveDateTime,
+    end_at: NaiveDateTime,
+    is_all_day: bool,
 }
 #[derive(FromRow)]
 struct OptionRow {
@@ -143,6 +151,13 @@ pub(crate) async fn sync_one(
     };
     let options:Vec<OptionRow>=sqlx::query_as("SELECT o.id,o.start_at,o.end_at,o.is_all_day,count(*) FILTER(WHERE v.answer='yes') AS yes,count(*) FILTER(WHERE v.answer='maybe') AS maybe,count(*) FILTER(WHERE v.answer='no') AS no FROM schedule_poll_options o LEFT JOIN schedule_poll_votes v ON v.option_id=o.id WHERE o.poll_id=$1 GROUP BY o.id ORDER BY o.position")
         .bind(id).fetch_all(&mut *tx).await?;
+    // ゴミ箱に入った・完全に削除された予定の日時は出さない。変更は refresh_confirmed が revision で知らせる (#543)
+    let confirmed: Option<ConfirmedTime> = sqlx::query_as(
+        "SELECT start_at,end_at,is_all_day FROM events WHERE id=$1 AND deleted_at IS NULL",
+    )
+    .bind(poll.confirmed_event_id)
+    .fetch_optional(&mut *tx)
+    .await?;
     tx.commit().await?;
     let channel = ChannelId::new(
         channel
@@ -151,7 +166,7 @@ pub(crate) async fn sync_one(
             .filter(|id| *id > 0)
             .ok_or_else(|| BotError::user("invalid poll channel"))?,
     );
-    let (embed, components) = message(&poll, &options, base, closed);
+    let (embed, components) = message(&poll, &options, confirmed.as_ref(), base, closed);
     let message_id = if let Some(message_id) = post.and_then(|p| p.message_id) {
         let message_id = MessageId::new(
             message_id
@@ -210,6 +225,7 @@ pub(crate) async fn sync_one(
 fn message(
     poll: &Poll,
     options: &[OptionRow],
+    confirmed: Option<&ConfirmedTime>,
     base: &str,
     closed: bool,
 ) -> (CreateEmbed, Vec<CreateActionRow>) {
@@ -225,6 +241,21 @@ fn message(
         .deadline
         .map(|d| locale.datetime(d))
         .unwrap_or_else(|| locale.text("なし", "None").into());
+    let confirmed = confirmed
+        .map(|event| {
+            crate::tr!(
+                locale,
+                "**決まった日時: {}**\n",
+                "**Chosen time: {}**\n",
+                crate::datetime::format_date_range_with_weekday(
+                    event.is_all_day,
+                    event.start_at,
+                    event.end_at,
+                    locale
+                )
+            )
+        })
+        .unwrap_or_default();
     let mut embed = CreateEmbed::new()
         .title(crate::tr!(
             locale,
@@ -238,8 +269,8 @@ fn message(
         ))
         .description(crate::tr!(
             locale,
-            "{status}・締切: {deadline}\n{}",
-            "{status} · Deadline: {deadline}\n{}",
+            "{status}・締切: {deadline}\n{confirmed}{}",
+            "{status} · Deadline: {deadline}\n{confirmed}{}",
             poll.description.as_deref().unwrap_or("")
         ))
         .colour(0x5865f2);
@@ -309,6 +340,7 @@ mod tests {
             description: None,
             deadline: None,
             status: "open".into(),
+            confirmed_event_id: None,
             discord_revision: 1,
             locale: "ja".into(),
         };
@@ -323,7 +355,7 @@ mod tests {
                 no: 0,
             })
             .collect::<Vec<_>>();
-        let (_, rows) = message(&poll, &options, "https://example.com", false);
+        let (_, rows) = message(&poll, &options, None, "https://example.com", false);
         let json = serde_json::to_value(rows).unwrap();
         assert_eq!(json.as_array().unwrap().len(), 5);
         for row in json.as_array().unwrap() {
@@ -335,7 +367,7 @@ mod tests {
             }
         }
         poll.locale = "en".into();
-        let (english, english_rows) = message(&poll, &options, "https://example.com", false);
+        let (english, english_rows) = message(&poll, &options, None, "https://example.com", false);
         let english = serde_json::to_value(english).unwrap();
         let english_rows = serde_json::to_value(english_rows).unwrap();
         assert_eq!(english["title"], "Scheduling poll: 調整");
@@ -353,12 +385,64 @@ mod tests {
                 .contains("Jan 01, 2099")
         );
         poll.locale = "unsupported".into();
-        let (embed, rows) = message(&poll, &options, "https://example.com", true);
+        let (embed, rows) = message(&poll, &options, None, "https://example.com", true);
         assert!(rows.is_empty());
         assert!(
             serde_json::to_string(&embed)
                 .unwrap()
                 .contains("○ 2人 / △ 1人 / × 0人")
+        );
+    }
+    #[test]
+    fn confirmed_polls_show_the_chosen_time() {
+        let mut poll = Poll {
+            id: 1,
+            guild_id: "123".into(),
+            title: "調整".into(),
+            description: Some("持ち物: 筆記用具".into()),
+            deadline: None,
+            status: "confirmed".into(),
+            confirmed_event_id: Some(9),
+            discord_revision: 1,
+            locale: "ja".into(),
+        };
+        let description = |poll: &Poll, confirmed: Option<&ConfirmedTime>| {
+            let (embed, _) = message(poll, &[], confirmed, "https://example.com", true);
+            serde_json::to_value(embed).unwrap()["description"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        // 時刻付きは閲覧者のタイムゾーンと曜日で表示される形式にする
+        let timed = ConfirmedTime {
+            start_at: "2026-08-23T22:00:00".parse().unwrap(),
+            end_at: "2026-08-24T01:00:00".parse().unwrap(),
+            is_all_day: false,
+        };
+        assert_eq!(
+            description(&poll, Some(&timed)),
+            "確定済み・締切: なし\n**決まった日時: <t:1787490000:F> - <t:1787500800:F> (<t:1787490000:R>)**\n持ち物: 筆記用具"
+        );
+        // 終日は JST の日付のまま曜日を付ける
+        let all_day = ConfirmedTime {
+            start_at: "2026-12-31T00:00:00".parse().unwrap(),
+            end_at: "2027-01-02T00:00:00".parse().unwrap(),
+            is_all_day: true,
+        };
+        assert!(
+            description(&poll, Some(&all_day))
+                .contains("**決まった日時: 2026/12/31(木) - 2027/01/02(土)**")
+        );
+        poll.locale = "en".into();
+        assert!(
+            description(&poll, Some(&all_day))
+                .contains("**Chosen time: Thu, Dec 31, 2026 - Sat, Jan 02, 2027**")
+        );
+        // 確定した予定が削除されていれば、日時は出さない
+        poll.locale = "ja".into();
+        assert_eq!(
+            description(&poll, None),
+            "確定済み・締切: なし\n持ち物: 筆記用具"
         );
     }
 }
@@ -470,6 +554,106 @@ mod db_tests {
             .await
             .unwrap();
         assert!(received.try_recv().is_err());
+
+        // 確定すると決まった日時を出し、予定の変更・削除・復元にも追従する (#543)
+        let event: i32 = sqlx::query_scalar("INSERT INTO events(guild_id,name,notifications,color,is_all_day,start_at,end_at,created_at) VALUES ('1','日程調整','[]','#123456',true,'2099-01-01','2099-01-01',now()) RETURNING id").fetch_one(&pool).await.unwrap();
+        sqlx::query(
+            "UPDATE schedule_polls SET status='confirmed',confirmed_event_id=$2 WHERE id=$1",
+        )
+        .bind(poll)
+        .bind(event)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let version: i32 = sqlx::query_scalar("SELECT version FROM schedule_polls WHERE id=$1")
+            .bind(poll)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        use crate::event_history::{self, Action, Source};
+        let steps = [
+            (None, Some("2099/01/01(木)")),
+            (
+                Some((
+                    "UPDATE events SET start_at='2099-01-02',end_at='2099-01-02' WHERE id=$1",
+                    Action::Update,
+                )),
+                Some("2099/01/02(金)"),
+            ),
+            (
+                Some((
+                    "UPDATE events SET deleted_at=now() WHERE id=$1",
+                    Action::Delete,
+                )),
+                None,
+            ),
+            (
+                Some((
+                    "UPDATE events SET deleted_at=NULL WHERE id=$1",
+                    Action::Restore,
+                )),
+                Some("2099/01/02(金)"),
+            ),
+        ];
+        for (change, date) in steps {
+            if let Some((sql, action)) = change {
+                let mut tx = pool.begin().await.unwrap();
+                let before = event_history::snapshot(&mut tx, "1", event).await.unwrap();
+                sqlx::query(sql)
+                    .bind(event)
+                    .execute(&mut *tx)
+                    .await
+                    .unwrap();
+                event_history::record(
+                    &mut tx,
+                    "1",
+                    event,
+                    Some("3"),
+                    Source::Web,
+                    action,
+                    before.as_ref().filter(|_| action != Action::Restore),
+                )
+                .await
+                .unwrap();
+                tx.commit().await.unwrap();
+            }
+            sync_one(&http, &pool, "https://example.com", poll)
+                .await
+                .unwrap();
+            let (method, body) = received.recv().await.unwrap();
+            assert_eq!(method, "PATCH");
+            let description = body["embeds"][0]["description"].as_str().unwrap();
+            match date {
+                Some(date) => assert!(
+                    description.contains(&format!("**決まった日時: {date}**")),
+                    "{description}"
+                ),
+                None => assert!(!description.contains("決まった日時"), "{description}"),
+            }
+        }
+        // 完全に削除すると日時の行が消える
+        sqlx::query("DELETE FROM events WHERE id=$1")
+            .bind(event)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sync_one(&http, &pool, "https://example.com", poll)
+            .await
+            .unwrap();
+        let (_, body) = received.recv().await.unwrap();
+        assert!(
+            !body["embeds"][0]["description"]
+                .as_str()
+                .unwrap()
+                .contains("決まった日時")
+        );
+        // 投稿の更新は、編集用の version には影響しない
+        let after: i32 = sqlx::query_scalar("SELECT version FROM schedule_polls WHERE id=$1")
+            .bind(poll)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(after, version);
         server.abort();
     }
     #[sqlx::test(migrations = "../api/migrations")]

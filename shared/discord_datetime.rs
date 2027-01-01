@@ -59,13 +59,33 @@ pub fn format_date_range_localized(
     end: NaiveDateTime,
     locale: crate::i18n::Locale,
 ) -> String {
+    localized_range(all_day, start, end, |date| locale.date(date))
+}
+
+/// [`format_date_range_localized`] の終日の日付に曜日を付けたもの。
+/// 時刻付きは Discord のタイムスタンプ表示に曜日が入るので変わらない
+pub fn format_date_range_with_weekday(
+    all_day: bool,
+    start: NaiveDateTime,
+    end: NaiveDateTime,
+    locale: crate::i18n::Locale,
+) -> String {
+    localized_range(all_day, start, end, |date| locale.date_with_weekday(date))
+}
+
+fn localized_range(
+    all_day: bool,
+    start: NaiveDateTime,
+    end: NaiveDateTime,
+    format_date: impl Fn(NaiveDateTime) -> String,
+) -> String {
     if !all_day {
         return format_date_range(false, start, end);
     }
-    let start_date = locale.date(start);
+    let start_date = format_date(start);
     if start.date() == end.date() {
         start_date
     } else {
-        format!("{start_date} - {}", locale.date(end))
+        format!("{start_date} - {}", format_date(end))
     }
 }

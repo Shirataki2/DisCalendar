@@ -93,7 +93,7 @@ pub async fn create(
         &body,
     )
     .await?;
-    let announcement = announce(&state, &poll, false).await;
+    let announcement = announce(&state, &poll, None).await;
     Ok(HttpResponse::Created().json(PollResult { poll, announcement }))
 }
 #[utoipa::path(tag="polls",params(PollPath),request_body=PollInput,responses((status=200,body=PollDetail)))]
@@ -197,7 +197,7 @@ pub async fn confirm(
     )
     .await
     {
-        Ok(poll) => announce(&state, &poll, true).await,
+        Ok(poll) => announce(&state, &poll, Some(&event)).await,
         Err(err) => {
             tracing::warn!(error=%err,"poll saved but announcement unavailable");
             "failed".into()
@@ -208,34 +208,33 @@ pub async fn confirm(
         announcement,
     }))
 }
-async fn announce(state: &AppState, poll: &PollDetail, confirmed: bool) -> String {
+/// 案内を投稿する。`confirmed` は確定してできた予定 (作成時の案内では `None`)
+async fn announce(state: &AppState, poll: &PollDetail, confirmed: Option<&Event>) -> String {
     let result: Result<&str, ApiError> = async {
         let config = guilds::get_config(&state.pool, &poll.poll.guild_id).await?;
         let Some(channel) = config.poll_destination() else {
             return Ok("not_configured");
         };
         let locale = crate::i18n::Locale::resolve(&config.locale);
-        let label = if confirmed {
-            locale.text("日程が確定しました", "Schedule confirmed")
+        let body = if let Some(event) = confirmed {
+            confirmed_announcement(locale, &poll.poll.title, event, &state.site_base_url)
         } else {
-            locale.text(
+            let label = locale.text(
                 "日程調整への回答をお願いします",
                 "Please respond to the scheduling poll",
-            )
+            );
+            let deadline = poll
+                .poll
+                .deadline
+                .map(|d| locale.datetime(d))
+                .unwrap_or_else(|| locale.text("なし", "None").into());
+            let url = format!(
+                "{}/dashboard/{}/polls/{}",
+                state.site_base_url, poll.poll.guild_id, poll.poll.id
+            );
+            announcement(locale, poll, label, &deadline, &url)
         };
-        let deadline = poll
-            .poll
-            .deadline
-            .map(|d| locale.datetime(d))
-            .unwrap_or_else(|| locale.text("なし", "None").into());
-        let url = format!(
-            "{}/dashboard/{}/polls/{}",
-            state.site_base_url, poll.poll.guild_id, poll.poll.id
-        );
-        state
-            .discord
-            .post_poll_announcement(channel, &announcement(locale, poll, label, &deadline, &url))
-            .await?;
+        state.discord.post_poll_announcement(channel, &body).await?;
         Ok("sent")
     }
     .await;
@@ -269,6 +268,42 @@ fn announcement(
         format!("候補 {} 件・締切 {deadline}", poll.options.len())
     };
     serde_json::json!({ "allowed_mentions": { "parse": [] }, "embeds": [{ "title": format!("{label}: {}", poll.poll.title), "url": url, "description": description, "color": 5793266 }] })
+}
+
+/// 確定の案内 (#543)。Discord だけを見ている人にも、いつに決まったかが分かるようにする。リンク先は予定の詳細
+fn confirmed_announcement(
+    locale: crate::i18n::Locale,
+    poll_title: &str,
+    event: &Event,
+    site_base_url: &str,
+) -> serde_json::Value {
+    let mut fields = Vec::new();
+    // 確定のときに予定名を変えていなければ、題名と同じ名前を繰り返さない (プッシュ通知と同じ)
+    if event.name != poll_title {
+        fields
+            .push(serde_json::json!({ "name": locale.text("予定", "Event"), "value": event.name }));
+    }
+    fields.push(serde_json::json!({
+        "name": locale.text("日時", "Date/time"),
+        "value": crate::discord_datetime::format_date_range_with_weekday(
+            event.is_all_day,
+            event.start_at,
+            event.end_at,
+            locale,
+        ),
+    }));
+    let label = locale.text("日程が確定しました", "Schedule confirmed");
+    serde_json::json!({ "allowed_mentions": { "parse": [] }, "embeds": [{
+        "title": format!("{label}: {poll_title}"),
+        "url": format!(
+            "{site_base_url}/dashboard/{}?date={}&event={}",
+            event.guild_id,
+            event.start_at.format("%Y-%m-%d"),
+            event.id
+        ),
+        "color": 5793266,
+        "fields": fields,
+    }] })
 }
 
 #[cfg(test)]
@@ -320,6 +355,61 @@ mod locale_tests {
         assert_eq!(
             japanese["embeds"][0]["description"],
             "候補 1 件・締切 2099/12/31 21:00 JST"
+        );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn confirmed_announcement_shows_the_chosen_time_and_links_to_the_event(
+        pool: sqlx::PgPool,
+    ) {
+        let save_event = async |input: serde_json::Value| {
+            let input: EventInput = serde_json::from_value(input).unwrap();
+            let row = crate::models::events::create(&pool, "111", &input, input.start_at, "333")
+                .await
+                .unwrap();
+            Event::from(row)
+        };
+        // 日をまたぐ時刻付きの予定。閲覧者のタイムゾーンと曜日で表示される形式にする
+        let timed = save_event(serde_json::json!({
+            "name": "新年会", "color": "#123456", "notifications": [],
+            "start_at": "2026-08-23T22:00:00", "end_at": "2026-08-24T01:00:00",
+        }))
+        .await;
+        let body = confirmed_announcement(Locale::Ja, "新年会", &timed, "https://example.com");
+        let embed = &body["embeds"][0];
+        assert_eq!(body["allowed_mentions"]["parse"], serde_json::json!([]));
+        assert_eq!(embed["title"], "日程が確定しました: 新年会");
+        assert_eq!(
+            embed["url"],
+            format!(
+                "https://example.com/dashboard/111?date=2026-08-23&event={}",
+                timed.id
+            )
+        );
+        assert_eq!(
+            embed["fields"],
+            serde_json::json!([{
+                "name": "日時",
+                "value": "<t:1787490000:F> - <t:1787500800:F> (<t:1787490000:R>)",
+            }])
+        );
+        // 候補数と締切は、決まった後は出さない
+        assert!(embed.get("description").is_none());
+
+        // 終日は JST の日付のまま曜日を付ける。予定名を変えて確定したら予定名も出す
+        let all_day = save_event(serde_json::json!({
+            "name": "合宿", "color": "#123456", "notifications": [], "is_all_day": true,
+            "start_at": "2026-12-31T00:00:00", "end_at": "2027-01-02T00:00:00",
+        }))
+        .await;
+        let body = confirmed_announcement(Locale::En, "候補日", &all_day, "https://example.com");
+        assert_eq!(body["embeds"][0]["title"], "Schedule confirmed: 候補日");
+        assert_eq!(
+            body["embeds"][0]["fields"],
+            serde_json::json!([
+                { "name": "Event", "value": "合宿" },
+                { "name": "Date/time", "value": "Thu, Dec 31, 2026 - Sat, Jan 02, 2027" },
+            ])
         );
     }
 }

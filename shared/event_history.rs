@@ -254,8 +254,12 @@ pub async fn record_many_with_label(
         )
         .bind(&recorded)
         .bind(MAX_PER_EVENT)
-        .execute(conn)
+        .execute(&mut *conn)
         .await?;
+        // 予定の変更・削除・復元はすべてここを通るので、日程調整の投票メッセージへの反映もここで伝える (#543)
+        if action != Action::Create {
+            crate::poll_votes::refresh_confirmed(conn, &recorded).await?;
+        }
     }
     Ok(())
 }

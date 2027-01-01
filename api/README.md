@@ -221,7 +221,7 @@ PUT は `expected_version` を必須とし、未変更の候補IDと回答を保
 既存の予定作成処理を通し、予定・確定状態・Webhookを同じトランザクションで保存する。
 編集・削除・確定は既存のギルド単位writerロックで直列化し、投票とは親の行ロックで排他する。
 メンバー名照会は予定の操作者に加え、同じギルドの日程調整の作成者・回答者だけを許可する。
-案内は `guild_config.poll_channel_id` (無ければ予定の通知先) に投稿する (#478)。
+案内は `guild_config.poll_channel_id` (無ければ予定の通知先) に投稿する (#478)。確定の案内には決まった日時と予定の詳細へのリンクを載せる (#543)。
 作成・確定レスポンスの `announcement` は `sent` / `not_configured` / `failed`。投稿失敗で保存は取り消さない。
 戻す場合は `rollback/20260929092000_drop_poll_vote_user_index.sql` →
 `rollback/20260929091000_drop_poll_confirmed_event_index.sql` →
