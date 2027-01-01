@@ -52,6 +52,10 @@ Unrecognized or ambiguous fields remain blank. Manual dates accept `YYYY-MM-DD`,
 
 Confirmations, results, and errors are visible only to you. The result title links to the calendar. The description includes a link to the original message, without copying its body; only people with Discord channel access can open it. The event is blue with no advance reminders, while start-time reminders follow server settings. When editing is restricted, permissions are checked when saving, as with `/create`.
 
+## Creating an event without a reminder channel
+
+If the server has no reminder channel when you create an event with `/create`, `/quick`, or **Create event**, a message that only you can see follows the result and explains that reminders will not be posted to a channel. Members with management permissions can choose a channel right there. See [Initial setup](/docs/initialize#set-from-notice).
+
 ## Other commands
 
 <CommandCard name="/list" args="[range]">

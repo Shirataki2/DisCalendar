@@ -30,26 +30,8 @@ pub async fn init(
     // (権限チェックは check 関数で応答前に済んでいて、権限なしの返信は本人にだけ見える)
     ctx.defer().await?;
 
-    // Bot が投稿できないチャンネル (権限上書きで閲覧・送信が禁止されているなど) を保存しても通知は届かないので、
-    // 保存前に Bot 自身の権限を確認する。権限が分からないときは旧 Bot と同じく保存する (ログに残す)
-    match checks::bot_permissions_in(ctx, channel_id).await? {
-        Some(bot) => {
-            let missing = checks::notification_permissions(bot.is_thread) - bot.permissions;
-            if !missing.is_empty() {
-                return Err(crate::user_error!(
-                    "<#{channel_id}> で Bot に {} の権限がないため、通知を投稿できません。\
-                     Bot のロールかチャンネルの権限設定を見直してから、もう一度実行してください",
-                    "The bot cannot post notifications in <#{channel_id}> because it lacks {}. Review its role or channel permissions and try again.",
-                    checks::describe_permissions_localized(missing, locale)
-                ));
-            }
-        }
-        None => tracing::warn!(
-            guild_id = guild_id.get(),
-            channel_id = channel_id.get(),
-            "could not determine the bot's permissions in the channel; saving anyway"
-        ),
-    }
+    // Bot が投稿できないチャンネル (権限上書きで閲覧・送信が禁止されているなど) を保存しても通知は届かない
+    checks::ensure_can_post_notifications(ctx, channel_id).await?;
 
     let previous = event_settings::set(
         &ctx.data().pool,
@@ -72,12 +54,17 @@ pub async fn init(
             previous.channel_id,
             channel_id
         ),
-        None => crate::tr!(
-            locale,
-            "イベント通知を有効にしました\n通知先: <#{channel_id}>",
-            "Event notifications enabled\nChannel: <#{channel_id}>"
-        ),
+        None => enabled_message(locale, channel_id),
     };
     ctx.say(message).await?;
     Ok(())
+}
+
+/// 通知先を初めて設定したときの返信
+pub(super) fn enabled_message(locale: crate::i18n::Locale, channel_id: ChannelId) -> String {
+    crate::tr!(
+        locale,
+        "イベント通知を有効にしました\n通知先: <#{channel_id}>",
+        "Event notifications enabled\nChannel: <#{channel_id}>"
+    )
 }

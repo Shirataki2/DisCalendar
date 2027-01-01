@@ -76,7 +76,7 @@ enum Diagnosis {
 fn channel_error(code: Option<isize>) -> Diagnosis {
     match code {
         Some(10003) => Diagnosis::Deleted,
-        Some(50001 | 50013) => Diagnosis::Inaccessible,
+        Some(checks::MISSING_ACCESS | 50013) => Diagnosis::Inaccessible,
         _ => Diagnosis::Failed,
     }
 }
@@ -97,14 +97,8 @@ async fn diagnose(ctx: Context<'_>, channel_id: ChannelId) -> Diagnosis {
         }
         Ok(_) => return Diagnosis::Invalid,
         Err(error) => {
-            let code = match &error {
-                serenity::Error::Http(serenity::HttpError::UnsuccessfulRequest(response)) => {
-                    Some(response.error.code)
-                }
-                _ => None,
-            };
             tracing::warn!(%error, "failed to fetch notification channel for diagnosis");
-            return channel_error(code);
+            return channel_error(checks::discord_error_code(&error));
         }
     };
     let is_thread = matches!(

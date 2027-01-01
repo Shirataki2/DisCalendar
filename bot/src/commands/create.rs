@@ -22,6 +22,7 @@ use crate::{
     },
 };
 
+mod channel_notice;
 pub mod from_message;
 
 /// 予定を新たに作成します
@@ -106,7 +107,9 @@ pub async fn create(
     // 保存だけ成功して利用者には失敗に見える (再試行で重複登録される) 事態を防ぐ方を優先する
     ctx.defer().await?;
 
-    save(ctx, validated).await
+    save(ctx, validated).await?;
+    channel_notice::show_if_unset(ctx).await;
+    Ok(())
 }
 
 /// `/create`・`/quick`・「予定にする」の共通保存経路。確認待ちの後も最新の設定で認可する。
@@ -293,6 +296,7 @@ async fn confirm_and_save(ctx: Context<'_>, validated: ValidatedEvent) -> Result
             )
             .await?;
         result?;
+        channel_notice::show_if_unset(ctx).await;
     }
     Ok(())
 }
