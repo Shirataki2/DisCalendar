@@ -8,7 +8,6 @@ import {
 import { api } from "@/lib/api";
 import type {
   Guild,
-  GuildChannel,
   GuildConfig,
   GuildConfigInput,
   GuildDigestSettings,
@@ -33,9 +32,14 @@ export function guildConfigQueryOptions(guildId: string) {
   });
 }
 
-/** ギルド設定 (restricted かどうか) */
-export function useGuildConfigQuery(guildId: string) {
-  return useQuery(guildConfigQueryOptions(guildId));
+/**
+ * ギルド設定 (restricted かどうかなど)。`refetchInterval` は自動で取り直す間隔 (ミリ秒。false なら取り直さない) を返す
+ */
+export function useGuildConfigQuery(
+  guildId: string,
+  refetchInterval?: () => number | false,
+) {
+  return useQuery({ ...guildConfigQueryOptions(guildId), refetchInterval });
 }
 
 /** ギルドに予定があるか (#377)。予定の作成・削除のたびに onCountChanged で取り直す */
@@ -220,19 +224,19 @@ export function useIssueGuildFeed(guildId: string) {
  * 通知先に選べるチャンネルの一覧 (#181)。サーバー設定 (全般) を開いたときと、管理権限のある人が
  * カレンダーを開いたとき (投稿先の確認、#541) に取る。
  * api 側で 1 分キャッシュしているので、Discord でチャンネルや権限を変えた直後は少し遅れて反映される。
- * `refetchInterval` は、取得済みの一覧を見て自動で取り直す間隔 (ミリ秒。false なら取り直さない) を返す
+ * `refetchInterval` は {@link useGuildConfigQuery} と同じ
  */
 export function useGuildChannelsQuery(
   guildId: string,
   enabled = true,
-  refetchInterval?: (channels: GuildChannel[] | undefined) => number | false,
+  refetchInterval?: () => number | false,
 ) {
   return useQuery({
     queryKey: queryKeys.guild.channels(guildId),
     queryFn: ({ signal }) => api.guilds.channels(guildId, signal),
     enabled,
     staleTime: 60_000,
-    refetchInterval: (query) => refetchInterval?.(query.state.data) ?? false,
+    refetchInterval,
   });
 }
 

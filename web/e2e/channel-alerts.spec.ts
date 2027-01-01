@@ -15,6 +15,12 @@ const OTHER_UNLISTED_CHANNEL = "499999999999999998";
 const channelsApi = (guildId: string) =>
   `**/local/api/guilds/${guildId}/channels`;
 
+/** 一覧の取得の失敗。4xx なので再試行されない */
+const FORBIDDEN = {
+  status: 403,
+  json: { error: { code: "forbidden", message: "forbidden" } },
+};
+
 const alertOf = (page: Page) =>
   page.getByRole("status", { name: "投稿先の確認" });
 
@@ -95,10 +101,73 @@ test("閉じると同じ内容は出さず、内容が変わるか直った後�
   await expect(alert).toBeVisible();
 });
 
+test("古い一覧を持つ別のタブがあっても、閉じた案内は出直さない", async ({
+  context,
+  page,
+}) => {
+  // 先に開いたタブは「問題なし」の一覧を持ったまま残る
+  await setChannels(E2E_CHANNELS.general.id);
+  const oldTab = await context.newPage();
+  const loaded = oldTab.waitForResponse(channelsApi(guild));
+  await oldTab.goto(`/dashboard/${guild}`);
+  await loaded;
+  await expect(oldTab.getByRole("table")).toBeVisible();
+
+  await setChannels(UNLISTED_CHANNEL);
+  await page.goto(`/dashboard/${guild}`);
+  const alert = alertOf(page);
+  await alert.getByRole("button", { name: "投稿先の案内を閉じる" }).click();
+  await expect(alert).toHaveCount(0);
+  // 閉じた記録が別のタブに届いて、書き戻されるだけの時間を置く
+  await page.waitForTimeout(1_000);
+  await expect(alert).toHaveCount(0);
+  await oldTab.close();
+});
+
+test("投稿先を未設定に戻すと、閉じた記録も消える", async ({ page }) => {
+  await setChannels(null, UNLISTED_CHANNEL);
+  await page.goto(`/dashboard/${guild}`);
+  const alert = alertOf(page);
+  await alert.getByRole("button", { name: "投稿先の案内を閉じる" }).click();
+  await expect(alert).toHaveCount(0);
+
+  await setChannels(null);
+  await page.reload();
+  await expect(page.getByRole("table")).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (key) => localStorage.getItem(key),
+        `discalendar-channel-alerts-dismissed:${guild}`,
+      ),
+    )
+    .toBe("{}");
+  await setChannels(null, UNLISTED_CHANNEL);
+  await page.reload();
+  await expect(alert).toBeVisible();
+});
+
+test("別の場所で通知先を変えると、開いたままの画面からも消える", async ({
+  page,
+}) => {
+  await setChannels(UNLISTED_CHANNEL);
+  await page.clock.install();
+  await page.goto(`/dashboard/${guild}`);
+  const alert = alertOf(page);
+  await expect(alert).toBeVisible();
+
+  // `/init` や、ほかの管理者がサーバー設定で変えた場合
+  await setChannels(E2E_CHANNELS.general.id);
+  await page.clock.fastForward(61_000);
+  await expect(alert).toHaveCount(0);
+});
+
 test("Discord 側で直すと、開いたままの画面からも消える", async ({ page }) => {
   await setChannels(E2E_CHANNELS.general.id);
   let fixed = false;
+  let failing = false;
   await page.route(channelsApi(guild), async (route) => {
+    if (failing) return route.fulfill(FORBIDDEN);
     const response = await route.fetch();
     const channels: { id: string }[] = await response.json();
     await route.fulfill({
@@ -121,6 +190,14 @@ test("Discord 側で直すと、開いたままの画面からも消える", asy
   const alert = alertOf(page);
   await expect(alert).toContainText("「メッセージを送信」");
 
+  // 取り直しに失敗したら古い一覧で出し続けず、次に成功したら出し直す
+  failing = true;
+  await page.clock.fastForward(61_000);
+  await expect(alert).toHaveCount(0);
+  failing = false;
+  await page.clock.fastForward(61_000);
+  await expect(alert).toBeVisible();
+
   fixed = true;
   await page.clock.fastForward(61_000);
   await expect(alert).toHaveCount(0);
@@ -136,10 +213,7 @@ test("一覧を取得できない間と、取得に失敗したときは出さ�
   });
   await page.route(channelsApi(guild), async (route) => {
     await held;
-    await route.fulfill({
-      status: 403,
-      json: { error: { code: "forbidden", message: "forbidden" } },
-    });
+    await route.fulfill(FORBIDDEN);
   });
   const requested = page.waitForRequest(channelsApi(guild));
   await page.goto(`/dashboard/${guild}`);
@@ -150,7 +224,8 @@ test("一覧を取得できない間と、取得に失敗したときは出さ�
   const failed = page.waitForResponse(channelsApi(guild));
   respond();
   await failed;
-  await expect(page.getByRole("table")).toBeVisible();
+  // 応答を保留していたので、ここで初めて通信が止まる。失敗が画面に反映されるまで待つ
+  await page.waitForLoadState("networkidle");
   await expect(alertOf(page)).toHaveCount(0);
 });
 

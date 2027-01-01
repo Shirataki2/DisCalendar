@@ -5,6 +5,7 @@ import {
   describeChannelAlert,
   findChannelAlerts,
   parseDismissedChannelAlerts,
+  pruneDismissedChannelAlerts,
 } from "./channel-alerts";
 
 function channel(
@@ -90,9 +91,25 @@ describe("閉じた記録", () => {
   });
 
   test("保存値が無い・壊れているときは空にする", () => {
-    expect(parseDismissedChannelAlerts('["a","b",1]')).toEqual(["a", "b"]);
-    for (const raw of [null, "", "{", "{}", "null", '"a"'])
-      expect(parseDismissedChannelAlerts(raw)).toEqual([]);
+    expect(parseDismissedChannelAlerts('{"a":1,"b":"2"}')).toEqual({ a: 1 });
+    for (const raw of [null, "", "{", "{}", "null", '"a"', '["a"]'])
+      expect(parseDismissedChannelAlerts(raw)).toEqual({});
+  });
+
+  test("直った投稿先の記録だけを除く", () => {
+    const alerts = findChannelAlerts(config("1", "2"), [channel("2")]);
+    const active = channelAlertKey(alerts[0]);
+    const dismissed = { [active]: 100, "polls:2:unknown": 100 };
+    const kept = pruneDismissedChannelAlerts(dismissed, alerts, 200);
+    expect(kept).toEqual({ [active]: 100 });
+    // 除くものが無ければ同じ値を返す (書き戻しを繰り返さない)
+    expect(pruneDismissedChannelAlerts(kept, alerts, 200)).toBe(kept);
+  });
+
+  test("閉じた記録より古い値での判定では除かない", () => {
+    const dismissed = { "notifications:1:unknown": 200 };
+    expect(pruneDismissedChannelAlerts(dismissed, [], 200)).toBe(dismissed);
+    expect(pruneDismissedChannelAlerts(dismissed, [], 201)).toEqual({});
   });
 });
 

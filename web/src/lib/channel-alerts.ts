@@ -120,19 +120,44 @@ export function describeChannelAlert(
   };
 }
 
-/** 閉じた記録 (キーの一覧) を保存する localStorage のキー。サーバーごと・端末ごとに持つ */
+/** 閉じた記録。キーは {@link channelAlertKey}、値は閉じた日時 (UNIX ミリ秒) */
+export type DismissedChannelAlerts = Readonly<Record<string, number>>;
+
+/** 閉じた記録を保存する localStorage のキー。サーバーごと・端末ごとに持つ */
 export function dismissedChannelAlertsKey(guildId: string): string {
   return `discalendar-channel-alerts-dismissed:${guildId}`;
 }
 
 /** 保存された閉じた記録を読む。無い・壊れているときは空 */
-export function parseDismissedChannelAlerts(raw: string | null): string[] {
+export function parseDismissedChannelAlerts(
+  raw: string | null,
+): DismissedChannelAlerts {
   try {
-    const parsed: unknown = JSON.parse(raw ?? "[]");
-    return Array.isArray(parsed)
-      ? parsed.filter((key): key is string => typeof key === "string")
-      : [];
+    const parsed: unknown = JSON.parse(raw ?? "{}");
+    if (typeof parsed !== "object" || parsed === null) return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter(([, at]) => typeof at === "number"),
+    );
   } catch {
-    return [];
+    return {};
   }
+}
+
+/**
+ * 直った投稿先の記録を除く (また投稿できなくなったときに、閉じた扱いのまま気づけなくなるのを防ぐ)。
+ * `checkedAt` は `alerts` の判定に使った値を取得した日時。それより後に閉じた記録は残す。裏に回したタブは古い値を
+ * 持ち続けるので、区別しないと、別のタブで閉じたばかりの記録をそのタブが消してしまう。
+ * 除くものが無ければ `dismissed` をそのまま返す
+ */
+export function pruneDismissedChannelAlerts(
+  dismissed: DismissedChannelAlerts,
+  alerts: readonly ChannelAlert[],
+  checkedAt: number,
+): DismissedChannelAlerts {
+  const active = new Set(alerts.map(channelAlertKey));
+  const entries = Object.entries(dismissed);
+  const kept = entries.filter(
+    ([key, at]) => active.has(key) || at >= checkedAt,
+  );
+  return kept.length === entries.length ? dismissed : Object.fromEntries(kept);
 }
