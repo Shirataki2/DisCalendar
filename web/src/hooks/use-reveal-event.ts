@@ -175,11 +175,14 @@ export function useRevealEvent({
       moveTo({ id: event.id, start_at: event.start_at }),
     /** 待っている間に別の操作を始めたとき、後から詳細が割り込まないようにする */
     cancelReveal,
-    /** 待っている間に別の期間へ動いたら取りやめる */
-    handleDatesSet: (info: DatesSetInfo) => {
+    /**
+     * 待っている間に別の期間へ動いたら取りやめる。月表示の前後にはみ出した日 (info.start〜end) は数えない。
+     * 数えると、隣の月へ動いた後に引き直しが終わったとき、予定の今の月へ勝手に飛んでしまう
+     */
+    handleDatesSet: ({ view }: DatesSetInfo) => {
       const next = {
-        start: toApiDateTime(info.start),
-        end: toApiDateTime(info.end),
+        start: toApiDateTime(view.currentStart),
+        end: toApiDateTime(view.currentEnd),
       };
       setTarget((current) =>
         current && isWithinRange(current.start_at, next) ? current : null,

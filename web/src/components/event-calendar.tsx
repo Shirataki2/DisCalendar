@@ -542,6 +542,7 @@ export function EventCalendar({
     setPopover(null);
     setExternalPopover(null);
     setRevealTargetMissing(false);
+    setActionError(null);
     reveal(event);
   };
   // お知らせの予定は通常のサーバーカレンダーのもの。管理コンソールと練習用のカレンダーでは受けない

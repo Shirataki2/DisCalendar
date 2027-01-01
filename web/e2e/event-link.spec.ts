@@ -95,6 +95,8 @@ test("リンクを作った後に日時が変わった予定は、今の日付�
   await moveMonth(page, "←");
   await moveMonth(page, "→");
   await expect(eventOn(dayCell(page, after), name)).toBeVisible();
+  // 詳細は予定の描画が落ち着いてから開く (最大 500ms) ので、それを待ってから確かめる
+  await page.waitForTimeout(700);
   await expect(popoverOf(page, name)).toHaveCount(0);
 });
 
@@ -175,11 +177,56 @@ test("引き直しに失敗したときは、削除されたとは言わずに�
     }),
   );
   await page.goto(linkTo(monthsLater(today, 2), id));
-  await expect(
-    page.locator(".calendar-shell").locator("..").getByRole("alert"),
-  ).toBeVisible();
+  const alert = page
+    .locator(".calendar-shell")
+    .locator("..")
+    .getByRole("alert");
+  await expect(alert).toBeVisible();
   await expect(missing(page)).toHaveCount(0);
   await expect(popoverOf(page, name)).toHaveCount(0);
+
+  // 検索から開き直せたら、前のエラーは残さない
+  await page.unroute(detailApi(id));
+  await page.keyboard.press("/");
+  const search = page.getByRole("dialog", { name: "予定を検索" });
+  await search.getByLabel("キーワード").fill(name);
+  await search.getByRole("button", { name: new RegExp(name) }).click();
+  await expect(popoverOf(page, name)).toBeVisible();
+  await expect(alert).toHaveCount(0);
+});
+
+test("引き直しを待つ間に隣の月へ移ったら、その月の表に見えている日付でも飛ばない", async ({
+  page,
+}) => {
+  // 月の 1 日は、前の月の表にもはみ出して見えている
+  const name = `リンク 月初 ${stamp}`;
+  const before = monthsLater(today, 3, 1);
+  const id = await seed(name, monthsLater(today, 5, 20));
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let held = 0;
+  await page.route(detailApi(id), async (route) => {
+    held++;
+    await ready;
+    await route.continue();
+  });
+  await page.goto(linkTo(before, id));
+  await expect.poll(() => held).toBe(1);
+  await moveMonth(page, "←");
+  const shown = monthsLater(today, 2);
+  await expect(toolbarTitle(page)).toHaveText(titleOf(shown));
+  await expect(dayCell(page, before)).toBeVisible();
+  const answered = page.waitForResponse((response) =>
+    detailApi(id)(new URL(response.url())),
+  );
+  release();
+  await answered;
+  await page.waitForTimeout(700);
+  await expect(toolbarTitle(page)).toHaveText(titleOf(shown));
+  await expect(popoverOf(page, name)).toHaveCount(0);
+  await expect(missing(page)).toHaveCount(0);
 });
 
 test("読み込みを待つ間にほかの月へ移ったら、後から詳細を開かない", async ({
