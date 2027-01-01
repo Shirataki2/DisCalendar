@@ -251,7 +251,16 @@ enum Token {
 #[derive(Clone, Copy)]
 struct DateToken {
     value: Result<NaiveDate, DateProblem>,
+    /// 月/日の順に読んだ日付。英語の `1/9` のように `value` を決められないときも入る
+    date: Option<NaiveDate>,
     kind: DateKind,
+}
+
+impl DateToken {
+    fn new(value: Result<NaiveDate, DateProblem>, kind: DateKind) -> Self {
+        let date = value.ok();
+        Self { value, date, kind }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -262,6 +271,10 @@ enum DateKind {
     Weekday,
     /// 曜日も年も付いていない `1/9`。人数の `3/8` と見分けがつかない
     Bare,
+    /// 「募集3/8」「4/5 あと1人」のように、人数らしい `1/9`
+    Count,
+    /// 今夜・今晩。「今夜1時」は翌日のことが多く、今日とも明日とも決められない
+    Tonight,
     Other,
 }
 
@@ -292,7 +305,7 @@ const YEAR_WORDS: [(&str, i32); 5] = [
     ("昨年", -1),
     ("去年", -1),
 ];
-/// 「今夜1時」は翌日の 1:00 のことが多く、今日とも明日とも決められないので `None`
+/// 今夜・今晩 (`DateKind::Tonight`) は `None`
 const DAYS: [(&str, Option<i64>); 13] = [
     ("明々後日", Some(3)),
     ("明明後日", Some(3)),
@@ -346,13 +359,15 @@ const OR: &str = r"(?:か|または|又は|もしくは|or)";
 
 static CANDIDATES: LazyLock<Regex> = LazyLock::new(|| {
     let (weeks, years, days) = (words(&WEEKS), words(&YEAR_WORDS), words(&DAYS));
-    let month_name = concat!(
-        r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?",
-        r" +[0-9]{1,2}(?:st|nd|rd|th)?\b"
+    let month = concat!(
+        r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?",
+        r"|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
     );
+    let nth = "[0-9]{1,2}(?:st|nd|rd|th)?";
+    let month_name = format!(r"\b(?:{month}\.? +{nth}|{nth} +(?:of +)?{month})\b");
     let pattern = [
         // 「基本日曜」の「本日」や、挨拶の「今晩は!」は日付ではない
-        r"(?P<skip>[基熊松山橋根日]本|ああした|今晩は(?:[!！。\n]|$))",
+        r"(?P<skip>[基熊松山橋根日]本|ああした|今晩は(?:[!。\n]|$))",
         // 日付。前後に付いた曜日は日付の一部として読み、別の候補に数えない
         &format!(r"|(?:(?P<before>{WEEKDAY})(?P<before_gap> *(?:[のは,、]|\n)? *\(? *))?"),
         &format!(r"(?:(?:(?P<year_word>{years})|(?P<year>[0-9]+)年) *[の)]? *)?"),
@@ -365,7 +380,10 @@ static CANDIDATES: LazyLock<Regex> = LazyLock::new(|| {
         &format!(r"|(?P<unread>(?P<unread_day>[0-9]{{1,2}})日? *{BRACKETED_WEEKDAY}"),
         &format!(r"|(?P<unread_days>[0-9]{{1,2}})日 *の? *(?:{WEEKDAY})"),
         &format!(r"|(?:{WEEKDAY}) *\( *[0-9]{{1,2}}日 *\)"),
-        &format!(r"|(?:{WEEKDAY}),? *{month_name}|{month_name},? *\(? *(?:{WEEKDAY}))"),
+        r"|[0-9]{1,2}日 *[にへ] *(?:延期|変更|ずら|移動|変わ|なり)",
+        &format!(r"|(?P<unread_weekday>{WEEKDAY})(?: *(?P<unread_after>[0-9]{{1,2}})日"),
+        &format!(r"|,? *(?:the +)?{month_name}|,? +the +{nth}\b)"),
+        &format!(r"|{month_name},? *\(? *(?:{WEEKDAY}))"),
         // 週を付けた曜日。「今週か来週の土曜」「来週の金・土曜」は決められない
         &format!(r"|(?P<or_week>(?:{weeks})末? *(?:{OR}|と|[・、,/]) *)?(?P<week>{weeks})末?"),
         r" *[のはも、,]? *(?:(?P<or_day>(?:[月火水木金土日](?:曜日?)? *[かと・、,/~] *)+)?",
@@ -412,7 +430,28 @@ impl Scan {
             };
             scan.tokens.push(token);
         }
+        scan.reject_weekdays_after_week();
         scan
+    }
+
+    /// 「来週の定例は土曜」の土曜を、直近の土曜と読まない
+    fn reject_weekdays_after_week(&mut self) {
+        /// 来週などの言葉から、その文の終わりまで
+        static LATER_WEEK: LazyLock<Regex> = LazyLock::new(|| {
+            let weeks = WEEKS.iter().filter(|(_, weeks)| *weeks > Some(0));
+            let weeks: Vec<_> = weeks.map(|(word, _)| *word).collect();
+            Regex::new(&format!(r"(?:{})\s*[^\n。!?]*", weeks.join("|"))).expect("週の正規表現")
+        });
+        for sentence in LATER_WEEK.find_iter(&self.text) {
+            for (span, token) in &mut self.tokens {
+                if let Token::Date(date) = token
+                    && date.kind == DateKind::Weekday
+                    && sentence.range().contains(&span.start)
+                {
+                    date.value = Err(DateProblem::Ambiguous);
+                }
+            }
+        }
     }
 
     fn dates(&self) -> impl Iterator<Item = (&Range<usize>, DateToken)> + Clone {
@@ -438,28 +477,38 @@ impl Scan {
 
     fn date(&self) -> Result<NaiveDate, DateProblem> {
         let dates: Vec<_> = self.dates().collect();
-        // 「明日21時 3/8」の 3/8 は人数かもしれない。今まで読めていた書き方が 1 つだけあるときは、
-        // その結果を変えないように、次のどちらかでなければ候補に数えない
-        // - 「土曜か1/10」「明日(1/9)」のように、隣の日付とつないで書かれている
-        // - 「土曜レイド 1/16」の 1/16 が土曜で、どちらの土曜か決まらない
-        let mut basic = dates
+        let basics = dates
             .iter()
-            .filter(|(_, date)| matches!(date.kind, DateKind::Basic | DateKind::Weekday));
-        let only_basic = basic.next().filter(|_| basic.next().is_none());
+            .filter(|(_, date)| matches!(date.kind, DateKind::Basic | DateKind::Weekday))
+            .count();
+        // 「土曜レイド 1/16」の 1/16 も土曜なら、どちらの土曜か決まらない
+        let is_other_week = |date: NaiveDate| {
+            dates.iter().any(|(_, other)| {
+                other.kind == DateKind::Weekday
+                    && other
+                        .date
+                        .is_some_and(|other| other != date && other.weekday() == date.weekday())
+            })
+        };
         let is_counted = |i: usize| {
             let (span, date) = &dates[i];
-            let (DateKind::Bare, Some((_, basic))) = (date.kind, only_basic) else {
-                return true;
-            };
-            let same_weekday = basic.kind == DateKind::Weekday
-                && date.value.map(|date| date.weekday()) == basic.value.map(|date| date.weekday());
-            let linked_to_left = i
-                .checked_sub(1)
-                .is_some_and(|left| self.is_link(dates[left].0.end..span.start, date));
-            let linked_to_right = dates
-                .get(i + 1)
-                .is_some_and(|(right, _)| self.is_link(span.end..right.start, date));
-            same_weekday || linked_to_left || linked_to_right
+            match date.kind {
+                // 今まで読めていた書き方が 1 つだけあるときは、その結果を変えない
+                DateKind::Tonight => basics != 1,
+                // 「明日21時 3/8」の 3/8 も人数かもしれない。「土曜か1/10」「明日(1/9)」のように
+                // 隣の日付とつないだものだけを数える
+                DateKind::Bare if basics == 1 => {
+                    let left = i.checked_sub(1).map(|i| dates[i].0.end..span.start);
+                    let right = dates.get(i + 1).map(|(right, _)| span.end..right.start);
+                    date.date.is_some_and(is_other_week)
+                        || [left, right]
+                            .into_iter()
+                            .flatten()
+                            .any(|gap| self.is_link(gap, date))
+                }
+                DateKind::Count => date.date.is_some_and(is_other_week),
+                _ => true,
+            }
         };
         let counted = (0..dates.len()).filter(|i| is_counted(*i));
         match single(counted.map(|i| dates[i].1.value)) {
@@ -502,24 +551,26 @@ impl Scan {
     }
 }
 
-/// 全角の数字・記号や括弧の種類、英字の大文字と小文字を揃える。リンクの中の数字は日時ではないので除く。
-/// 負号にも使うダッシュ類は、範囲のつなぎ (`TO`) のほうで受け付ける
+/// 全角の英数字・記号や括弧の種類、英字の大文字と小文字を揃える。リンクの中の数字は日時ではないので除く
 fn normalize(text: &str) -> String {
     static URL: LazyLock<Regex> =
         LazyLock::new(|| Regex::new("(?i)https?://[!-~]+").expect("URL の正規表現"));
+    let to_half_width = |c| match c {
+        // 負号にも使うダッシュ類は、範囲のつなぎ (`TO`) のほうで受け付ける
+        '－' => c,
+        '！'..='～' => char::from_u32(c as u32 - '！' as u32 + '!' as u32).expect("ASCII の記号"),
+        _ => c,
+    };
     URL.replace_all(text, " ")
         .chars()
-        .map(|c| match c {
-            '０'..='９' => char::from_digit(c as u32 - '０' as u32, 10).expect("0〜9"),
-            '：' => ':',
-            '／' => '/',
-            '〜' | '～' => '~',
-            '（' | '［' | '[' | '【' | '〔' => '(',
-            '）' | '］' | ']' | '】' | '〕' => ')',
+        .map(|c| match to_half_width(c) {
+            '〜' => '~',
+            '[' | '【' | '〔' => '(',
+            ']' | '】' | '〕' => ')',
             // 太字などの記号は、日付と曜日の間に入っていても読めるように空白にする
             '\u{3000}' | '\t' | '*' | '_' | '`' => ' ',
             // (?i) は「ſ」なども英字とみなすので使わず、ここで小文字に揃える
-            _ => c.to_ascii_lowercase(),
+            c => c.to_ascii_lowercase(),
         })
         .collect()
 }
@@ -529,17 +580,13 @@ type ReadDate = (Option<(Range<usize>, DateToken)>, usize);
 
 /// 日付の候補を読む
 fn read_date(found: &Captures<'_>, text: &str, today: NaiveDate, locale: Locale) -> ReadDate {
-    use DateKind::{Bare, Basic, Other, Weekday};
+    use DateKind::{Bare, Basic, Count, Other, Tonight, Weekday};
     let span = found.get(0).expect("全体の一致").range();
     let name = |name| found.name(name).map(|value| value.as_str());
-    let token = |value, kind| {
-        let date = DateToken { value, kind };
-        (Some((span.clone(), date)), span.end)
-    };
+    let token = |value, kind| (Some((span.clone(), DateToken::new(value, kind))), span.end);
     let only_weekday = |day: Match<'_>, next: usize| {
         let value = in_years(nearest(weekday(day.as_str()), today));
-        let kind = Weekday;
-        (Some((day.range(), DateToken { value, kind })), next)
+        (Some((day.range(), DateToken::new(value, Weekday))), next)
     };
     if let Some(day) = found.name("weekday") {
         return only_weekday(day, span.end);
@@ -549,8 +596,21 @@ fn read_date(found: &Captures<'_>, text: &str, today: NaiveDate, locale: Locale)
         static NOT_DAY: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new("(?:(?:泊|あと|残り?) *|[a-zァ-ヶー])$").expect("日数の正規表現")
         });
-        return match found.name("unread_day").or(found.name("unread_days")) {
-            Some(day) if NOT_DAY.is_match(&text[..day.start()]) => (None, day.end()),
+        /// 「土曜16日の21時」は日付、「土曜1日中」「土曜 2日連続」は日数
+        static DAY_ENDS: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"^(?:$|[\s0-9(),、の])").expect("日付の終わりの正規表現"));
+        let rest = &text[span.end..];
+        let is_date = match name("unread_after") {
+            Some(day) => day != "1" && DAY_ENDS.is_match(rest),
+            // 「Saturday March 21:00」の 21 は時刻
+            None => !rest.starts_with(':'),
+        };
+        return match (
+            found.name("unread_weekday"),
+            found.name("unread_day").or(found.name("unread_days")),
+        ) {
+            (Some(weekday), _) if !is_date => only_weekday(weekday, weekday.end()),
+            (_, Some(day)) if NOT_DAY.is_match(&text[..day.start()]) => (None, day.end()),
             _ => token(Err(DateProblem::Unreadable), Other),
         };
     }
@@ -578,6 +638,7 @@ fn read_date(found: &Captures<'_>, text: &str, today: NaiveDate, locale: Locale)
             .unwrap_or(Err(DateProblem::Unreadable));
         let kind = match word.as_str() {
             "今日" | "明日" | "today" | "tomorrow" => Basic,
+            "今夜" | "今晩" => Tonight,
             _ => Other,
         };
         (word.range(), [date, date], kind)
@@ -653,13 +714,20 @@ fn read_date(found: &Captures<'_>, text: &str, today: NaiveDate, locale: Locale)
     let weekdays = [before, bracketed.or(after)];
     let fits_all = |date: NaiveDate| weekdays.iter().flatten().all(|day| fits(*day)(date));
 
-    if let (Bare, Some(slash)) = (kind, found.name("slash"))
-        && bracketed.is_none()
-        && is_count(text, slash.range(), || {
-            readings[0].is_ok_and(fits_all) && weekdays != [None; 2]
-        })
-    {
-        return not_date(found, slash, only_weekday);
+    if let (Bare, Some(slash), None) = (kind, found.name("slash"), bracketed) {
+        match read_count(text, slash.range()) {
+            Some(CountSign::Sure) => return not_date(found, slash, only_weekday),
+            // 「募集1/9 土曜」は、曜日が合うので日付とみなす
+            Some(CountSign::Likely) if after.is_none() || !readings[0].is_ok_and(fits_all) => {
+                // 付いている曜日は、別の候補として改めて読む
+                if let Some(day) = before {
+                    return only_weekday(day, day.end());
+                }
+                let date = DateToken::new(readings[0], Count);
+                return (Some((slash.range(), date)), slash.end());
+            }
+            _ => {}
+        }
     }
 
     let has_weekday = weekdays.iter().any(Option::is_some);
@@ -697,7 +765,22 @@ fn read_date(found: &Captures<'_>, text: &str, today: NaiveDate, locale: Locale)
             })
         })
     };
-    (Some((span.start..end, DateToken { value, kind })), end)
+    // 「来年の明日」「2026年 2027-01-09」は、どちらの年か決まらない
+    let year = match (name("year"), name("year_word")) {
+        (Some(year), _) => year.parse().ok().filter(|_| year.len() == 4),
+        (None, word) => word.map(|word| today.year() + lookup(&YEAR_WORDS, word)),
+    };
+    let value = value.and_then(|date| match year {
+        Some(year) if year != date.year() => Err(DateProblem::Ambiguous),
+        _ => Ok(date),
+    });
+    // 「勤続10年 明日」の 10 年は日付に含めず、読まなかった文字として残す
+    let start = match year {
+        None if has_year => body.start,
+        _ => span.start,
+    };
+    let date = readings[0].ok();
+    (Some((start..end, DateToken { value, date, kind })), end)
 }
 
 fn is_month_day(month: &str, day: &str) -> bool {
@@ -723,31 +806,49 @@ fn not_date(
     }
 }
 
-/// `1/9` の形の数字が、人数 (「現在2/4」「2/5 @3」「3/5人揃いました」)・版や章の番号・時刻の一部か。
-/// 「募集1/9 土曜」は日付のこともあるので、付いた曜日が合う (`fits_weekday`) なら日付とみなす
-fn is_count(text: &str, slash: Range<usize>, fits_weekday: impl Fn() -> bool) -> bool {
-    static COUNT_BEFORE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?:(?:現在|残り?|あと|[@＠👥]) *:? *|[@＠] *[0-9]+ *\(?)$")
+/// `1/9` の形の数字が、日付ではなく人数だと分かる度合い
+enum CountSign {
+    Sure,
+    /// 「募集1/9」「1/9 あと3人」は、日付のこともある
+    Likely,
+}
+
+/// `1/9` の形の数字が、人数 (「現在2/4」「2/5 @3」「3/5人揃いました」)・版や章の番号・時刻の一部か
+fn read_count(text: &str, slash: Range<usize>) -> Option<CountSign> {
+    static SURE_BEFORE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?:(?:現在|今|残り?|あと|[@👥]) *:? *|@ *[0-9]+ *\(?)$")
             .expect("人数の前の正規表現")
     });
-    static MAYBE_COUNT_BEFORE: LazyLock<Regex> = LazyLock::new(|| {
-        let words = "募集中[!！]?|参加(?:者|表明)?|メンバー|人数|定員|空き|枠|windows";
-        Regex::new(&format!(r"(?:[a-z/.]|募集|(?:{words}) *:? *)$"))
+    static LIKELY_BEFORE: LazyLock<Regex> = LazyLock::new(|| {
+        let words = "募集中!?|参加(?:者|表明)?|メンバー|人数|定員|空き|枠|windows";
+        Regex::new(&format!(r"(?:[a-z/.]|募集|(?:{words}) *:? *\(? *)$"))
             .expect("人数かもしれない数字の前の正規表現")
     });
     /// 「1/9人狼」「1/9名古屋」は日付
-    static COUNT_AFTER: LazyLock<Regex> = LazyLock::new(|| {
+    static SURE_AFTER: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(concat!(
-            r"^(?::[0-9]{2}|[時分]| *[名人枠席](?:$|[^\p{Han}]|[募集参限埋確以揃決待済目様]|[月火水木金土日]曜)",
-            r"| *(?:[@＠] *[0-9]|募集中|あと *[0-9]|残り|空き|埋ま)",
+            r"^(?::[0-9]{2}|[時分]",
+            r"| *[名人枠席](?:$|[^\p{Han}]|[募集参限埋確以揃決待済目様来到]|[月火水木金土日]曜)",
             r"| *(?:players?|people|members?|signed|joined|spots?|slots?|seats?)\b)"
         ))
         .expect("人数の後ろの正規表現")
     });
+    /// 「1/9 集まろう」は日付
+    static LIKELY_AFTER: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r"^(?:[ !、,(→]*(?:@ *[0-9]|募集中|あと *(?:[0-9一二三四五六七八九]|ひとり|ふたり)",
+            r"|残り|残 *[0-9]|空き|埋ま|満員|満席)| *集ま(?:りました|った|って))"
+        ))
+        .expect("人数かもしれない数字の後ろの正規表現")
+    });
     let (before, after) = (&text[..slash.start], &text[slash.end..]);
-    COUNT_BEFORE.is_match(before)
-        || COUNT_AFTER.is_match(after)
-        || (MAYBE_COUNT_BEFORE.is_match(before) && !fits_weekday())
+    if SURE_BEFORE.is_match(before) || SURE_AFTER.is_match(after) {
+        Some(CountSign::Sure)
+    } else if LIKELY_BEFORE.is_match(before) || LIKELY_AFTER.is_match(after) {
+        Some(CountSign::Likely)
+    } else {
+        None
+    }
 }
 
 /// 年を省いた日付は、次に来るその日 (当日を含む。2/29 は次のうるう年)
@@ -781,11 +882,12 @@ fn read_month_day(
 /// 月を省いた日付 (「、10(日)」「〜11日」「か16の」) が続くか。時刻 (「〜23時」) や「2日間」「10人」は含めない
 fn continues(rest: &str) -> bool {
     static CONTINUES: LazyLock<Regex> = LazyLock::new(|| {
-        let after_day = format!(
-            r"$|[\s,、・･~)のでかにはがもと]|or|または|日(?:$|[^間目])| *{BRACKETED_WEEKDAY}"
+        let after_day = concat!(
+            r"$|[\s,、・･~)のでかにはがもと]|or|または|日(?:$|[^間目])",
+            "|どちら|どっち|だと|両日|両方|各日|以外|開催|参加"
         );
         Regex::new(&format!(
-            r"^\)? *(?:{TO}|{OR}|[→,、・･&/]|と|and) *[0-9]{{1,2}}(?:{after_day})"
+            r"^(?:\)? *(?:{TO}|{OR}|[→,、・･&/]|と|and) *[0-9]{{1,2}}(?:{after_day}| *{BRACKETED_WEEKDAY})|(?:\.[0-9]{{1,2}}){{2}})"
         ))
         .expect("続く日付の正規表現")
     });
@@ -870,14 +972,14 @@ fn read_time(
     };
     let (start, from) = match (range.name("hour"), last) {
         (Some(hour), _) => {
-            let is_tight = range["left"].is_empty() && range["right"].is_empty();
+            let spaces = [&range["left"], &range["right"]].map(|space| !space.is_empty());
             let from = hour
                 .as_str()
                 .parse()
                 .ok()
                 .and_then(|hour| Clock::new(hour, 0));
             let start = gap_start + hour.start();
-            match from.map(|from| is_range_start(&gap[..hour.start()], from, is_tight)) {
+            match from.map(|from| is_range_start(&gap[..hour.start()], from, spaces)) {
                 Some(Some(true)) => (start, from),
                 Some(None) => return (start, Err(TimeProblem::Unreadable)),
                 _ => return single_time(),
@@ -899,49 +1001,93 @@ fn read_time(
 }
 
 /// 「21-23時」の 21 が始まりの時刻か。「vol.3〜21時」「スプラトゥーン 3 - 21時」の 3 は違う。
-/// どちらとも言えなければ `None`
-fn is_range_start(before: &str, from: Clock, is_tight: bool) -> Option<bool> {
+/// どちらとも言えなければ `None`。`before` は 21 より前の文字、`spaces` はつなぎの前と後ろに空白があるか
+fn is_range_start(before: &str, from: Clock, spaces: [bool; 2]) -> Option<bool> {
+    /// 番号や人数が続く言葉
+    static NUMBERED: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r"(?:その|第|シーズン|パート|レベル|参加者|人数|定員|(?:^|[^a-z])(?:ff|vol|no|ver|lv|ep",
+            r"|part|season|day|week|level|stage|round|chapter|act))[.:]?$"
+        ))
+        .expect("番号が続く言葉の正規表現")
+    });
     let word = before.trim_end();
-    let is_spaced = word.len() < before.len();
     let Some(last) = word.chars().next_back() else {
         return Some(true); // 文頭か、日付の直後
     };
     if before[word.len()..].contains('\n') {
         return Some(true);
     }
+    if NUMBERED.is_match(word) {
+        return Some(false);
+    }
+    let is_attached = word.len() == before.len();
+    let is_tight = spaces == [false, false];
+    // 13 以上なら、番号や人数より時刻のことが多い
     let is_24_hour = from.hour > 12;
     match last {
-        '0'..='9' | '.' | '/' | '@' | '#' => Some(false),
-        'a'..='z' if !is_tight || !is_spaced => Some(false),
-        'a'..='z' => is_24_hour.then_some(true),
-        '-' | '~' => Some(is_spaced),
-        last if !last.is_alphanumeric() => Some(true),
-        _ if is_24_hour || "はのにもで間始夜晩朝昼方前後日約".contains(last) => {
-            Some(true)
+        // 「スプラ3」「vol.3」「@3」「★3」の 3
+        '0'..='9' | '.' | '-' | '~' | '@' | '#' | '★' | '☆' if is_attached => Some(false),
+        '/' if is_attached && word[..word.len() - 1].ends_with(|c: char| c.is_ascii_digit()) => {
+            Some(false)
         }
-        _ if is_tight => None,
-        _ => Some(false),
+        // 「ps5 - 21時」の 5 は番号、「apex21-23時」はどちらか決まらない
+        'a'..='z' if is_attached => (!(is_24_hour && is_tight)).then_some(false),
+        last if !last.is_alphanumeric() => {
+            // 「参加者: 10〜 21時」「ラブライブ!2 - 21時」は範囲とは限らない
+            let is_clear = match spaces {
+                [false, false] => true,
+                [false, true] => false,
+                _ => !is_attached || "(「『:・、,|".contains(last),
+            };
+            (is_24_hour || is_clear).then_some(true)
+        }
+        last if "はのにもで間始夜晩朝昼方前後日約".contains(last) => Some(true),
+        // 「スプラ3 21〜23時」の 3 は題名で、21 は時刻
+        '0'..='9' if is_24_hour => Some(true),
+        // 「レイド21-23時」は範囲。「レイド9-17時」と、「シーズン15 - 21時」「レイド20 - 22時」は区別できない
+        _ if is_tight => is_24_hour.then_some(true),
+        _ => (!is_24_hour).then_some(false),
     }
 }
 
 /// 範囲の前後の言葉から、終わりの時刻ではないもの・12 時間制かもしれないものを除く
 fn check_range(text: &str, range: Range<usize>, from: Clock) -> Result<(), TimeProblem> {
-    /// 「21〜22時ごろから」「21時〜22時の間に集合」は始まる時刻の幅、「21時から22時に変更」は変更前後の時刻
+    /// 「21〜22時ごろから」「21時〜22時の間に集合」は始まる時刻の幅
     static NOT_END: LazyLock<Regex> = LazyLock::new(|| {
         let start = "開始|集合|スタート|始";
         Regex::new(&format!(
-            r"^(?:(?:くらい|ぐらい|ごろ|ころ|頃|あたり|前後|過ぎ)?(?:から|{start}|には?(?:{start})|の間に?(?:{start})|[にへ](?:変更|ずら|移|延期|繰|なり))| +(?:{start})(?:$|[\s。、!！で]))"
+            r"^(?:(?:くらい|ぐらい|ごろ|ころ|頃|あたり|前後|過ぎ)?(?:から|{start}|には?(?:{start})|の間に?(?:{start}))| +(?:{start})(?:$|[\s。、!で]))"
         ))
         .expect("終わりではない時刻の正規表現")
     });
-    static MOVED: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\b(?:moved|changed|rescheduled|pushed|postponed|delayed|shifted)\b")
-            .expect("変更の正規表現")
+    /// 「21時から22時に変更」は変更前後の時刻
+    static CHANGED: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            "^[にへ](?:時間を?)?",
+            "(?:変更|変わ|ずら|移|延期|繰|遅ら|遅く|後ろ|前倒|早め(?:ます|まし|る|て|た)|リスケ)"
+        ))
+        .expect("変更後の時刻の正規表現")
     });
-    /// 同じ行にあれば、9:00 は 21:00 のことかもしれない
+    /// 「21時から22時にします」も変更前後の時刻。「21時〜23時にします」は範囲
+    static CHANGED_FROM: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new("^[にへ](?:し(?:ます|まし|て|た|よう)|する|なり|なる|なっ)")
+            .expect("変更後の時刻の正規表現")
+    });
+    static MOVED: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r"\b(?:moved|changed|rescheduled|pushed|postponed|delayed|shifted)\b",
+            r"|\b(?:mov|chang|reschedul|push|postpon|delay|shift)[a-z]*\b.* from *$"
+        ))
+        .expect("変更の正規表現")
+    });
+    /// 範囲と同じ行か、それより前にあれば、9:00 は 21:00 のことかもしれない
     static EVENING: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"午後|夕|夜|晩|\b(?:tonight|evening|afternoon|night)\b|[0-9 ]p\.?m\b|\bp\.?m\b")
-            .expect("午後の正規表現")
+        Regex::new(concat!(
+            r"(?P<greeting>今晩は[!。\n])|午後|夕|夜|晩",
+            r"|(?:^|[^a-z])(?:tonight|evenings?|afternoons?|nights?|p\.?m)(?:[^a-z]|$)"
+        ))
+        .expect("午後の正規表現")
     });
     static MORNING_BEFORE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?:午前|朝|昼|未明|a\.?m\.?)[のは]? *$").expect("午前の正規表現")
@@ -952,12 +1098,17 @@ fn check_range(text: &str, range: Range<usize>, from: Clock) -> Result<(), TimeP
         .find('\n')
         .map_or(text.len(), |at| range.end + at);
     let (before, after) = (&text[line_start..range.start], &text[range.end..line_end]);
-    if NOT_END.is_match(after) || MOVED.is_match(before) {
+    let is_changed = CHANGED.is_match(after)
+        || MOVED.is_match(before)
+        || (text[range].contains("から") && CHANGED_FROM.is_match(after));
+    if is_changed || NOT_END.is_match(after) {
         return Err(TimeProblem::Ambiguous);
     }
-    if from.hour <= 12
-        && (EVENING.is_match(before) || EVENING.is_match(after) || MORNING_BEFORE.is_match(before))
-    {
+    let is_evening = || {
+        let mut words = EVENING.captures_iter(&text[..line_end]);
+        words.any(|word| word.name("greeting").is_none())
+    };
+    if from.hour <= 12 && (MORNING_BEFORE.is_match(before) || is_evening()) {
         return Err(TimeProblem::Unreadable);
     }
     Ok(())
