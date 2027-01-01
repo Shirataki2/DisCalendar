@@ -91,7 +91,7 @@ ID は採番順と確定順が入れ替わることがあり、一覧の取得�
 - 行を押すと既読にして、カレンダーで予定の**現在の**開始日を表示し、詳細を開く (`poll_confirmed` も確定してできた予定を開く)。
   ゴミ箱にある・完全に削除された予定はリンクにしない。
 - 同じサーバーのカレンダーを開いているときは、URL を変えても詳細が開かない
-  (`web/src/components/event-calendar.tsx` は `initialEventId` を初回の表示でだけ読む)。そこで、表示中のカレンダーが予定を開く関数を
+  (`web/src/components/event-calendar.tsx` は `initialEventId` を初回の表示でだけ読む。日時が変わっていたときの引き直しは `web/src/hooks/use-reveal-event.ts`)。そこで、表示中のカレンダーが予定を開く関数を
   `web/src/hooks/use-open-calendar-event.ts` の context に登録し、🔔 からはそれを呼ぶ (検索結果を選んだときと同じ処理)。
   ほかのページ・ほかのサーバーからは、`?date=...&event=...` のリンクで移動する。
 - **開いただけでは既読にしない** (行を押すか「すべて既読」で既読)。端末のプッシュ通知を押して予定を開いたときも、未読のまま残る。

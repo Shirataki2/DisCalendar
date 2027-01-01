@@ -12,6 +12,8 @@ pub mod auth;
 pub mod auth_cleanup;
 pub mod build_info;
 pub mod config;
+#[path = "../../shared/dashboard_links.rs"]
+pub mod dashboard_links;
 pub mod discord;
 #[path = "../../shared/discord_datetime.rs"]
 pub mod discord_datetime;

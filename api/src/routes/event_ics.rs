@@ -61,13 +61,11 @@ pub async fn event_ics(
     } else {
         HashSet::new()
     };
-    // カレンダー画面でこの予定を開くリンク (web の `?date=&event=`)
-    let link = format!(
-        "{}/dashboard/{}?date={}&event={}",
-        state.site_base_url,
-        row.guild_id,
-        row.start_at.format("%Y-%m-%d"),
-        row.id
+    let link = crate::dashboard_links::event_url(
+        &state.site_base_url,
+        &row.guild_id,
+        row.id,
+        row.start_at,
     );
     let event = VEvent::from_row(&row, &visible_channel_ids, &link).with_link_in_description(&link);
     Ok(ics_response(

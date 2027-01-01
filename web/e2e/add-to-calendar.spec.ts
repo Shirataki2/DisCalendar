@@ -477,6 +477,7 @@ test.describe("スマートフォンの幅", () => {
       "Edit",
       "Duplicate",
       "Add to my calendar",
+      "Copy link",
       "History",
       "Delete",
     ]) {
@@ -524,6 +525,9 @@ test("練習用カレンダーと管理コンソールの詳細には出さな�
   let popover = await openEventPopover(page, "練習の予定");
   await expect(popover.getByRole("button", { name: "編集" })).toBeVisible();
   await expect(popover.getByRole("button", { name: MENU })).toHaveCount(0);
+  await expect(
+    popover.getByRole("button", { name: "リンクをコピー" }),
+  ).toHaveCount(0);
 
   // 管理コンソールはメンバーでないサーバーも開くので、メンバー向けの .ics とリンクは使えない
   const token = await createAdminSession(DATABASE_URL);
@@ -533,6 +537,9 @@ test("練習用カレンダーと管理コンソールの詳細には出さな�
   popover = await openEventPopover(page, timedName);
   await expect(popover.getByRole("button", { name: "編集" })).toBeVisible();
   await expect(popover.getByRole("button", { name: MENU })).toHaveCount(0);
+  await expect(
+    popover.getByRole("button", { name: "リンクをコピー" }),
+  ).toHaveCount(0);
 });
 
 test("共有リンクを無効にすると、共有用の .ics も取れなくなる", async ({

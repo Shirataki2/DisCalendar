@@ -50,6 +50,7 @@ curl などからは cookie の値をそのまま `Authorization: Bearer <value>
 | GET | `/events/{guild_id}/search?q=&scope=` | 全期間の予定のキーワード検索 (#488)。タイトル・説明・場所の部分一致 (`%` / `_` はそのままの文字)。`scope` は `future` (既定) / `past` / `all`。最大 100 件で、超えたら `truncated: true`。繰り返し予定は過去 366 日〜未来 730 日の回が対象 |
 | POST | `/events/{guild_id}` | 予定の作成 (201) |
 | POST | `/events/{guild_id}/recurrence/preview` | 保存せず直近3回を確認 |
+| GET | `/events/{guild_id}/{event_id}` | 予定 1 件の今の内容 (#542)。形は一覧と同じで、閲覧もメンバー全員。web が、古いリンクから開かれた予定の今の日時を調べるのに使う。他サーバーの予定・ゴミ箱の予定・存在しない ID はどれも 404 |
 | PUT | `/events/{guild_id}/{event_id}` | 予定の更新 |
 | DELETE | `/events/{guild_id}/{event_id}` | 予定の削除 (204)。ゴミ箱 (#159) に入れるだけ (`events.deleted_at` / `deleted_by`) で、30 日間は元に戻せる。予定を読むすべての経路が `deleted_at IS NULL` で絞る。繰り返し予定の「この回以降」(`scope=future`) だけは行ごと消す |
 | POST | `/events/{guild_id}/{event_id}/restore` | ゴミ箱の予定を元に戻す。権限は削除と同じ。Discord イベントとの連携は解除されたまま、繰り返し予定の 1 回は単発として戻る |

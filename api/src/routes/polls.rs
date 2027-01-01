@@ -295,11 +295,11 @@ fn confirmed_announcement(
     let label = locale.text("日程が確定しました", "Schedule confirmed");
     serde_json::json!({ "allowed_mentions": { "parse": [] }, "embeds": [{
         "title": format!("{label}: {poll_title}"),
-        "url": format!(
-            "{site_base_url}/dashboard/{}?date={}&event={}",
-            event.guild_id,
-            event.start_at.format("%Y-%m-%d"),
-            event.id
+        "url": crate::dashboard_links::event_url(
+            site_base_url,
+            &event.guild_id,
+            event.id,
+            event.start_at,
         ),
         "color": 5793266,
         "fields": fields,

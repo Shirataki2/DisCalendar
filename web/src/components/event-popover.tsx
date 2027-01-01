@@ -7,6 +7,7 @@ import {
   BellIcon,
   CopyIcon,
   HistoryIcon,
+  LinkIcon,
   MapPinIcon,
   PencilIcon,
   RadioIcon,
@@ -16,6 +17,7 @@ import {
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
 import { AddToCalendarMenu } from "@/components/add-to-calendar-menu";
+import { CopyLinkResult, useCopyLink } from "@/components/copy-link";
 import { EventAttachments } from "@/components/event-attachments";
 import { EventAuthors } from "@/components/event-authors";
 import { EventDescription } from "@/components/event-description";
@@ -57,10 +59,10 @@ interface Props {
   /** 変更履歴 (#165) を開けるか。通常の API で読めない予定 (管理コンソール・チュートリアル) では false */
   allowHistory?: boolean;
   /**
-   * 「自分のカレンダーに追加」(#348) を出すか。.ics はメンバー向けの API が返し、リンク先もメンバー向けの
-   * カレンダー画面なので、どちらも使えない予定 (管理コンソール・チュートリアル) では false
+   * 「自分のカレンダーに追加」(#348) と「リンクをコピー」(#542) を出すか。.ics はメンバー向けの API が返し、
+   * リンク先もメンバー向けのカレンダー画面なので、どちらも使えない予定 (管理コンソール・チュートリアル) では false
    */
-  allowAddToCalendar?: boolean;
+  allowMemberLinks?: boolean;
   /** ヘッダの色。横断カレンダー (#98) ではサーバーの色で塗る (省略時は予定の色) */
   color?: string;
   /** 横断カレンダー (#98) で出すサーバーの行と、そのサーバーのカレンダーへのリンク */
@@ -85,7 +87,7 @@ export function EventPopover({
   resolveAuthors = true,
   allowAttachments = true,
   allowHistory = true,
-  allowAddToCalendar = true,
+  allowMemberLinks = true,
   color,
   guild,
   onEdit,
@@ -123,7 +125,7 @@ export function EventPopover({
     onClose();
   };
   const headerColor = shownColor ?? shown.color;
-  const addToCalendar = allowAddToCalendar && (
+  const addToCalendar = allowMemberLinks && (
     <AddToCalendarMenu
       event={exportableEvent(shown)}
       eventPath={eventPagePath(shown)}
@@ -264,26 +266,44 @@ export function EventPopover({
               resolveMembers={resolveAuthors}
             />
             {/* 編集できる人には下の操作行にアイコンで出し、狭い画面で概要の高さを増やさない */}
-            {!showActions && (addToCalendar || allowHistory) && (
-              <div className="flex flex-wrap items-center gap-1">
-                {addToCalendar}
-                {allowHistory && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className={
-                      addToCalendar
-                        ? "text-muted-foreground"
-                        : "-ml-2 text-muted-foreground"
-                    }
-                    onClick={openHistory}
-                  >
-                    <HistoryIcon />
-                    {t("変更履歴")}
-                  </Button>
+            {!showActions && (allowMemberLinks || allowHistory) && (
+              // 下の EventAttachments と key が重ならないようにする
+              <WithCopyLink key={`links-${shown.id}`} event={shown}>
+                {(copyLink) => (
+                  <div className="flex flex-wrap items-center gap-1">
+                    {addToCalendar}
+                    {allowMemberLinks && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="text-muted-foreground"
+                        title={t("リンクをコピー (サーバーのメンバー向け)")}
+                        onClick={copyLink}
+                      >
+                        <LinkIcon />
+                        {t("リンクをコピー")}
+                      </Button>
+                    )}
+                    {allowHistory && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className={
+                          allowMemberLinks
+                            ? "text-muted-foreground"
+                            : "-ml-2 text-muted-foreground"
+                        }
+                        onClick={openHistory}
+                      >
+                        <HistoryIcon />
+                        {t("変更履歴")}
+                      </Button>
+                    )}
+                  </div>
                 )}
-              </div>
+              </WithCopyLink>
             )}
             {allowAttachments && (
               <EventAttachments
@@ -312,56 +332,78 @@ export function EventPopover({
             </div>
           )}
           {showActions && onEdit && onDuplicate && onDelete && (
-            // 狭い画面 (320px) の英語表示では 1 行に収まらないので、右側のまとまりごと折り返す (#348)
-            <div className="flex flex-wrap items-center justify-between gap-y-1 border-t px-2 py-1.5">
-              <div className="flex items-center">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onEdit(shown)}
-                >
-                  <PencilIcon />
+            <div className="border-t px-2 py-1.5">
+              <WithCopyLink
+                key={`links-${shown.id}`}
+                event={shown}
+                resultClassName="px-2"
+              >
+                {(copyLink) => (
+                  // 狭い画面 (320px) の英語表示では 1 行に収まらないので、右側のまとまりごと折り返す (#348)
+                  <div className="flex flex-wrap items-center justify-between gap-y-1">
+                    <div className="flex items-center">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => onEdit(shown)}
+                      >
+                        <PencilIcon />
 
-                  {t("編集")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onDuplicate(shown)}
-                >
-                  <CopyIcon />
+                        {t("編集")}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => onDuplicate(shown)}
+                      >
+                        <CopyIcon />
 
-                  {t("複製")}
-                </Button>
-              </div>
-              <div className="ml-auto flex items-center">
-                {addToCalendar}
-                {allowHistory && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={t("変更履歴")}
-                    title={t("変更履歴")}
-                    onClick={openHistory}
-                  >
-                    <HistoryIcon />
-                  </Button>
+                        {t("複製")}
+                      </Button>
+                    </div>
+                    <div className="ml-auto flex items-center">
+                      {addToCalendar}
+                      {allowMemberLinks && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={t("リンクをコピー")}
+                          title={t("リンクをコピー (サーバーのメンバー向け)")}
+                          onClick={copyLink}
+                        >
+                          <LinkIcon />
+                        </Button>
+                      )}
+                      {allowHistory && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={t("変更履歴")}
+                          title={t("変更履歴")}
+                          onClick={openHistory}
+                        >
+                          <HistoryIcon />
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="text-destructive hover:text-destructive"
+                        onClick={() => onDelete(shown)}
+                      >
+                        <Trash2Icon />
+
+                        {t("削除")}
+                      </Button>
+                    </div>
+                  </div>
                 )}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="text-destructive hover:text-destructive"
-                  onClick={() => onDelete(shown)}
-                >
-                  <Trash2Icon />
-
-                  {t("削除")}
-                </Button>
-              </div>
+              </WithCopyLink>
             </div>
           )}
         </PopoverContent>
@@ -377,6 +419,38 @@ export function EventPopover({
         />
       )}
     </>
+  );
+}
+
+/**
+ * 操作の行と、その上に出す「リンクをコピー」(#542) の結果。
+ * 結果は詳細を閉じるか別の予定に移ったら消したいので、EventPopover (閉じている間も残る) ではなくここで持つ
+ */
+function WithCopyLink({
+  event,
+  resultClassName,
+  children,
+}: {
+  event: ApiEvent;
+  /** 結果の左端を、周りの文字に揃えるための余白 */
+  resultClassName?: string;
+  children: (copyLink: () => void) => ReactNode;
+}) {
+  const { t } = useLanguage();
+  const path = eventPagePath(event);
+  const { result, copy } = useCopyLink(path);
+  return (
+    <div>
+      <CopyLinkResult
+        path={path}
+        result={result}
+        className={resultClassName}
+        note={t(
+          "開けるのはサーバーのメンバーだけです。誰でも見られる「共有リンク」とは別のものです。",
+        )}
+      />
+      {children(() => void copy())}
+    </div>
   );
 }
 

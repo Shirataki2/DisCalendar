@@ -1208,6 +1208,45 @@ pub(crate) fn with_befores(
         .collect()
 }
 
+/// 予定 1 件の今の内容 (#542)。通知などのリンクを開いたときに、リンクを作った後に日時が変わっていても
+/// 今の日時へ案内するために使う。
+/// 閲覧は一覧と同じくメンバー全員。`guild_id` と `event_id` の組で絞るので、他ギルドの予定 ID を指定しても 404 になる。
+/// ゴミ箱 (#159) の中の予定も 404 で、削除済みか元から無いかは応答では分けない
+#[utoipa::path(
+    tag = "events",
+    params(EventPath),
+    responses(
+        (status = 200, body = Event),
+        (status = 401, body = ErrorBody),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+    )
+)]
+#[get("/{guild_id}/{event_id}")]
+pub async fn detail(
+    member: GuildMember,
+    path: web::Path<EventPath>,
+    state: web::Data<AppState>,
+) -> Result<web::Json<Event>, ApiError> {
+    let guild_id = member.guild_id();
+    let row = events::find_by_id(&state.pool, guild_id, path.event_id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("event not found".into()))?;
+    // 一覧と同じ形で返す (繰り返しの情報を付け、見えないチャンネルの ID は伏せる)
+    let mut event = crate::recurring::decorate_all(&state.pool, vec![row])
+        .await?
+        .pop()
+        .ok_or_else(|| anyhow::anyhow!("decorate_all returned no event"))?;
+    redact_event_channels(
+        &state.discord,
+        guild_id,
+        &member.access,
+        std::slice::from_mut(&mut event),
+    )
+    .await;
+    Ok(web::Json(event))
+}
+
 /// 予定の変更履歴 (#165)。新しい順に最大 50 件。
 /// 閲覧は予定と同じくメンバー全員 (restricted モードは編集だけを制限する)。
 /// `guild_id` と `event_id` の組で絞るので、他ギルドの予定 ID を指定しても 404 になる

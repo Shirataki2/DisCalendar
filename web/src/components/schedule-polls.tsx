@@ -6,6 +6,7 @@ import {
   CheckIcon,
   ChevronLeftIcon,
   ClockIcon,
+  LinkIcon,
   LockIcon,
   PencilIcon,
   PlusIcon,
@@ -14,6 +15,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { CopyLinkResult, useCopyLink } from "@/components/copy-link";
 import { EventDescription } from "@/components/event-description";
 import {
   type EventDialogState,
@@ -291,6 +293,37 @@ export function PollList({ guildId }: { guildId: string }) {
     </main>
   );
 }
+/** 日程調整のページのリンクのコピー (#542)。回答だけするメンバーも使うので、編集の操作とは別に置く */
+function CopyPollLink({
+  guildId,
+  pollId,
+}: {
+  guildId: string;
+  pollId: number;
+}) {
+  const { t } = useLanguage();
+  const path = `/dashboard/${guildId}/polls/${pollId}`;
+  const { result, copy } = useCopyLink(path);
+  return (
+    <div className="pt-1">
+      <Button
+        variant="outline"
+        className="min-h-11"
+        title={t("リンクをコピー (サーバーのメンバー向け)")}
+        onClick={() => void copy()}
+      >
+        <LinkIcon />
+        {t("リンクをコピー")}
+      </Button>
+      <CopyLinkResult
+        path={path}
+        result={result}
+        note={t("開けるのはサーバーのメンバーだけです。")}
+      />
+    </div>
+  );
+}
+
 export function PollPage({
   guildId,
   pollId,
@@ -415,6 +448,7 @@ export function PollPage({
                 {t("締切: ")}
                 {poll.deadline ? dateTime(poll.deadline, language) : t("なし")}
               </p>
+              <CopyPollLink guildId={guildId} pollId={pollId} />
             </CardHeader>
             {(poll.description ||
               announcement ||

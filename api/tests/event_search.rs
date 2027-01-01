@@ -408,5 +408,19 @@ async fn fills_recurring_events_before_searching(pool: PgPool) {
             .iter()
             .all(|e| e["recurrence"]["series_id"].is_number())
     );
+
+    // 予定 1 件の取得 (#542) も、繰り返しの情報まで含めて同じ形で返す
+    let req = test::TestRequest::get()
+        .uri(&format!("/events/{GUILD}/{}", found[1]["id"]))
+        .to_request();
+    req.extensions_mut().insert(AuthUser {
+        id: format!("user-{MEMBER_ID}"),
+        name: format!("user-{MEMBER_ID}"),
+        discord_user_id: MEMBER_ID.to_owned(),
+    });
+    let res = test::call_service(&app, req).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let detail: Value = test::read_body_json(res).await;
+    assert_eq!(detail, found[1]);
     handle.stop(false).await;
 }

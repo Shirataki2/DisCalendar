@@ -41,7 +41,7 @@ node --input-type=module -e 'import {createECDH} from "node:crypto"; const k=cre
 戻す場合は API / Bot を止めてバックアップし、後から足した `api/rollback/20261231093020_drop_user_notification_push.sql` を先に流してから、`api/rollback/20260907090000_drop_push_notifications.sql` を実行する (端末情報・範囲・通知待ちは削除され、再登録が必要)。
 
 実機確認は `pnpm build` + `pnpm start` または HTTPS の staging で行う。dev は Service Worker を自動登録しない。
-Android Chrome と [iOS 16.4以降のホーム画面アプリ](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers) で、登録 → 近い時刻の予定を作成 → 事前 / 開始通知を受信 → タップで該当日へ遷移、を確認する。
+Android Chrome と [iOS 16.4以降のホーム画面アプリ](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers) で、登録 → 近い時刻の予定を作成 → 事前 / 開始通知を受信 → タップで予定の詳細が開く、を確認する。
 続けて「自分が作った予定だけ」・オフ・サーバー退出・端末解除・ログアウト後の配信停止を確認する。
 自分宛てのお知らせは、別の人が日程調整を確定 → 回答した人の端末に「日時が決まりました」が届く → タップで予定の詳細が開く、予定の通知がオフでも届く、「自分宛てのお知らせ」を外すと届かない、を確認する。
 E2E はプッシュサービスだけを代替し、Chromium の通知許可、実際の Service Worker、購読 API の保存・解除までを確認する。実プッシュサービスへの到達は実機確認で補う。

@@ -145,6 +145,8 @@ pub fn configure(cfg: &mut ServiceConfig) {
                 .service(imports::bulk)
                 .service(external_calendars::events)
                 .service(events::list)
+                // `/{guild_id}/search` `/trash` `/external` より後ろに置く (先だと event_id として解釈される)
+                .service(events::detail)
                 .service(events::create)
                 .service(events::update)
                 .service(events::delete),

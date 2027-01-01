@@ -34,7 +34,7 @@ MCPで `is_all_day` を明示するときは、同じ値を指定する場合も
 
 ## 保存結果と再送
 
-結果は `request_id`, `event_id`, 保存内容の `event`（version込み）, カレンダーの `url`、判明している反映対象の `discord_event_id` と次の状態を返す。
+結果は `request_id`, `event_id`, 保存内容の `event`（version込み）, web で開く `url`（作成・更新は予定の詳細、削除はサーバーのカレンダー）、判明している反映対象の `discord_event_id` と次の状態を返す。
 削除時の `event` は削除直前の保存内容であり、現存する予定ではない。
 
 | フィールド | 値 | 意味 |

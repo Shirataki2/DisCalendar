@@ -8,9 +8,9 @@ Click an event (tap on a phone) to view, edit, or delete it.
 
 ## View event details
 
-Details show the title, dates, reminders, location, description, and creator. URL locations open as links. Edited events also show the last editor and update time. Former members and events without historical creator records are labeled accordingly. These details also appear in All events, but creator and editor information is excluded from public shared pages and external calendars. **Add to my calendar** (a calendar icon with a plus sign for members who can edit) adds just that event to Google Calendar and other apps ([Add a single event to your own calendar](/docs/subscribe#add-one)).
+Details show the title, dates, reminders, location, description, and creator. URL locations open as links. Edited events also show the last editor and update time. Former members and events without historical creator records are labeled accordingly. These details also appear in All events, but creator and editor information is excluded from public shared pages and external calendars. **Add to my calendar** (a calendar icon with a plus sign for members who can edit) adds just that event to Google Calendar and other apps ([Add a single event to your own calendar](/docs/subscribe#add-one)). **Copy link** (a chain icon for members who can edit) copies a link that opens these details ([Send members a link to an event](#copy-link)).
 
-<Screenshot src={popoverShot} alt="Event details with title, dates, location, reminders, creator, description, and Edit, Duplicate, Add to my calendar, History, and Delete buttons (Japanese interface)." size="narrow" />
+<Screenshot src={popoverShot} alt="Event details with title, dates, location, reminders, creator, description, and Edit, Duplicate, Add to my calendar, Copy link, History, and Delete buttons (Japanese interface)." size="narrow" />
 
 ## Edit an event
 
@@ -66,6 +66,14 @@ Open **Edit → Files & sharing → Copy share link** to generate and copy a pub
 <Callout type="warning">
 Anyone with the link can see the title, dates, location, description, and server name. Check the contents before sharing.
 </Callout>
+
+<h3 id="copy-link">Send members a link to an event</h3>
+
+To show an event to members of the same server, use **Copy link** in the event details. Members who cannot edit can use it too, and it is also available in All events. Only signed-in server members can open the link; anyone else sees nothing about the event. It is separate from the public share link, and copying it does not publish the event.
+
+- If the event is rescheduled after you send the link, it opens at its current date. Links in reminders work the same way.
+- If the event was deleted, a message says it could not be found.
+- Moving a repeating event to another weekday or date with **This and future occurrences** can recreate the later occurrences, so links you sent earlier may stop working. Send new ones in that case.
 
 ## Delete an event
 

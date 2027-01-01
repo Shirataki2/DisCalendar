@@ -11,6 +11,11 @@ api の通常操作・管理コンソールと bot の作成処理が、予定�
 最大 3 回 (5 秒・30 秒後)、1 回 10 秒で試す。試行が 10 回連続で失敗すると無効化して
 `webhook disabled after consecutive failures` を WARN に残す。専用の Grafana アラートは追加していない。
 
+Discord 形式の埋め込みの `url` は、`event.created` / `event.updated` では予定の詳細を開くリンク
+(`/dashboard/{guild_id}?date=YYYY-MM-DD&event={id}`。`shared/dashboard_links.rs`)、`event.deleted` では開ける予定が無いので
+サーバーのカレンダー (`/dashboard/{guild_id}`) にする。日付は予約した時点のもので、配信までに予定が動いても、
+web が ID で引き直して今の日時で開く。JSON 形式は予定 API と同じ形を保つため、リンクを足していない。
+
 新規の 3 テーブルだけを追加する。api を起動してマイグレーションを適用してから bot を更新する。
 戻す手順は `api/rollback/20260913000000_drop_guild_webhooks.sql` を参照 (登録情報・未配信データは失われる)。
 署名シークレットと URL は DB に平文で保管するため、`guild_webhooks` は SQL コンソールの参照禁止対象。
