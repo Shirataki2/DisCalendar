@@ -15,11 +15,14 @@ use crate::{
     state::AppState,
 };
 
+mod bulk;
+
 pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.route("/events/create", web::post().to(create))
         .route("/events/update", web::post().to(update))
         .route("/events/delete", web::post().to(delete))
-        .route("/events/operation", web::post().to(status));
+        .route("/events/operation", web::post().to(status))
+        .configure(bulk::configure);
 }
 
 #[derive(Deserialize)]
@@ -40,15 +43,16 @@ fn hash(value: &[u8]) -> String {
 }
 
 fn key(input: &WriteInput) -> Result<String, ApiError> {
-    if input.idempotency_key.is_empty()
-        || input.idempotency_key.len() > 128
-        || !input.idempotency_key.bytes().all(|b| b.is_ascii_graphic())
-    {
+    hash_key(&input.idempotency_key)
+}
+
+fn hash_key(raw: &str) -> Result<String, ApiError> {
+    if raw.is_empty() || raw.len() > 128 || !raw.bytes().all(|b| b.is_ascii_graphic()) {
         return Err(ApiError::BadRequest(
             "idempotency_key must be 1..128 printable ASCII characters without spaces".into(),
         ));
     }
-    Ok(hash(input.idempotency_key.as_bytes()))
+    Ok(hash(raw.as_bytes()))
 }
 
 async fn authorize(
@@ -827,7 +831,7 @@ mod tests {
         atomic::{AtomicUsize, Ordering},
     };
 
-    fn user() -> McpUser {
+    pub(super) fn user() -> McpUser {
         McpUser {
             request_id: "test-request".into(),
             sub: "u".into(),
@@ -846,7 +850,7 @@ mod tests {
         serde_json::from_value(json!({"guild_id":"111","idempotency_key":key,"changes":changes}))
             .unwrap()
     }
-    async fn result(response: HttpResponse) -> Value {
+    pub(super) async fn result(response: HttpResponse) -> Value {
         serde_json::from_slice(
             &actix_web::body::to_bytes(response.into_body())
                 .await
@@ -855,7 +859,7 @@ mod tests {
         .unwrap()
     }
 
-    fn test_state(pool: PgPool, origin: &str) -> web::Data<AppState> {
+    pub(super) fn test_state(pool: PgPool, origin: &str) -> web::Data<AppState> {
         web::Data::new(AppState {
             pool: pool.clone(),
             sql_console_pool: pool.clone(),

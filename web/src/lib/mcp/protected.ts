@@ -1,6 +1,6 @@
 import { requireMcpAuth } from "@better-auth/mcp";
 import { auth } from "../auth";
-import { mcpEnabled, mcpResource, noStore } from "./config";
+import { MCP_MAX_BODY_BYTES, mcpEnabled, mcpResource, noStore } from "./config";
 import { boundedRequest, privateResponse } from "./http";
 import { activeConnection, authPool, type McpConnection } from "./store";
 
@@ -40,7 +40,7 @@ export async function protectedMcp(
     return new Response(null, { status: 404, headers: noStore });
   let bounded: Request;
   try {
-    bounded = await boundedRequest(request, 65_536);
+    bounded = await boundedRequest(request, MCP_MAX_BODY_BYTES);
   } catch {
     return new Response(null, { status: 413, headers: noStore });
   }

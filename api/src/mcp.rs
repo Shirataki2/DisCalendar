@@ -227,7 +227,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(
         web::scope("/mcp")
             .wrap(actix_web::middleware::DefaultHeaders::new().add(("Cache-Control", "no-store")))
-            .app_data(web::JsonConfig::default().limit(8192))
+            .app_data(crate::json_config().limit(8192))
             .route("/guilds", web::post().to(list_guilds))
             .route("/events/list", web::post().to(list_events))
             .route("/events/get", web::post().to(get_event))
@@ -705,6 +705,27 @@ mod tests {
             .await;
             assert_eq!(response.status(), actix_web::http::StatusCode::FORBIDDEN);
         }
+        // 一括操作だけは単一操作の上限 (8 KiB) を超える本文を受け付け、scope は同じように検証する (#567)
+        let large = "説".repeat(1000);
+        let create = json!({"guild_id":"111","idempotency_key":"read-token","events":vec![json!({"description":large}); 50]});
+        let update = json!({"guild_id":"111","idempotency_key":"read-token","events":vec![json!({"event_id":1,"expected_version":"v","changes":{"description":large}}); 50]});
+        for (path, body) in [
+            ("/mcp/events/create-many", create),
+            ("/mcp/events/update-many", update),
+        ] {
+            let response = test::call_service(&app, request(path, body)).await;
+            assert_eq!(response.status(), 403, "{path}");
+        }
+        let response = test::call_service(
+            &app,
+            request("/mcp/events/create", json!({"guild_id":"111","idempotency_key":"large","changes":{"description":"a".repeat(8192)}})),
+        )
+        .await;
+        assert_eq!(response.status(), 400);
+        assert_eq!(
+            test::read_body_json::<serde_json::Value, _>(response).await["error"],
+            "bad_request"
+        );
         let response = test::call_service(&app, request("/mcp/guilds", json!({}))).await;
         assert_eq!(response.headers().get("cache-control").unwrap(), "no-store");
         assert_eq!(

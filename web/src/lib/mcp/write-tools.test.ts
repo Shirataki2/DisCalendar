@@ -1,6 +1,7 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { afterEach, expect, test, vi } from "vitest";
-import { registerWriteTools } from "./write-tools";
+import { MCP_MAX_BODY_BYTES } from "./config";
+import { BULK_MAX_EVENTS, registerWriteTools } from "./write-tools";
 
 afterEach(() => vi.unstubAllGlobals());
 const handler = createMcpHandler(() => {
@@ -272,4 +273,86 @@ test("終日フラグと日時形式を揃え、フラグ明示時は両日時�
       ).result.isError,
     ).toBeUndefined();
   }
+});
+
+test("一括操作は専用ルートへ全件を1回で渡し、件数とDiscord連携の指定を制限する", async () => {
+  const data = { database: "succeeded", discord: "not_required", count: 2 };
+  const fetcher = vi.fn(async () => Response.json(data));
+  vi.stubGlobal("fetch", fetcher);
+  const identity = { guild_id: "111", idempotency_key: "bulk" };
+  const timed = {
+    name: "予定",
+    color: "#123456",
+    start_at: "2099-09-13T10:00:00+09:00",
+    end_at: "2099-09-13T11:00:00+09:00",
+  };
+  const allDay = {
+    name: "終日",
+    color: "#123456",
+    is_all_day: true,
+    start_at: "2099-09-13",
+    end_at: "2099-09-14",
+  };
+  const change = {
+    event_id: 1,
+    expected_version: "v",
+    changes: { description: null },
+  };
+  for (const [name, path, events] of [
+    ["create_events", "create-many", [timed, allDay]],
+    ["update_events", "update-many", [change, { ...change, event_id: 2 }]],
+  ] as const) {
+    const input = { ...identity, events };
+    expect((await call(name, input)).result.structuredContent).toEqual(data);
+    expect(fetcher).toHaveBeenLastCalledWith(
+      expect.stringContaining(`/mcp/events/${path}`),
+      expect.objectContaining({ body: JSON.stringify(input) }),
+    );
+  }
+  fetcher.mockClear();
+  for (const [name, events] of [
+    ["create_events", []],
+    ["create_events", Array(BULK_MAX_EVENTS + 1).fill(timed)],
+    ["create_events", [timed, { ...timed, discord_scheduled_event: true }]],
+    ["create_events", [timed, { ...timed, end_at: undefined }]],
+    ["create_events", [{ ...timed, user_id: "other" }]],
+    ["update_events", []],
+    ["update_events", Array(BULK_MAX_EVENTS + 1).fill(change)],
+    ["update_events", [{ ...change, expected_version: undefined }]],
+    [
+      "update_events",
+      [{ ...change, changes: { discord_scheduled_event: null } }],
+    ],
+  ] as const) {
+    const response = await call(name, { ...identity, events });
+    expect(response.error ?? response.result?.isError).toBeTruthy();
+  }
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+test("一括操作の全件が文字数の上限いっぱいでも本文の上限に収まる", () => {
+  const events = Array(BULK_MAX_EVENTS).fill({
+    event_id: 2147483647,
+    expected_version: `sha256-v1:${"x".repeat(43)}`,
+    changes: {
+      name: "名".repeat(32),
+      description: "説".repeat(1000),
+      location: "場".repeat(200),
+      color: "#123456",
+      is_all_day: false,
+      start_at: "2099-09-13T10:00:00+09:00",
+      end_at: "2099-09-13T11:00:00+09:00",
+      notifications: Array(10).fill({ num: 100, unit: "minutes" }),
+      notification_mentions: Array(10).fill({
+        type: "user",
+        id: "12345678901234567890",
+      }),
+    },
+  });
+  // 日本語を \uXXXX で送るクライアントもあるので、その大きさで確かめる
+  const body = JSON.stringify({ events }).replace(
+    /[^\x20-\x7e]/g,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+  expect(body.length).toBeLessThan(MCP_MAX_BODY_BYTES);
 });
