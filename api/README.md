@@ -183,7 +183,7 @@ migrations/         スキーマ (適用済みのファイルは変更禁止、�
 ヘッダーの 🔔 に出す、特定の 1 人に宛てたお知らせ。すべて Better Auth のセッションが必要で、対象は常にセッション本人 (宛先の ID は受け取らない)。
 予定名を含むので、一覧・未読数・`up_to` はいま所属しているサーバーの分に絞る。所属を確認できないサーバーの分だけを除き、全体は失敗させない。
 
-- `GET /users/@me/notifications?before=<id>`: 新しい順に 30 件と続きの有無 (`has_more`)。`event` は現在の開始日時で、開けない予定 (ゴミ箱・完全削除) は null
+- `GET /users/@me/notifications?before=<id>`: 新しい順に 30 件と続きの有無 (`has_more`)。`event` は現在の開始日時で、開けない予定 (ゴミ箱・完全削除) は null。`poll` は締切のお知らせ (#545) の対象の日程調整 (確定済みかどうか) で、削除されていれば null
 - `GET /users/@me/notifications/unread-count`: `{count}`
 - `POST /users/@me/notifications/read`: `{ids}` (200 件まで) か `{up_to}` のどちらか一方。204
 
@@ -233,6 +233,6 @@ PUT は `expected_version` を必須とし、未変更の候補IDと回答を保
 メンバー名照会は予定の操作者に加え、同じギルドの日程調整の作成者・回答者だけを許可する。
 案内は `guild_config.poll_channel_id` (無ければ予定の通知先) に投稿する (#478)。確定の案内には決まった日時と予定の詳細へのリンクを載せる (#543)。
 作成・確定レスポンスの `announcement` は `sent` / `not_configured` / `failed`。投稿失敗で保存は取り消さない。
-戻す場合は `rollback/20260929092000_drop_poll_vote_user_index.sql` →
+戻す場合は `rollback/20270102162925_drop_poll_deadline_notices.sql` → `rollback/20260929092000_drop_poll_vote_user_index.sql` →
 `rollback/20260929091000_drop_poll_confirmed_event_index.sql` →
-`rollback/20260929090000_drop_schedule_polls.sql` の順で実行し、3件のマイグレーション履歴を除去する。候補・回答は失われ、確定済みの予定は残る。
+`rollback/20260929090000_drop_schedule_polls.sql` の順で実行し、4件のマイグレーション履歴を除去する。候補・回答は失われ、確定済みの予定は残る。

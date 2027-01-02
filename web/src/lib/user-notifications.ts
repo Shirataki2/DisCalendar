@@ -1,4 +1,8 @@
-import type { PollConfirmedParams, UserNotification } from "@/lib/api/types";
+import type {
+  PollConfirmedParams,
+  PollDeadlinePassedParams,
+  UserNotification,
+} from "@/lib/api/types";
 import { describeEventRange } from "@/lib/calendar-events";
 import { type Language, translate } from "@/lib/i18n";
 
@@ -11,15 +15,18 @@ export function unreadBadge(count: number): string {
 
 export interface NotificationText {
   title: string;
-  /** 2 行目以降 (予定名・日時)。無ければ空 */
+  /** 2 行目以降 (予定名・日時・次にすること)。無ければ空 */
   details: string[];
+  /** 対象が削除されていて開けないときの文 */
+  missing?: string;
 }
 
 /** お知らせの内容。知らない種類 (画面を開いたまま新しい種類が増えたとき) は汎用の文にする */
 export function describeNotification(
-  notification: Pick<UserNotification, "kind" | "params">,
+  notification: Pick<UserNotification, "kind" | "params" | "event" | "poll">,
   language: Language,
 ): NotificationText {
+  const { event, poll } = notification;
   switch (notification.kind) {
     case "poll_confirmed": {
       const params = notification.params as unknown as PollConfirmedParams;
@@ -28,11 +35,38 @@ export function describeNotification(
         title: translate(language, "「{title}」の日時が決まりました", {
           title: params.poll_title,
         }),
-        details:
+        details: [
           // 確定のときに予定名を変えていなければ、同じ名前を繰り返さない
-          params.event_name === params.poll_title
-            ? [range]
-            : [params.event_name, range],
+          ...(params.event_name === params.poll_title
+            ? []
+            : [params.event_name]),
+          range,
+        ],
+        missing: event
+          ? undefined
+          : translate(language, "この予定は削除されています"),
+      };
+    }
+    case "poll_deadline_passed": {
+      const params = notification.params as unknown as PollDeadlinePassedParams;
+      return {
+        title: translate(language, "「{title}」の回答が締め切られました", {
+          title: params.poll_title,
+        }),
+        // お知らせを読む前に、ほかの人が確定していることもある
+        details: poll
+          ? [
+              translate(
+                language,
+                poll.confirmed
+                  ? "日時は確定済みです"
+                  : "日時を確定してください",
+              ),
+            ]
+          : [],
+        missing: poll
+          ? undefined
+          : translate(language, "この日程調整は削除されています"),
       };
     }
     default:
@@ -41,6 +75,11 @@ export function describeNotification(
         details: [],
       };
   }
+}
+
+/** お知らせが指す日程調整を開くパス */
+export function notificationPollPath(guildId: string, pollId: number): string {
+  return `/dashboard/${guildId}/polls/${pollId}`;
 }
 
 /** お知らせが指す予定を開くパス。予定は**現在の**開始日で開く */

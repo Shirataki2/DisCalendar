@@ -1,6 +1,6 @@
-//! 予定の詳細を開く、メンバー向けのリンク (api と bot で共有)。
+//! 予定の詳細・日程調整のページを開く、メンバー向けのリンク (api と bot で共有)。
 //!
-//! web の `/dashboard/{guild_id}?date=YYYY-MM-DD&event={id}` が受け口 (`web/src/app/dashboard/[id]/page.tsx`)。
+//! 予定は web の `/dashboard/{guild_id}?date=YYYY-MM-DD&event={id}` が受け口 (`web/src/app/dashboard/[id]/page.tsx`)。
 //! ログインとサーバーの閲覧権限が要るので、ログインなしで見られる共有リンク (`/share/{token}`) とは違う。
 //!
 //! - `date` が無いと web は `event` を読まないので、必ず両方を付ける
@@ -31,6 +31,20 @@ pub fn event_url(
     )
 }
 
+/// 日程調整のページを開くパス (オリジンなし)
+pub fn poll_path(guild_id: &str, poll_id: i32) -> String {
+    format!("/dashboard/{guild_id}/polls/{poll_id}")
+}
+
+/// 日程調整のページを開く URL。`site_base_url` の扱いは [`event_url`] と同じ
+pub fn poll_url(site_base_url: &str, guild_id: &str, poll_id: i32) -> String {
+    format!(
+        "{}{}",
+        site_base_url.trim_end_matches('/'),
+        poll_path(guild_id, poll_id)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -47,6 +61,10 @@ mod tests {
             assert_eq!(
                 event_url(base, "782502586817314816", 42, start_at),
                 "https://discalendar.app/dashboard/782502586817314816?date=2026-08-23&event=42"
+            );
+            assert_eq!(
+                poll_url(base, "782502586817314816", 42),
+                "https://discalendar.app/dashboard/782502586817314816/polls/42"
             );
         }
     }

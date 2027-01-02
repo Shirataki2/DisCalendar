@@ -1212,10 +1212,12 @@ export interface UserNotification {
   guild_id: string;
   /** Bot が抜けた直後などで分からないときは null */
   guild_name: string | null;
-  /** 発生時点の内容。形は `kind` ごとに違う (`poll_confirmed` は PollConfirmedParams) */
+  /** 発生時点の内容。形は `kind` ごとに違う (`poll_confirmed` は PollConfirmedParams、`poll_deadline_passed` は PollDeadlinePassedParams) */
   params: Record<string, unknown>;
-  /** 対象の予定。開けないとき (ゴミ箱にある・完全に削除された) は null */
+  /** 対象の予定。開けないとき (ゴミ箱にある・完全に削除された) と、予定のお知らせでないときは null */
   event: NotificationEvent | null;
+  /** 対象の日程調整 (`poll_deadline_passed` だけ)。削除されていれば null */
+  poll: NotificationPoll | null;
   /** RFC 3339 (UTC) */
   created_at: string;
   /** 既読にした日時 (UTC)。未読なら null */
@@ -1227,6 +1229,18 @@ export interface NotificationEvent {
   id: number;
   /** **現在の**開始日時 (タイムゾーンなしの JST)。お知らせの後に動いていれば `params` の日時とは違う */
   start_at: string;
+}
+
+/** お知らせから開ける日程調整 */
+export interface NotificationPoll {
+  id: number;
+  /** **現在**、日時が確定しているか */
+  confirmed: boolean;
+}
+
+/** `poll_deadline_passed` (作成した日程調整が締切を過ぎた) の `params` */
+export interface PollDeadlinePassedParams {
+  poll_title: string;
 }
 
 /** `poll_confirmed` (回答した日程調整の日時が決まった) の `params`。日時はタイムゾーンなしの JST */

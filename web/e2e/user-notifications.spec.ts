@@ -5,8 +5,10 @@ import { E2E_GUILDS, OTHER_OWNER_ID } from "./fixtures";
 import {
   deleteEventsNamed,
   deleteNotifications,
+  deletePoll,
   insertEvent,
   insertNotification,
+  insertPassedPoll,
   trashEvent,
 } from "./seed";
 
@@ -154,6 +156,39 @@ test("ほかのページから押すと、既読になりカレンダーで予�
   await expectMonth(page, event.date);
   await expect(panel(page)).toHaveCount(0);
   await expect(badge(page)).toHaveCount(0);
+});
+
+test("締切を過ぎたお知らせを押すと、日程調整のページが開く", async ({
+  page,
+}) => {
+  const title = `締切 合宿 ${stamp}`;
+  const poll = await insertPassedPoll(DATABASE_URL, E2E_GUILDS.polls.id, title);
+  try {
+    // 同じサーバーのカレンダーを開いていても、カレンダーではなく日程調整のページに移る
+    await page.goto(`/dashboard/${E2E_GUILDS.polls.id}`);
+    await expect(badge(page)).toHaveText("1");
+    await bell(page).click();
+    const item = panel(page).getByRole("listitem");
+    await expect(item).toContainText(`「${title}」の回答が締め切られました`);
+    await expect(item).toContainText("日時を確定してください");
+    await expect(item).not.toContainText("削除されています");
+    await item.getByRole("link").click();
+    await expect(page).toHaveURL(
+      `/dashboard/${E2E_GUILDS.polls.id}/polls/${poll}`,
+    );
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(badge(page)).toHaveCount(0);
+
+    // 日程調整が削除された後は、お知らせだけが残る
+    await deletePoll(DATABASE_URL, poll);
+    await page.goto("/dashboard");
+    await bell(page).click();
+    await expect(item).toContainText("この日程調整は削除されています");
+    await expect(item.getByRole("link")).toHaveCount(0);
+  } finally {
+    await deletePoll(DATABASE_URL, poll);
+  }
 });
 
 test("同じサーバーのカレンダーを開いたままでも、押した予定の詳細が開く", async ({

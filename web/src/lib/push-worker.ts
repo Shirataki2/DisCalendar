@@ -1,14 +1,15 @@
 /// <reference lib="webworker" />
 
-/** 通知の遷移先は自サイトのサーバーカレンダーに限定する。 */
+/** 通知の遷移先は自サイトのサーバーカレンダーと日程調整のページに限定する。 */
 export function notificationUrl(value: unknown, origin: string): string {
   if (typeof value !== "string") return `${origin}/dashboard`;
   try {
     const url = new URL(value, origin);
     if (
       url.origin === origin &&
-      /^\/dashboard\/\d+\/?$/.test(url.pathname) &&
-      /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get("date") ?? "")
+      ((/^\/dashboard\/\d+\/?$/.test(url.pathname) &&
+        /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get("date") ?? "")) ||
+        /^\/dashboard\/\d+\/polls\/[1-9]\d{0,9}$/.test(url.pathname))
     )
       return url.href;
   } catch {
