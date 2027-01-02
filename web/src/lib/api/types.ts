@@ -984,6 +984,8 @@ export type ApiErrorKind =
   | "not_found"
   | "bad_request"
   | "conflict"
+  /** Discord への反映結果が不明で、運営が照合するまで変更できない (#568)。やり直しても通らない */
+  | "discord_unresolved"
   | "rate_limited"
   | "too_many_requests"
   | "unavailable"

@@ -98,3 +98,34 @@ test("入力改ざん・オフセット欠落・上限超過はAPIに送らず�
     (await call("get_event", { guild_id: "111", event_id: 1 })).result.isError,
   ).toBe(true);
 });
+
+test("読み取りの失敗では、APIの理由と状況に合う案内を返す", async () => {
+  const range = {
+    guild_id: "111",
+    start: "2026-01-01T00:00:00+09:00",
+    end: "2026-12-31T00:00:00+09:00",
+  };
+  for (const [status, error, guidance] of [
+    [
+      400,
+      {
+        error: "bad_request",
+        message: "range must be positive and at most 93 days",
+      },
+      "直して送り直して",
+    ],
+    [403, { error: "forbidden", message: "insufficient scope" }, "接続の権限"],
+    [404, { error: "not_found", message: "event not found" }, "見つかりません"],
+    [503, { error: "rate_limited", message: "retry later" }, "少し待って"],
+  ] as const) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(error, { status })),
+    );
+    const { result } = await call("list_events", range);
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toEqual({ http_status: status, ...error });
+    expect(result.content[0].text).toContain(error.message);
+    expect(result.content[1].text).toContain(guidance);
+  }
+});

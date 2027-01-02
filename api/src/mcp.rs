@@ -676,6 +676,9 @@ mod tests {
                 .configure(crate::routes::configure)
                 .into_app()
                 .app_data(state)
+                .app_data(web::Data::new(
+                    crate::attachments::AttachmentStorage::default(),
+                ))
                 .app_data(web::Data::new(Some(
                     McpConfig::new(&origin, "01234567890123456789012345678901".into()).unwrap(),
                 )))

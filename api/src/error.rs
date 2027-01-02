@@ -23,6 +23,10 @@ pub enum ApiError {
     /// 同じ資源への並行更新とぶつかって完了できなかった (やり直せば通る)
     #[error("{0}")]
     Conflict(String),
+    /// 以前の Discord への反映結果が不明で、運営が照合するまで変更できない (#568)。
+    /// [`Self::Conflict`] と違い、やり直しても通らない
+    #[error("{0}")]
+    DiscordUnresolved(String),
     #[error("{0}")]
     TooManyRequests(String),
     #[error("Discord API is rate limited, retry later")]
@@ -60,6 +64,7 @@ impl ApiError {
             Self::NotFound(_) => "not_found",
             Self::BadRequest(_) => "bad_request",
             Self::Conflict(_) => "conflict",
+            Self::DiscordUnresolved(_) => "discord_unresolved",
             Self::TooManyRequests(_) => "too_many_requests",
             Self::RateLimited => "rate_limited",
             Self::Unavailable(_) => "unavailable",
@@ -92,7 +97,7 @@ impl ResponseError for ApiError {
             Self::Forbidden(_) | Self::BotPermission(_) => StatusCode::FORBIDDEN,
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
-            Self::Conflict(_) => StatusCode::CONFLICT,
+            Self::Conflict(_) | Self::DiscordUnresolved(_) => StatusCode::CONFLICT,
             Self::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
             Self::RateLimited | Self::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
             Self::Discord(_) => StatusCode::BAD_GATEWAY,

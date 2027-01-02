@@ -198,6 +198,10 @@ export function describeApiError(
       return t(
         "他の更新と同時に行われたため保存できませんでした。もう一度お試しください",
       );
+    case "discord_unresolved":
+      return t(
+        "Discord への反映結果を確認できていない予定があるため、変更・削除できません。やり直しても解消しないので、サポートサーバーで知らせてください",
+      );
     case "rate_limited":
       return t(
         "Discord API の制限中です。しばらく待ってから再度お試しください",

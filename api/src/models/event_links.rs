@@ -161,7 +161,9 @@ pub async fn list_scheduled_event_ids<'e>(
 }
 
 // ponytail: プロセス全体で最大5接続。処理量が必要になったら専用プールと設定値へ移す。
-static WRITER_CONNECTIONS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(5);
+// テストは1プロセスで並列に走り、別々のDBのテスト同士で枠を取り合うので広げる。
+static WRITER_CONNECTIONS: tokio::sync::Semaphore =
+    tokio::sync::Semaphore::const_new(if cfg!(test) { 32 } else { 5 });
 
 pub struct WriterGuard {
     // 宣言順にdropし、接続を閉じてから枠を返す。

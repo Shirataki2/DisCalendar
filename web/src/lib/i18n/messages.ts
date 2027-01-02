@@ -508,6 +508,8 @@ export const english: Readonly<
     "Not found. Someone may have deleted it",
   "他の更新と同時に行われたため保存できませんでした。もう一度お試しください":
     "A concurrent update prevented saving. Try again",
+  "Discord への反映結果を確認できていない予定があるため、変更・削除できません。やり直しても解消しないので、サポートサーバーで知らせてください":
+    "Changes and deletion are blocked because an event's Discord sync result is unconfirmed. Retrying won't help. Please let us know on the support server",
   "Discord API の制限中です。しばらく待ってから再度お試しください":
     "Discord is limiting requests. Please try again later",
   "メンバーの確認が多すぎます。1分ほど待ってから再試行してください":

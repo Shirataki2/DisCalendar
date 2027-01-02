@@ -289,7 +289,8 @@ async fn prepare_all(
                 error @ (ApiError::BadRequest(_)
                 | ApiError::Forbidden(_)
                 | ApiError::NotFound(_)
-                | ApiError::Conflict(_)),
+                | ApiError::Conflict(_)
+                | ApiError::DiscordUnresolved(_)),
             ) => problems.push((index, item.target.as_ref().map(|t| t.event_id), error)),
             Err(error) => return Err(error),
         }
@@ -412,6 +413,7 @@ fn combine(problems: Vec<(usize, Option<i32>, ApiError)>) -> ApiError {
         ApiError::Forbidden(_) => ApiError::Forbidden(message),
         ApiError::NotFound(_) => ApiError::NotFound(message),
         ApiError::Conflict(_) => ApiError::Conflict(message),
+        ApiError::DiscordUnresolved(_) => ApiError::DiscordUnresolved(message),
         _ => ApiError::BadRequest(message),
     }
 }
@@ -434,7 +436,7 @@ fn summary(state: &AppState, guild_id: &str, row: EventRow) -> Result<Value, Api
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{result, test_state, user};
+    use super::super::tests::{result, test_state, user, write};
     use super::*;
     use actix_web::{App, HttpServer};
     use std::sync::{

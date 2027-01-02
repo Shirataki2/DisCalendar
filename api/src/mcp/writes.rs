@@ -7,6 +7,7 @@ use sqlx::PgPool;
 
 use super::{McpUser, output_event, parse_time};
 use crate::{
+    attachments::AttachmentStorage,
     error::ApiError,
     models::{
         events::{self, EventInput, EventRow},
@@ -16,6 +17,8 @@ use crate::{
 };
 
 mod bulk;
+#[cfg(test)]
+mod reflect_tests;
 
 pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.route("/events/create", web::post().to(create))
@@ -205,22 +208,25 @@ async fn create(
     user: McpUser,
     input: web::Json<WriteInput>,
     state: web::Data<AppState>,
+    storage: web::Data<AttachmentStorage>,
 ) -> Result<HttpResponse, ApiError> {
-    write(user, input.into_inner(), state, "create").await
+    write(user, input.into_inner(), state, &storage, "create").await
 }
 async fn update(
     user: McpUser,
     input: web::Json<WriteInput>,
     state: web::Data<AppState>,
+    storage: web::Data<AttachmentStorage>,
 ) -> Result<HttpResponse, ApiError> {
-    write(user, input.into_inner(), state, "update").await
+    write(user, input.into_inner(), state, &storage, "update").await
 }
 async fn delete(
     user: McpUser,
     input: web::Json<WriteInput>,
     state: web::Data<AppState>,
+    storage: web::Data<AttachmentStorage>,
 ) -> Result<HttpResponse, ApiError> {
-    write(user, input.into_inner(), state, "delete").await
+    write(user, input.into_inner(), state, &storage, "delete").await
 }
 
 async fn status(
@@ -252,6 +258,7 @@ async fn write(
     user: McpUser,
     input: WriteInput,
     state: web::Data<AppState>,
+    storage: &AttachmentStorage,
     action: &str,
 ) -> Result<HttpResponse, ApiError> {
     let key = key(&input)?;
@@ -522,6 +529,7 @@ async fn write(
     if desired || linked.is_some() {
         let outcome = reflect(
             &state,
+            storage,
             &user,
             &input,
             event_id,
@@ -616,7 +624,7 @@ pub(crate) async fn ensure_resolved<'e>(
     let unknown: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM mcp_event_operations WHERE ($1::integer IS NULL OR event_id=$1) AND guild_id=$2 AND (discord_state='unknown' OR (discord_state='failed' AND NOT requires_bot_create AND discord_event_id IS NOT NULL)))")
         .bind(event_id.into()).bind(guild_id).fetch_one(executor).await?;
     if unknown {
-        return Err(ApiError::Conflict(
+        return Err(ApiError::DiscordUnresolved(
             "Discord outcome is unknown or cleanup failed; an operator must reconcile it before editing".into(),
         ));
     }
@@ -678,6 +686,7 @@ async fn purge_expired(pool: &PgPool) -> Result<(), ApiError> {
 #[allow(clippy::too_many_arguments)]
 async fn reflect(
     state: &AppState,
+    storage: &AttachmentStorage,
     user: &McpUser,
     input: &WriteInput,
     id: i32,
@@ -765,6 +774,13 @@ async fn reflect(
             sqlx::query("UPDATE mcp_event_operations SET requires_discord_create=true WHERE user_id=$1 AND client_id=$2 AND guild_id=$3 AND key_hash=$4")
                 .bind(&user.sub).bind(&user.client_id).bind(guild).bind(key(input)?).execute(&state.pool).await?;
         }
+        // 連携していない間もカバーの選択は残っているので、Web と同じく作るときに付ける (#403, #568)。
+        // 保存先 (S3) の読み出しは future が大きく、そのまま持つとスタックを圧迫するので箱に入れる
+        let image = Box::pin(crate::routes::events::cover_image(
+            state, storage, guild, id,
+        ))
+        .await;
+        let payload = payload.with_image(image);
         let sid = state
             .discord
             .create_scheduled_event(guild, &payload)
@@ -812,12 +828,10 @@ async fn reflect(
         crate::webhook_outbox::enqueue(&mut tx, guild, id, "event.updated", &user.discord_user_id)
             .await?;
         tx.commit().await?;
-    } else if let Some(sid) = linked
-        && !state.discord.delete_scheduled_event(guild, sid).await?
-    {
-        return Err(ApiError::Unavailable(
-            "Discord deletion could not be confirmed".into(),
-        ));
+    } else if let Some(sid) = linked {
+        // `false` は 404 = Discord 側で既に消えている。消えた状態が目的なので成功とする (#568)。
+        // Bot の退出でも 404 になるが、在籍は `authorize` で確かめた直後
+        state.discord.delete_scheduled_event(guild, sid).await?;
     }
     Ok(())
 }
@@ -845,6 +859,15 @@ mod tests {
             ],
             guild_ids: vec!["111".into()],
         }
+    }
+    /// 添付の保存先を使わないテスト用。本体の `write` を隠す
+    pub(super) async fn write(
+        user: McpUser,
+        input: WriteInput,
+        state: web::Data<AppState>,
+        action: &str,
+    ) -> Result<HttpResponse, ApiError> {
+        super::write(user, input, state, &AttachmentStorage::default(), action).await
     }
     fn input(key: &str, changes: Value) -> WriteInput {
         serde_json::from_value(json!({"guild_id":"111","idempotency_key":key,"changes":changes}))
@@ -1251,6 +1274,7 @@ mod tests {
         assert!(matches!(
             reflect(
                 &state,
+                &AttachmentStorage::default(),
                 &user(),
                 &patch,
                 linked_id,
@@ -1547,7 +1571,7 @@ mod tests {
         blocked.expected_version = replayed["event"]["version"].as_str().map(str::to_owned);
         assert!(matches!(
             write(user(), blocked, state.clone(), "update").await,
-            Err(ApiError::Conflict(_))
+            Err(ApiError::DiscordUnresolved(_))
         ));
         assert_eq!(sent.load(Ordering::SeqCst), calls + 1);
         let mut deletion = input("delete", json!({}));
