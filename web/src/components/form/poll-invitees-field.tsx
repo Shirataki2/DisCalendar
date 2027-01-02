@@ -127,7 +127,9 @@ export function PollInviteesField({
               {describeApiError(search.error, language)}
             </p>
           ) : searched !== trimmed || search.isPending ? (
-            <p className="text-muted-foreground">{t("検索中…")}</p>
+            <p className="text-muted-foreground">
+              {t(composing ? "変換を確定すると検索します。" : "検索中…")}
+            </p>
           ) : candidates.length === 0 ? (
             <p className="text-muted-foreground">
               {t("追加できるメンバーが見つかりません。")}

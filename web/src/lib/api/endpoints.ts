@@ -423,8 +423,9 @@ export function createApi(request: ApiFetcher) {
       /** 名前の先頭かユーザー ID でメンバーを探す (#545)。予定の編集権限が要る */
       searchMembers: (guildId: string, q: string, signal?: AbortSignal) =>
         request<MemberCandidate[]>(
-          `/guilds/${guildId}/member-search?${new URLSearchParams({ q })}`,
-          { signal },
+          `/guilds/${guildId}/member-search`,
+          // 検索語 (人の名前) を URL に入れると、サーバーのログに残りうる
+          { method: "POST", body: { q }, signal },
         ),
       roles: (guildId: string, signal?: AbortSignal, forMentions = false) =>
         request<GuildRole[]>(

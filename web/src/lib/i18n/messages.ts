@@ -1139,6 +1139,7 @@ export const english: Readonly<
   名前で検索して追加: "Search by name to add",
   "追加できるメンバーが見つかりません。": "No members found to add.",
   メンバーの候補: "Matching members",
+  "変換を確定すると検索します。": "Confirm your input to search.",
   "回答してほしい人の検索欄に入力が残っています。候補から選ぶか、入力を消してください":
     "There is still text in the search box for people to ask. Choose a match or clear it.",
   "検索する名前は1〜32文字で入力してください":

@@ -38,7 +38,7 @@ curl などからは cookie の値をそのまま `Authorization: Bearer <value>
 | GET | `/` | バージョン文字列 |
 | GET | `/healthz` | DB 疎通込みのヘルスチェック |
 | GET | `/guilds/{guild_id}/members?ids=...` | メンバーのみ。カンマ区切りのユーザー ID (最大 20 件、このギルドの予定の操作者と、日程調整の作成者・回答者・回答してほしい人など) を表示名・アバターに解決。60 秒キャッシュ、同時問い合わせは最大 4 件。退出済みは ID のみ返す |
-| GET | `/guilds/{guild_id}/member-search?q=` | 日程調整で回答してほしい人を選ぶためのメンバー検索 (#545)。予定の編集権限が必要。`q` は 1〜32 文字で、ユーザー名・ニックネームの前方一致か、17 桁以上ならユーザー ID の完全一致。最大 10 件の `{user_id,display_name,username,avatar_url}` を返し、Bot は除く (除いた分だけ 10 件より減る) |
+| POST | `/guilds/{guild_id}/member-search` | 日程調整で回答してほしい人を選ぶためのメンバー検索 (#545)。予定の編集権限が必要。本文は `{q}` (人の名前をログに残さないよう URL に入れない)。`q` は 1〜32 文字で、ユーザー名・ニックネームの前方一致か、17 桁以上ならユーザー ID の完全一致。最大 10 件の `{user_id,display_name,username,avatar_url}` を返し、Bot は除く (除いた分だけ 10 件より減る) |
 | GET | `/guilds/joined?guild_ids=a,b,c` | 指定 ID のうち Bot が参加しているギルド |
 | GET | `/guilds/{guild_id}` | ギルド情報 (メンバーのみ) |
 | GET | `/guilds/{guild_id}/@me/permissions` | 自分のギルド権限 (`can_manage_server` と、編集ロール・restricted を含む `can_edit_events` など) |

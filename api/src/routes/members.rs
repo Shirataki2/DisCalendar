@@ -1,9 +1,9 @@
 //! 予定の詳細を開いたときだけ、作成者・更新者の表示名をまとめて解決する。
 //! 管理権限を持つ人は、Webhook / API トークンを登録した人の表示名も解決できる (#440)。
-use actix_web::{get, web};
+use actix_web::{get, post, web};
 use futures_util::{StreamExt, TryStreamExt, stream};
 use serde::Deserialize;
-use utoipa::IntoParams;
+use utoipa::{IntoParams, ToSchema};
 
 use super::GuildMember;
 use crate::{
@@ -128,29 +128,32 @@ pub async fn mention_profiles(
 /// 検索語の上限。Discord のニックネーム・ユーザー名の上限 (32 文字) に合わせる
 const SEARCH_QUERY_MAX_CHARS: usize = 32;
 
-#[derive(Deserialize, IntoParams)]
-pub struct MemberSearchQuery {
+#[derive(Deserialize, ToSchema)]
+pub struct MemberSearchInput {
     /// 名前の先頭部分、または Discord ユーザー ID (1〜32 文字)
     q: String,
 }
 
 /// 名前でメンバーを探す (#545)。日程調整で回答してほしい人を選ぶためのもので、予定の編集権限を持つ利用者だけが使える。
-/// Bot は候補に出さない
+/// Bot は候補に出さない。
+/// 読み取りだが POST にして、検索語 (人の名前) を本文で受ける。URL に入れると、Discord のエラーを
+/// 記録するときの span (`http.target`) からログに残るため
 #[utoipa::path(
     tag = "guilds",
-    params(MemberSearchQuery, ("guild_id" = String, Path, description = "ギルド ID")),
+    params(("guild_id" = String, Path, description = "ギルド ID")),
+    request_body = MemberSearchInput,
     responses((status = 200, body = Vec<MemberCandidate>), (status = 400, body = ErrorBody),
               (status = 401, body = ErrorBody), (status = 403, body = ErrorBody),
               (status = 429, body = ErrorBody))
 )]
-#[get("/{guild_id}/member-search")]
+#[post("/{guild_id}/member-search")]
 pub async fn search(
     member: GuildMember,
-    query: web::Query<MemberSearchQuery>,
+    input: web::Json<MemberSearchInput>,
     state: web::Data<AppState>,
 ) -> Result<web::Json<Vec<MemberCandidate>>, ApiError> {
     super::events::ensure_can_edit(&state.pool, &member).await?;
-    let q = query.q.trim();
+    let q = input.q.trim();
     if q.is_empty() || q.chars().count() > SEARCH_QUERY_MAX_CHARS {
         return Err(ApiError::BadRequest(
             "検索する名前は1〜32文字で入力してください".into(),

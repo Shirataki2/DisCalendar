@@ -384,7 +384,11 @@ async fn member_search_needs_edit_permission_and_skips_bots(pool: PgPool) {
     setup!(pool, discord, call, handle);
     macro_rules! search {
         ($q:expr) => {
-            call!(test::TestRequest::get().uri(&format!("/guilds/{GUILD}/member-search?q={}", $q)))
+            call!(
+                test::TestRequest::post()
+                    .uri(&format!("/guilds/{GUILD}/member-search"))
+                    .set_json(json!({ "q": $q }))
+            )
         };
     }
     let member = json!([{
@@ -394,13 +398,13 @@ async fn member_search_needs_edit_permission_and_skips_bots(pool: PgPool) {
         "avatar_url": null
     }]);
     // 記号の入った検索語で、Discord へのリクエストの引数を足したり変えたりできない。短い数字は名前として探す
-    for (q, sent) in [("a%26limit%3D1000", "a&limit=1000"), ("12345", "12345")] {
+    for q in ["a&limit=1000", "12345"] {
         assert_eq!(search!(q), (StatusCode::OK, member.clone()));
         let last = discord.searches.lock().unwrap().pop().unwrap();
         assert_eq!(
             last,
             [
-                ("query".to_owned(), sent.to_owned()),
+                ("query".to_owned(), q.to_owned()),
                 ("limit".to_owned(), "10".to_owned())
             ]
         );
@@ -409,7 +413,7 @@ async fn member_search_needs_edit_permission_and_skips_bots(pool: PgPool) {
     for (q, expected) in [(MEMBER, member), (BOT, json!([])), (DEPARTED, json!([]))] {
         assert_eq!(search!(q), (StatusCode::OK, expected), "{q}");
     }
-    for q in ["%20", &"a".repeat(33)] {
+    for q in [" ", &"a".repeat(33)] {
         assert_eq!(search!(q).0, StatusCode::BAD_REQUEST, "{q}");
     }
     restrict(&pool).await;
