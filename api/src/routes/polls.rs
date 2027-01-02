@@ -4,16 +4,18 @@ use super::{
     events::{create_for_member, ensure_can_edit},
 };
 use crate::{
+    discord::ReminderError,
     error::{ApiError, ErrorBody},
     models::{
         event_links,
         events::{Event, EventInput},
         guilds,
-        polls::{self, Confirmation, Poll, PollDetail, PollInput},
+        polls::{self, Confirmation, Poll, PollDetail, PollInput, Reminder},
     },
     state::AppState,
 };
 use actix_web::{HttpResponse, delete, get, post, put, web};
+use futures_util::{StreamExt, TryStreamExt, stream};
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
 
@@ -43,6 +45,34 @@ pub struct PollResult {
     pub poll: PollDetail,
     /// 案内投稿に失敗しても保存結果は成功として返す。
     pub announcement: String,
+}
+/// 未回答の人への呼びかけの結果 (#545)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RemindStatus {
+    Sent,
+    /// 投稿先のチャンネルが未設定
+    NotConfigured,
+    /// 締切済み・確定済み
+    Closed,
+    /// 未回答の人がいない
+    NoUnanswered,
+    /// 前の呼びかけから間が空いていない
+    TooSoon,
+    /// Bot が投稿先に書き込めない
+    Forbidden,
+    /// 投稿先のチャンネルが見つからない
+    ChannelNotFound,
+    /// 投稿できなかった。すぐにやり直せる
+    Failed,
+    /// 投稿できたか確認できなかった。二重に呼びかけないよう、間隔の制限は残す
+    Unknown,
+}
+#[derive(serde::Serialize, ToSchema)]
+pub struct RemindResult {
+    pub status: RemindStatus,
+    /// 呼びかけた人数 (`sent` 以外は 0)
+    pub count: usize,
 }
 #[derive(serde::Serialize, ToSchema)]
 pub struct ConfirmResult {
@@ -85,6 +115,7 @@ pub async fn create(
     state: web::Data<AppState>,
 ) -> Result<HttpResponse, ApiError> {
     ensure_can_edit(&state.pool, &member).await?;
+    ensure_invitees_joined(&state, &member, None, &body).await?;
     let poll = polls::save(
         &state.pool,
         member.guild_id(),
@@ -106,6 +137,7 @@ pub async fn update(
 ) -> Result<web::Json<PollDetail>, ApiError> {
     let _writer = event_links::lock_writer(&state.pool, member.guild_id()).await?;
     ensure_can_edit(&state.pool, &member).await?;
+    ensure_invitees_joined(&state, &member, Some(path.poll_id), &body).await?;
     let poll = polls::save(
         &state.pool,
         member.guild_id(),
@@ -208,6 +240,98 @@ pub async fn confirm(
         announcement,
     }))
 }
+/// 新しく指定する「回答してほしい人」がサーバーに参加しているかを確かめる (#545)
+async fn ensure_invitees_joined(
+    state: &AppState,
+    member: &GuildMember,
+    poll_id: Option<i32>,
+    input: &PollInput,
+) -> Result<(), ApiError> {
+    // 形式の正しい ID だけを Discord に尋ねる
+    input.validate()?;
+    let added = polls::added_invitees(&state.pool, member.guild_id(), poll_id, input).await?;
+    if added.is_empty() {
+        return Ok(());
+    }
+    if !state
+        .discord
+        .reserve_mention_lookups(&member.user.discord_user_id, added.len() as u32)
+        .await
+    {
+        return Err(ApiError::TooManyRequests(
+            "メンバーの確認が多すぎます。1分ほど待ってから再試行してください".into(),
+        ));
+    }
+    let joined: Vec<bool> = stream::iter(&added)
+        .map(|id| state.discord.is_current_person(member.guild_id(), id))
+        .buffered(4)
+        .try_collect()
+        .await?;
+    if joined.contains(&false) {
+        return Err(ApiError::BadRequest(
+            "回答してほしい人には、サーバーに参加しているメンバーを指定してください (Bot は指定できません)".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// 回答してほしい人のうち、未回答の人だけに Discord で呼びかける (#545)。
+/// 投稿できない理由は利用者が直せるものなので、エラーではなく `status` で返す
+#[utoipa::path(tag="polls",params(PollPath),responses((status=200,body=RemindResult),(status=403,body=ErrorBody),(status=404,body=ErrorBody)))]
+#[post("/{guild_id}/{poll_id}/remind")]
+pub async fn remind(
+    member: GuildMember,
+    path: web::Path<PollPath>,
+    state: web::Data<AppState>,
+) -> Result<web::Json<RemindResult>, ApiError> {
+    ensure_can_edit(&state.pool, &member).await?;
+    let blocked = |status| Ok(web::Json(RemindResult { status, count: 0 }));
+    let poll = polls::detail(
+        &state.pool,
+        member.guild_id(),
+        path.poll_id,
+        &member.user.discord_user_id,
+    )
+    .await?;
+    let config = guilds::get_config(&state.pool, member.guild_id()).await?;
+    let Some(channel) = config.poll_destination() else {
+        return blocked(RemindStatus::NotConfigured);
+    };
+    let (user_ids, reminded_at) =
+        match polls::reserve_reminder(&state.pool, member.guild_id(), path.poll_id).await? {
+            Reminder::Ready {
+                user_ids,
+                reminded_at,
+            } => (user_ids, reminded_at),
+            Reminder::Closed => return blocked(RemindStatus::Closed),
+            Reminder::NoUnanswered => return blocked(RemindStatus::NoUnanswered),
+            Reminder::TooSoon => return blocked(RemindStatus::TooSoon),
+        };
+    let body = reminder(
+        crate::i18n::Locale::resolve(&config.locale),
+        &poll,
+        &user_ids,
+        reminded_at.timestamp(),
+        &state.site_base_url,
+    );
+    let Err(error) = state.discord.post_poll_reminder(channel, &body).await else {
+        return Ok(web::Json(RemindResult {
+            status: RemindStatus::Sent,
+            count: user_ids.len(),
+        }));
+    };
+    tracing::warn!(poll_id = path.poll_id, ?error, "poll reminder failed");
+    if error != ReminderError::Unknown {
+        polls::cancel_reminder(&state.pool, path.poll_id, reminded_at).await?;
+    }
+    blocked(match error {
+        ReminderError::Forbidden => RemindStatus::Forbidden,
+        ReminderError::UnknownChannel => RemindStatus::ChannelNotFound,
+        ReminderError::NotSent => RemindStatus::Failed,
+        ReminderError::Unknown => RemindStatus::Unknown,
+    })
+}
+
 /// 案内を投稿する。`confirmed` は確定してできた予定 (作成時の案内では `None`)
 async fn announce(state: &AppState, poll: &PollDetail, confirmed: Option<&Event>) -> String {
     let result: Result<&str, ApiError> = async {
@@ -219,21 +343,7 @@ async fn announce(state: &AppState, poll: &PollDetail, confirmed: Option<&Event>
         let body = if let Some(event) = confirmed {
             confirmed_announcement(locale, &poll.poll.title, event, &state.site_base_url)
         } else {
-            let label = locale.text(
-                "日程調整への回答をお願いします",
-                "Please respond to the scheduling poll",
-            );
-            let deadline = poll
-                .poll
-                .deadline
-                .map(|d| locale.datetime(d))
-                .unwrap_or_else(|| locale.text("なし", "None").into());
-            let url = crate::dashboard_links::poll_url(
-                &state.site_base_url,
-                &poll.poll.guild_id,
-                poll.poll.id,
-            );
-            announcement(locale, poll, label, &deadline, &url)
+            request_announcement(locale, poll, &state.site_base_url)
         };
         state.discord.post_poll_announcement(channel, &body).await?;
         Ok("sent")
@@ -246,6 +356,51 @@ async fn announce(state: &AppState, poll: &PollDetail, confirmed: Option<&Event>
             "failed".into()
         }
     }
+}
+
+/// 回答のお願い。作成時の案内と、未回答の人への呼びかけで使う
+fn request_announcement(
+    locale: crate::i18n::Locale,
+    poll: &PollDetail,
+    site_base_url: &str,
+) -> serde_json::Value {
+    let label = locale.text(
+        "日程調整への回答をお願いします",
+        "Please respond to the scheduling poll",
+    );
+    let deadline = poll
+        .poll
+        .deadline
+        .map(|d| locale.datetime(d))
+        .unwrap_or_else(|| locale.text("なし", "None").into());
+    let url = crate::dashboard_links::poll_url(site_base_url, &poll.poll.guild_id, poll.poll.id);
+    announcement(locale, poll, label, &deadline, &url)
+}
+
+/// 未回答の人への呼びかけ (#545)。embed の中のメンションは通知されないので、本文に書く。
+/// 利用者の入力 (題名) は embed にだけ載せ、通知する相手も `users` に並べた人に限る
+fn reminder(
+    locale: crate::i18n::Locale,
+    poll: &PollDetail,
+    user_ids: &[String],
+    timestamp: i64,
+    site_base_url: &str,
+) -> serde_json::Value {
+    let mut body = request_announcement(locale, poll, site_base_url);
+    body["content"] = format!(
+        "{}\n{}",
+        crate::poll_invitees::mentions(user_ids),
+        locale.text(
+            "まだ回答していない候補があります。回答をお願いします。",
+            "You have options you haven't answered yet. Please respond.",
+        )
+    )
+    .into();
+    body["allowed_mentions"] = serde_json::json!({ "parse": [], "users": user_ids });
+    // 通信のやり直しで二重に投稿しない。呼びかけるたびに変える (25 文字以内)
+    body["nonce"] = format!("r:{}:{timestamp}", poll.poll.id).into();
+    body["enforce_nonce"] = true.into();
+    body
 }
 
 fn announcement(
@@ -319,6 +474,7 @@ mod locale_tests {
             title: "日本語の予定".into(),
             description: None,
             deadline: Some(start),
+            invitee_ids: None,
             expected_version: None,
             options: vec![polls::OptionInput {
                 id: None,

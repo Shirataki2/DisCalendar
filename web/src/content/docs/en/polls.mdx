@@ -6,6 +6,24 @@ Each option has its own row and can be timed or all day. All-day end dates are i
 
 A deadline is optional. Voting stops after the deadline; members who can edit events can also close voting manually. When the deadline passes, the person who created the poll is notified, and can open the poll from the notification to confirm a time ([See your notifications](/docs/calendar#notifications)). Closing voting manually does not send this notification. Creating, editing options, closing, confirming, and deleting polls require the same permissions as editing events.
 
+## Choose people to ask
+
+Use **People to ask (optional)** when creating or editing a poll to choose up to 10 server members. Search by the beginning of a name and select a result. If you can't find someone, try the beginning of their username or their Discord user ID. You can leave this empty, and members you did not choose can still vote.
+
+**People asked to respond** on the poll page shows how many of the options each person has answered. Anyone with at least one unanswered option counts as not having answered. Adding or changing an option puts people back in that state until they answer it.
+
+The people you chose are mentioned when the voting message is posted to Discord. People added after that are not notified by it; send them a reminder instead.
+
+### Remind those who haven't answered
+
+Select **Remind those who haven't answered** and confirm to post a reminder that mentions only those people. It goes to the scheduling poll channel, or the reminder channel if none is set.
+
+- Requires permission to edit events
+- Available only while voting is open, not after the poll is closed or confirmed
+- Limited to once per hour for each poll, no matter who sends the reminder
+
+If the reminder cannot be posted, for example because no channel is set or the bot lacks permissions, the reason appears on screen. You can try again as soon as it is fixed. If we could not tell whether the reminder was posted, you must wait an hour so that people are not reminded twice; check the Discord channel.
+
 ## Votes and results
 
 Select **Copy link** on the poll page and share it with server members (sign-in is required, and only members can open it). If a reminder channel or scheduling poll channel is configured, announcements are posted to Discord when a poll is created or confirmed (creation also posts a voting message where members can answer directly in Discord). To keep polls separate from event reminders, choose a **Scheduling poll channel** in Server settings ([setup](/docs/initialize)). A failed announcement does not undo the saved poll; follow the message on screen and share the page with **Copy link**.

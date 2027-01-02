@@ -41,6 +41,7 @@ import type {
   ImportEventInput,
   ImportPreview,
   IssuedGuildApiToken,
+  MemberCandidate,
   MemberProfile,
   MyPermissions,
   OpsResult,
@@ -48,6 +49,7 @@ import type {
   PollAnswer,
   PollDetail,
   PollInput,
+  PollRemindStatus,
   PublicAnnouncement,
   PushDeviceStatus,
   PushScope,
@@ -188,6 +190,12 @@ export function createApi(request: ApiFetcher) {
         }),
       remove: (guild: string, id: number) =>
         request<void>(`/polls/${guild}/${id}`, { method: "DELETE" }),
+      /** 未回答の人に Discord で呼びかける (#545)。投稿できない理由は status で返る */
+      remind: (guild: string, id: number) =>
+        request<{ status: PollRemindStatus; count: number }>(
+          `/polls/${guild}/${id}/remind`,
+          { method: "POST" },
+        ),
       confirm: (
         guild: string,
         id: number,
@@ -412,6 +420,12 @@ export function createApi(request: ApiFetcher) {
           { signal },
         );
       },
+      /** 名前の先頭かユーザー ID でメンバーを探す (#545)。予定の編集権限が要る */
+      searchMembers: (guildId: string, q: string, signal?: AbortSignal) =>
+        request<MemberCandidate[]>(
+          `/guilds/${guildId}/member-search?${new URLSearchParams({ q })}`,
+          { signal },
+        ),
       roles: (guildId: string, signal?: AbortSignal, forMentions = false) =>
         request<GuildRole[]>(
           `/guilds/${guildId}/roles${forMentions ? "?for_mentions=true" : ""}`,

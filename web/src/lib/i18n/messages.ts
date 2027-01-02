@@ -1128,6 +1128,55 @@ export const english: Readonly<
   "候補ごとに ○ / △ / × を選んでください。何度でも変更できます。":
     "Choose ○, △, or × for each option. You can change your votes at any time.",
   "回答の受付は終了しました。": "Voting has ended.",
+  // 回答してほしい人の指定と呼びかけ (#545)
+  "回答してほしい人（任意）": "People to ask (optional)",
+  "Discord の投票メッセージでメンションします。指定していない人も回答できます。":
+    "They are mentioned in the poll message on Discord. Anyone else can respond too.",
+  "投稿済みの投票メッセージでは、追加した人に通知されません。保存した後に「未回答の人に呼びかける」で知らせてください。":
+    "People you add are not notified by a poll message that was already posted. After saving, use “Remind those who haven't answered” to let them know.",
+  "{name}を外す": "Remove {name}",
+  メンバーの名前かユーザーID: "Member name or user ID",
+  名前で検索して追加: "Search by name to add",
+  "追加できるメンバーが見つかりません。": "No members found to add.",
+  メンバーの候補: "Matching members",
+  "回答してほしい人の検索欄に入力が残っています。候補から選ぶか、入力を消してください":
+    "There is still text in the search box for people to ask. Choose a match or clear it.",
+  "検索する名前は1〜32文字で入力してください":
+    "Enter a name of 1–32 characters to search.",
+  回答してほしい人は10人以内で指定してください:
+    "You can ask up to 10 people to respond.",
+  回答してほしい人の指定が不正です: "The people to ask are not valid.",
+  "回答してほしい人には、サーバーに参加しているメンバーを指定してください (Bot は指定できません)":
+    "Choose people who are in this server. Bots can't be chosen.",
+  回答してほしい人: "People asked to respond",
+  "{total}人中{count}人が未回答です。": "{count} of {total} haven't answered.",
+  "全員が回答しました。": "Everyone has answered.",
+  回答済み: "Answered",
+  未回答: "Not answered",
+  "{total}件中{count}件に回答": "Answered {count} of {total}",
+  "未回答の{count}人に Discord で呼びかけますか？":
+    "Remind those who haven't answered on Discord? ({count})",
+  "呼びかけています…": "Sending reminder…",
+  未回答の人に呼びかける: "Remind those who haven't answered",
+  "呼びかけは1時間に1回までです。次に呼びかけられる時刻: ":
+    "You can send one reminder per hour. Next reminder available: ",
+  "未回答の{count}人に Discord で呼びかけました。":
+    "Reminder sent on Discord to those who haven't answered ({count}).",
+  "日程調整の投稿先が未設定のため、呼びかけられません。サーバー設定で投稿先のチャンネルを選んでください。":
+    "No channel is set for scheduling polls, so the reminder can't be sent. Choose a channel in server settings.",
+  "回答の受付が終了しているため、呼びかけられません。":
+    "Voting has closed, so the reminder can't be sent.",
+  "未回答の人はいません。": "Everyone has already answered.",
+  "前の呼びかけから1時間たっていません。時間をおいて呼びかけてください。":
+    "Less than an hour has passed since the last reminder. Please try again later.",
+  "投稿先のチャンネルに Bot が書き込めないため、呼びかけられませんでした。チャンネルの権限設定を確認してください。":
+    "The bot can't post in the channel, so the reminder wasn't sent. Check the channel's permissions.",
+  "投稿先のチャンネルが見つからないため、呼びかけられませんでした。サーバー設定で投稿先を選び直してください。":
+    "The channel wasn't found, so the reminder wasn't sent. Choose the channel again in server settings.",
+  "Discord に投稿できませんでした。時間をおいてもう一度お試しください。":
+    "Couldn't post to Discord. Please try again later.",
+  "呼びかけを投稿できたか確認できませんでした。Discord のチャンネルを確認してください。":
+    "We couldn't confirm whether the reminder was posted. Check the channel on Discord.",
   "○が最多": "Most available",
   "{count}人": { one: "{count} person", other: "{count} people" },
   "候補 {index} への回答": "Vote for option {index}",

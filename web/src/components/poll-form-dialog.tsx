@@ -4,6 +4,7 @@ import { addDays, format } from "date-fns";
 import { PlusIcon, XIcon } from "lucide-react";
 import { type CSSProperties, Fragment, useState } from "react";
 import { DatePicker } from "@/components/form/date-picker";
+import { PollInviteesField } from "@/components/form/poll-invitees-field";
 import { useLanguage } from "@/components/language-provider";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,10 +29,12 @@ const optionGridStyle = {
 } as CSSProperties;
 
 export function PollFormDialog({
+  guildId,
   poll,
   onClose,
   onSave,
 }: {
+  guildId: string;
   poll: PollDetail | null;
   onClose: () => void;
   onSave: (input: PollInput) => Promise<void>;
@@ -44,6 +47,10 @@ export function PollFormDialog({
   const [options, setOptions] = useState<PollOptionInput[]>(
     poll?.options ?? [newOption()],
   );
+  const [inviteeIds, setInviteeIds] = useState(
+    poll?.invitees.map((i) => i.user_id) ?? [],
+  );
+  const [inviteeKeyword, setInviteeKeyword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | Error>("");
   const [dirty, setDirty] = useState(false);
@@ -111,6 +118,12 @@ export function PollFormDialog({
               setError("候補の開始・終了日時と重複を確認してください");
               return;
             }
+            if (inviteeKeyword.trim()) {
+              setError(
+                "回答してほしい人の検索欄に入力が残っています。候補から選ぶか、入力を消してください",
+              );
+              return;
+            }
             setBusy(true);
             try {
               await onSave({
@@ -118,6 +131,7 @@ export function PollFormDialog({
                 description: description || null,
                 deadline: deadline ? `${deadline}:00` : null,
                 options,
+                invitee_ids: inviteeIds,
                 expected_version: version,
               });
             } catch (err) {
@@ -318,6 +332,17 @@ export function PollFormDialog({
                   {t("候補を追加")}
                 </Button>
               </section>
+              <PollInviteesField
+                guildId={guildId}
+                editing={poll !== null}
+                value={inviteeIds}
+                onChange={(ids) => {
+                  setDirty(true);
+                  setInviteeIds(ids);
+                }}
+                keyword={inviteeKeyword}
+                onKeywordChange={setInviteeKeyword}
+              />
             </fieldset>
           </div>
           {error && (

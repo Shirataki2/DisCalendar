@@ -55,6 +55,8 @@ const REFRESH_THROTTLE: Duration = Duration::from_secs(10);
 const BOT_GUILDS_PAGE_SIZE: usize = 200;
 /// 辿るページ数の上限 (200 件 × 100 ページ = 20,000 ギルド)。無限ループにしないための安全網
 const BOT_GUILDS_MAX_PAGES: usize = 100;
+/// 名前で探したメンバーの候補の件数 (#545)
+const MEMBER_SEARCH_LIMIT: usize = 10;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DiscordError {
@@ -270,9 +272,35 @@ enum MemberLookup {
 
 #[derive(Debug, Deserialize)]
 struct MemberUser {
+    /// 検索結果の誰かを知るために使う (1 人の取得では、尋ねた ID をそのまま使う)
+    id: Option<String>,
     username: String,
     global_name: Option<String>,
     avatar: Option<String>,
+    #[serde(default)]
+    bot: bool,
+}
+
+/// 名前で探したメンバー (#545)。同じ表示名の人を見分けられるように、ユーザー名も返す
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct MemberCandidate {
+    pub user_id: String,
+    pub display_name: String,
+    pub username: String,
+    pub avatar_url: Option<String>,
+}
+
+/// 呼びかけを投稿できなかった理由 (#545)
+#[derive(Debug, PartialEq, Eq)]
+pub enum ReminderError {
+    /// Bot がチャンネルに書き込めない
+    Forbidden,
+    /// チャンネルが削除されたか、Bot から見えない
+    UnknownChannel,
+    /// 投稿されていないことが確か
+    NotSent,
+    /// 応答が無い・途中で切れたなど、投稿されたかどうか分からない
+    Unknown,
 }
 
 /// 予定の作成者・更新者の表示情報。非メンバーの場合は ID のみ。
@@ -284,6 +312,18 @@ pub struct MemberProfile {
 }
 
 impl ApiMember {
+    /// 検索結果に出す情報。Bot は回答できないので除く
+    fn candidate(&self, guild_id: &str, user_id: &str) -> Option<MemberCandidate> {
+        let user = self.user.as_ref().filter(|user| !user.bot)?;
+        let profile = self.profile(guild_id, user_id);
+        Some(MemberCandidate {
+            user_id: profile.user_id,
+            display_name: profile.display_name?,
+            username: user.username.clone(),
+            avatar_url: profile.avatar_url,
+        })
+    }
+
     fn profile(&self, guild_id: &str, user_id: &str) -> MemberProfile {
         let display_name = self.nick.clone().or_else(|| {
             self.user
@@ -724,6 +764,18 @@ impl DiscordClient {
         ))
     }
 
+    /// 日程調整に回答できる人か (#545)。サーバーに参加していて、Bot ではない
+    pub async fn is_current_person(
+        &self,
+        guild_id: &str,
+        user_id: &str,
+    ) -> Result<bool, DiscordError> {
+        Ok(match self.fetch_member(guild_id, user_id).await? {
+            MemberLookup::Present(member) => !member.user.as_ref().is_some_and(|user| user.bot),
+            MemberLookup::Missing | MemberLookup::Inaccessible => false,
+        })
+    }
+
     async fn member(&self, guild_id: &str, user_id: &str) -> Result<MemberLookup, DiscordError> {
         let key = (checked_id(guild_id)?, checked_id(user_id)?);
         // 同じ人のプロフィール表示と認可が重なっても外部呼び出しをまとめる。
@@ -761,6 +813,49 @@ impl DiscordClient {
                 return Err(DiscordError::Unexpected("cannot access guild member"));
             }
         })
+    }
+
+    /// 名前の先頭が一致するメンバーを探す (`GET /guilds/{id}/members/search`、#545)。
+    /// ユーザー ID を渡したら、その人を返す
+    pub async fn search_members(
+        &self,
+        guild_id: &str,
+        query: &str,
+    ) -> Result<Vec<MemberCandidate>, DiscordError> {
+        // Snowflake は 17 桁以上。それより短い数字は名前として探す
+        if query.len() >= 17 && checked_id(query).is_ok() {
+            return Ok(match self.member(guild_id, query).await? {
+                MemberLookup::Present(member) => {
+                    member.candidate(guild_id, query).into_iter().collect()
+                }
+                MemberLookup::Missing => vec![],
+                MemberLookup::Inaccessible => {
+                    return Err(DiscordError::Unexpected("cannot access guild member"));
+                }
+            });
+        }
+        let limit = MEMBER_SEARCH_LIMIT.to_string();
+        let params =
+            reqwest::Url::parse_with_params(&self.api_base, [("query", query), ("limit", &limit)])
+                .map_err(|_| DiscordError::Unexpected("failed to build a member search url"))?;
+        let members: Vec<ApiMember> = self
+            .get_json_with_access(
+                &format!(
+                    "/guilds/{}/members/search?{}",
+                    checked_id(guild_id)?,
+                    params.query().unwrap_or_default()
+                ),
+                false,
+            )
+            .await?
+            .ok_or(DiscordError::GuildGone)?;
+        Ok(members
+            .iter()
+            .filter_map(|member| {
+                let id = member.user.as_ref()?.id.as_deref()?;
+                member.candidate(guild_id, id)
+            })
+            .collect())
     }
 
     /// ユーザーがギルドのメンバーなら権限付きで返す。Bot 未参加または非メンバーなら `Ok(None)`
@@ -838,6 +933,40 @@ impl DiscordClient {
         Ok(())
     }
 
+    /// 未回答の人への呼びかけを投稿する (#545)。
+    /// 間隔の制限を取り消してよいかを決めるため、投稿されなかったことが確かな失敗と、分からない失敗を分けて返す
+    pub async fn post_poll_reminder(
+        &self,
+        channel: &str,
+        body: &serde_json::Value,
+    ) -> Result<(), ReminderError> {
+        let channel = checked_id(channel).map_err(|_| ReminderError::UnknownChannel)?;
+        let result = self
+            .send_with_timeout_detailed(
+                reqwest::Method::POST,
+                &format!("/channels/{channel}/messages"),
+                Some(body),
+                None,
+            )
+            .await;
+        match result {
+            Ok(SendResponse::Ok(_)) => Ok(()),
+            Ok(SendResponse::NotFound(_)) => Err(ReminderError::UnknownChannel),
+            Err(DiscordError::Status { status, .. }) if status == StatusCode::FORBIDDEN => {
+                Err(ReminderError::Forbidden)
+            }
+            Err(DiscordError::Status { status, .. }) if status.is_client_error() => {
+                Err(ReminderError::NotSent)
+            }
+            Err(DiscordError::RateLimited) => Err(ReminderError::NotSent),
+            Err(DiscordError::Http(error)) if error.is_connect() => Err(ReminderError::NotSent),
+            Err(error) => {
+                tracing::warn!(%error, "poll reminder may or may not have been posted");
+                Err(ReminderError::Unknown)
+            }
+        }
+    }
+
     /// GET して JSON にデコードする。
     /// 404 (Unknown Guild / Unknown Member) と 403 (Missing Access = Bot 未参加) は `Ok(None)`。
     /// 429 は Retry-After が短ければ 1 回だけ待って再試行する
@@ -851,12 +980,20 @@ impl DiscordClient {
         missing_access_is_none: bool,
     ) -> Result<Option<T>, DiscordError> {
         let url = format!("{}{path}", self.api_base);
+        // メンバーの検索語 (人の名前) をログに残さない
+        let path = path.split('?').next().unwrap_or(path);
         let mut retried = false;
         loop {
-            let res = self.http.get(&url).send().await?;
+            // 通信エラーの表示は URL をクエリごと含むので、URL を落とす
+            let res = self
+                .http
+                .get(&url)
+                .send()
+                .await
+                .map_err(reqwest::Error::without_url)?;
             let status = res.status();
             if status.is_success() {
-                return Ok(Some(res.json().await?));
+                return Ok(Some(res.json().await.map_err(reqwest::Error::without_url)?));
             }
             if status == StatusCode::NOT_FOUND
                 || (missing_access_is_none && status == StatusCode::FORBIDDEN)

@@ -10,6 +10,7 @@ import {
   E2E_EDITOR_ROLES,
   E2E_GUILDS,
   E2E_MANAGER_ROLE_ID,
+  E2E_MEMBER,
   E2E_NO_EMAIL_USER,
   E2E_USER,
   E2E_USER_ROLE_ID,
@@ -24,6 +25,7 @@ import {
 // - GET /users/@me/guilds                       web (lib/discord.ts、ユーザーのトークン) と api の管理コンソール (Bot トークン)
 // - GET /guilds/{id}                            api (ギルド情報とロール一覧、権限計算)
 // - GET /guilds/{id}/members/{uid}              api (メンバー確認と所持ロール。Bot 自身も含む)
+// - GET /guilds/{id}/members/search             api (名前でのメンバー検索、#545)
 // - GET /guilds/{id}/channels                   api (通知先に選べるチャンネルと Bot の投稿可否、#181)
 // - POST/PATCH/DELETE /guilds/{id}/scheduled-events(/{sid})  api (スケジュールイベントの同期、#94)
 // それ以外と未知のギルドは Discord と同じく 404 の JSON を返す。
@@ -31,6 +33,7 @@ import {
 // テストからは直接触れないので、HTTP で伝える):
 // - PUT / DELETE /_test/guilds/{id}              Bot の参加状況 (setBotJoined)
 // - PUT / DELETE /_test/guilds/{id}/permissions  「イベントの作成」権限 (setGuildEventPermissions、#122)
+// - GET /_test/channels/messages                チャンネルに投稿された内容 (postedMessages、#545)
 // - GET /_test/scheduled-events/{sid}            届いたカバー画像 (scheduledEventImage、#403)
 // - PUT / DELETE /_test/scheduled-events/image-failure  画像付きの要求を 500 にする (setImageFailure、#403)
 
@@ -131,6 +134,19 @@ export async function scheduledEventState(scheduledEventId: string): Promise<
     channel_id: string | null;
     entity_metadata: { location?: string } | null;
   };
+}
+
+/** チャンネルに投稿された内容 (古い順)。並列のテストの投稿も含むので、題名などで絞り込む (#545) */
+export async function postedMessages(): Promise<
+  {
+    content?: string;
+    allowed_mentions?: { parse: string[]; users?: string[] };
+    embeds?: { title?: string }[];
+  }[]
+> {
+  const res = await fetch(`${DISCORD_MOCK_URL}/_test/channels/messages`);
+  if (!res.ok) throw new Error(`投稿の確認に失敗: ${res.status}`);
+  return await res.json();
 }
 
 /** 画像を含む要求 (作成・変更) を 500 で失敗させる (#403)。テストの後始末で false に戻す */
@@ -330,6 +346,8 @@ const scheduledLocations = new Map<
     entity_metadata: { location?: string } | null;
   }
 >();
+/** チャンネルに投稿された本文 (#545) */
+const channelMessages: unknown[] = [];
 let failImages = false;
 let nextScheduledEventId = 1;
 
@@ -402,8 +420,17 @@ export function startDiscordMock(port: number): Promise<Server> {
     ) {
       if (auth !== `Bot ${E2E_BOT_TOKEN}`)
         return json(401, { message: "Unauthorized" });
-      return json(200, { id: "900000000000001001" });
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => chunks.push(chunk));
+      req.on("end", () => {
+        channelMessages.push(JSON.parse(Buffer.concat(chunks).toString()));
+        json(200, { id: "900000000000001001" });
+      });
+      return;
     }
+    // テスト専用 (Discord には無い): 投稿された内容の確認 (#545)
+    if (url.pathname === "/_test/channels/messages" && req.method === "GET")
+      return json(200, channelMessages);
 
     // テスト専用 (Discord には無い): カバー画像の確認と失敗の注入 (#403)
     if (url.pathname === "/_test/scheduled-events/image-failure") {
@@ -593,6 +620,43 @@ export function startDiscordMock(port: number): Promise<Server> {
       return json(200, guildChannels(guild));
     }
 
+    // 名前でのメンバー検索 (#545)。Discord と同じく、ユーザー名・ニックネームの先頭が一致する人を返す
+    const searchMatch = /^\/guilds\/(\d+)\/members\/search$/.exec(url.pathname);
+    if (searchMatch) {
+      if (auth !== `Bot ${E2E_BOT_TOKEN}`)
+        return json(401, { message: "401: Unauthorized", code: 0 });
+      if (!currentGuild(searchMatch[1]))
+        return notFound("Unknown Guild", 10004);
+      const query = url.searchParams.get("query")?.toLowerCase() ?? "";
+      return json(
+        200,
+        [
+          {
+            id: E2E_MEMBER.discordId,
+            username: E2E_MEMBER.username,
+            nick: E2E_MEMBER.name,
+          },
+          {
+            id: E2E_BOT_USER_ID,
+            username: "DisCalendar",
+            nick: "回答 Bot",
+            bot: true,
+          },
+        ]
+          .filter((m) =>
+            [m.username, m.nick].some((name) =>
+              name.toLowerCase().startsWith(query),
+            ),
+          )
+          .map(({ nick, ...user }) => ({
+            user,
+            nick,
+            avatar: null,
+            roles: [],
+          })),
+      );
+    }
+
     const guildMatch = /^\/guilds\/(\d+)(?:\/members\/(\d+))?$/.exec(
       url.pathname,
     );
@@ -613,6 +677,14 @@ export function startDiscordMock(port: number): Promise<Server> {
         return json(200, {
           user: { id: E2E_BOT_USER_ID, username: "DisCalendar" },
           roles: guild.botCreateEvents ? [E2E_BOT_ROLE_ID] : [],
+        });
+      }
+      if (userId === E2E_MEMBER.discordId) {
+        return json(200, {
+          user: { id: userId, username: E2E_MEMBER.username },
+          nick: E2E_MEMBER.name,
+          avatar: null,
+          roles: [],
         });
       }
       if (userId !== E2E_USER.discordId) {
