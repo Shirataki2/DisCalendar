@@ -166,6 +166,99 @@ test("競合の理由を構造化データで返す", async () => {
   });
 });
 
+/** 失敗時に AI へ返す文章 (理由と案内) */
+async function failure(
+  name: string,
+  args: object,
+  status: number,
+  error: object,
+) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json(error, { status })),
+  );
+  const { result } = await call(name, args);
+  expect(result.isError).toBe(true);
+  expect(result.structuredContent).toEqual({ http_status: status, ...error });
+  return result.content.map((item: { text: string }) => item.text).join("\n");
+}
+
+const identity = { guild_id: "111", idempotency_key: "key" };
+const timedEvent = {
+  name: "予定",
+  color: "#123456",
+  start_at: "2099-09-13T10:00:00+09:00",
+  end_at: "2099-09-13T11:00:00+09:00",
+};
+const target = { event_id: 1, expected_version: "v" };
+const writes = [
+  ["create_event", { ...identity, changes: timedEvent }],
+  ["update_event", { ...identity, ...target, changes: { name: "変更" } }],
+  ["delete_event", { ...identity, ...target }],
+  ["create_events", { ...identity, events: [timedEvent] }],
+  [
+    "update_events",
+    { ...identity, events: [{ ...target, changes: { name: "変更" } }] },
+  ],
+] as const;
+
+test.each(writes)(
+  "%s: 保存していないと確定した失敗では、照会ではなく直して送り直すよう案内する",
+  async (name, input) => {
+    for (const [status, error] of [
+      [400, { error: "bad_request", message: "the role cannot be selected" }],
+      [403, { error: "forbidden", message: "event editing is restricted" }],
+    ] as const) {
+      const text = await failure(name, input, status, error);
+      expect(text).toContain(error.message);
+      expect(text).toContain("何も保存していません");
+      expect(text).toContain("同じキーで送り直");
+      expect(text).not.toContain("get_event_operation");
+    }
+  },
+);
+
+test.each(writes)("%s: 5xxでは結果の照会を案内する", async (name, input) => {
+  const text = await failure(name, input, 500, {
+    error: "database_error",
+    message: "database error",
+  });
+  expect(text).toContain("get_event_operation");
+  expect(text).not.toContain("保存していません");
+});
+
+test("運営の照合待ちの予定では、やり直しを案内しない", async () => {
+  const error = {
+    error: "discord_unresolved",
+    message: "Discord outcome is unknown",
+  };
+  const single = await failure("update_event", writes[1][1], 409, error);
+  expect(single).toContain("運営の照合");
+  expect(single).not.toContain("送り直");
+  const bulk = await failure("update_events", writes[4][1], 409, error);
+  expect(bulk).toContain("該当する予定を除いて");
+});
+
+test("照会そのものの失敗では、元の操作が保存されていないと断定しない", async () => {
+  for (const status of [400, 401, 403, 404, 409, 503]) {
+    const text = await failure("get_event_operation", identity, status, {
+      error: "error",
+      message: "reason",
+    });
+    expect(text).not.toContain("保存していません");
+  }
+});
+
+test("本文がJSONでない4xxも、応答不明として扱わない", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response("denied", { status: 403 })),
+  );
+  const { result } = await call("create_event", writes[0][1]);
+  expect(result.structuredContent).toEqual({ http_status: 403 });
+  expect(result.content[1].text).toContain("何も保存していません");
+});
+
 test("文字数をRustと同じUnicode文字単位で検証し、キーはASCIIに限定する", async () => {
   const fetcher = vi.fn(async () =>
     Response.json({ database: "succeeded", discord: "not_required" }),

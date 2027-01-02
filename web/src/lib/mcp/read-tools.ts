@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { readApiError, toolError } from "./api-error";
 
 const guildId = z.string().regex(/^\d{1,20}$/);
 const annotations = {
@@ -7,6 +8,16 @@ const annotations = {
   destructiveHint: false,
   openWorldHint: false,
 };
+
+function readGuidance(status: number) {
+  if (status === 401 || status === 403)
+    return "読み取れませんでした。接続の権限・有効期限とサーバーへの所属を確認してください。";
+  if (status === 404)
+    return "見つかりませんでした。削除されたか、別のサーバーの予定の可能性があります。list_eventsで確認してください。";
+  if (status === 429 || status >= 500)
+    return "一時的に読み取れません。少し待って同じ内容で再試行してください。";
+  return "入力に誤りがあります。理由を確認し、直して送り直してください。";
+}
 
 /** OAuth トークンだけを専用ルートへ渡す。Cookie・利用者IDは転送しない。 */
 export function registerReadTools(server: McpServer, request: Request) {
@@ -27,15 +38,11 @@ export function registerReadTools(server: McpServer, request: Request) {
         },
       );
       if (!response.ok) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: "text" as const,
-              text: `読み取りに失敗しました（HTTP ${response.status}）。接続の権限・有効期限とサーバーへの所属を確認してください。`,
-            },
-          ],
-        };
+        return toolError(
+          response.status,
+          await readApiError(response),
+          readGuidance(response.status),
+        );
       }
       const data = await response.json();
       return {
