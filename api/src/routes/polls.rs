@@ -228,9 +228,10 @@ async fn announce(state: &AppState, poll: &PollDetail, confirmed: Option<&Event>
                 .deadline
                 .map(|d| locale.datetime(d))
                 .unwrap_or_else(|| locale.text("なし", "None").into());
-            let url = format!(
-                "{}/dashboard/{}/polls/{}",
-                state.site_base_url, poll.poll.guild_id, poll.poll.id
+            let url = crate::dashboard_links::poll_url(
+                &state.site_base_url,
+                &poll.poll.guild_id,
+                poll.poll.id,
             );
             announcement(locale, poll, label, &deadline, &url)
         };

@@ -212,6 +212,52 @@ export async function insertNotification(
   }
 }
 
+/**
+ * テストユーザーが作った日程調整と、締切を過ぎたお知らせ (#545) を DB に直接入れる (Bot の定期タスクが書いた状態を作る)。
+ * 使ったら deletePoll と deleteNotifications で消す
+ */
+export async function insertPassedPoll(
+  databaseUrl: string,
+  guildId: string,
+  title: string,
+): Promise<number> {
+  const pool = new Pool({ connectionString: databaseUrl });
+  try {
+    const { rows } = await pool.query(
+      `INSERT INTO schedule_polls (guild_id, title, created_by, created_at, deadline)
+       VALUES ($1, $2, $3, now(), '2020-01-01') RETURNING id`,
+      [guildId, title, E2E_USER.discordId],
+    );
+    const id: number = rows[0].id;
+    await pool.query(
+      `INSERT INTO schedule_poll_options (poll_id, start_at, end_at, is_all_day, position)
+       VALUES ($1, '2099-10-01T20:00:00', '2099-10-01T21:00:00', false, 0)`,
+      [id],
+    );
+    await pool.query(
+      `INSERT INTO user_notifications (discord_user_id, guild_id, kind, poll_id, params)
+       VALUES ($1, $2, 'poll_deadline_passed', $3, $4)`,
+      [E2E_USER.discordId, guildId, id, { poll_title: title }],
+    );
+    return id;
+  } finally {
+    await pool.end();
+  }
+}
+
+/** 日程調整を消す (もう無ければ何もしない) */
+export async function deletePoll(
+  databaseUrl: string,
+  id: number,
+): Promise<void> {
+  const pool = new Pool({ connectionString: databaseUrl });
+  try {
+    await pool.query("DELETE FROM schedule_polls WHERE id = $1", [id]);
+  } finally {
+    await pool.end();
+  }
+}
+
 /** 自分宛てのお知らせを (誰宛てのものも) 全部消す */
 export async function deleteNotifications(databaseUrl: string): Promise<void> {
   const pool = new Pool({ connectionString: databaseUrl });

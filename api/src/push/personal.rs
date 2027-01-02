@@ -11,7 +11,8 @@ use std::time::Duration;
 /// 送ってよい配信。破棄・取得・送信直前の再確認で同じ条件を使い、判断がずれないようにする。
 ///
 /// 解除済みの端末・設定がオフ・既読・Bot 退出・1 時間を過ぎたものは送らない。
-/// `poll_confirmed` は「決まった日時」を伝えるので、予定が消えていれば (ゴミ箱を含む) 送らない (🔔 には残る)
+/// `poll_confirmed` は「決まった日時」を伝えるので、予定が消えていれば (ゴミ箱を含む) 送らない (🔔 には残る)。
+/// `poll_deadline_passed` は日時の確定を促すので、日程調整が削除・確定されていれば送らない
 macro_rules! sendable {
     ($select:literal, $and:literal) => {
         concat!(
@@ -26,9 +27,11 @@ macro_rules! sendable {
             JOIN guilds g ON g.guild_id = n.guild_id
             LEFT JOIN events e
                 ON e.id = n.event_id AND e.guild_id = n.guild_id AND e.deleted_at IS NULL
+            LEFT JOIN schedule_polls sp ON sp.id = n.poll_id AND sp.guild_id = n.guild_id
             WHERE NOT d.done AND NOT s.disabled AND p.personal AND n.read_at IS NULL
               AND n.created_at >= now() - interval '1 hour'
               AND (n.kind <> 'poll_confirmed' OR e.id IS NOT NULL)
+              AND (n.kind <> 'poll_deadline_passed' OR sp.status <> 'confirmed')
               AND "#,
             $and
         )
@@ -126,6 +129,7 @@ struct Content {
     params: serde_json::Value,
     guild_name: String,
     event: Option<sqlx::types::Json<Event>>,
+    poll_id: Option<i32>,
 }
 
 /// 対象の予定の**現在の**内容
@@ -199,7 +203,7 @@ async fn content(pool: &PgPool, row: &Delivery) -> sqlx::Result<Option<Content>>
         "SELECT s.locale, n.kind, n.params, g.name AS guild_name,
                 CASE WHEN e.id IS NOT NULL THEN jsonb_build_object(
                     'id', e.id, 'name', e.name, 'start_at', e.start_at, 'is_all_day', e.is_all_day
-                ) END AS event",
+                ) END AS event, sp.id AS poll_id",
         "d.notification_id = $1 AND d.subscription_id = $2 AND d.attempts = $3
          AND s.endpoint = $4 AND s.p256dh = $5 AND s.auth = $6"
     ))
@@ -275,6 +279,21 @@ fn payload(row: &Delivery, content: &Content) -> Option<serde_json::Value> {
                 "tag": format!("notification-{}", row.notification_id)
             }))
         }
+        "poll_deadline_passed" => Some(serde_json::json!({
+            "title": tr!(
+                locale,
+                "「{}」の回答が締め切られました",
+                "Voting has closed for “{}”",
+                content.params["poll_title"].as_str()?
+            ),
+            "body": format!(
+                "{}\n{}",
+                content.guild_name,
+                locale.text("日時を確定してください", "Choose a time to confirm")
+            ),
+            "url": crate::dashboard_links::poll_path(&row.guild_id, content.poll_id?),
+            "tag": format!("notification-{}", row.notification_id)
+        })),
         _ => None,
     }
 }
@@ -727,5 +746,60 @@ mod tests {
             .unwrap();
         let unknown = content(&pool, &row).await.unwrap().unwrap();
         assert!(payload(&row, &unknown).is_none());
+    }
+
+    /// 締切のお知らせ (#545) は日程調整のページを開く。確定・削除された後は、もう送らない
+    #[sqlx::test(migrations = "./migrations")]
+    async fn deadline_payload_opens_the_poll_until_it_is_settled(pool: PgPool) {
+        seed(&pool).await;
+        let (_, public) = config_and_public();
+        let subscription = device(&pool, "u1", "mine", &public).await;
+        let poll: i32 = sqlx::query_scalar(
+            "INSERT INTO schedule_polls (guild_id, title, created_by, created_at, deadline)
+             VALUES ('111', '合宿', $1, now(), '2099-01-01T00:00:00') RETURNING id",
+        )
+        .bind(ME)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let now = "2099-01-01T00:00:00".parse().unwrap();
+        crate::user_notifications::poll_deadlines_passed(&pool, now)
+            .await
+            .unwrap();
+        expand(&pool).await.unwrap();
+        let [(id, _)] = queued(&pool).await[..] else {
+            panic!("作成者の端末にだけ送る");
+        };
+        sqlx::query("UPDATE user_notification_deliveries SET attempts = 1")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let row = claimed(id, subscription, &public);
+
+        let japanese = payload(&row, &content(&pool, &row).await.unwrap().unwrap()).unwrap();
+        assert_eq!(japanese["title"], "「合宿」の回答が締め切られました");
+        assert_eq!(japanese["body"], "サーバー\n日時を確定してください");
+        assert_eq!(japanese["url"], format!("/dashboard/111/polls/{poll}"));
+        assert_eq!(japanese["tag"], format!("notification-{id}"));
+        sqlx::query("UPDATE push_subscriptions SET locale = 'en'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let english = payload(&row, &content(&pool, &row).await.unwrap().unwrap()).unwrap();
+        assert_eq!(english["title"], "Voting has closed for “合宿”");
+        assert_eq!(english["body"], "サーバー\nChoose a time to confirm");
+
+        for (change, sendable) in [
+            ("UPDATE schedule_polls SET status = 'confirmed'", false),
+            ("UPDATE schedule_polls SET status = 'closed'", true),
+            ("DELETE FROM schedule_polls", false),
+        ] {
+            sqlx::query(change).execute(&pool).await.unwrap();
+            assert_eq!(
+                content(&pool, &row).await.unwrap().is_some(),
+                sendable,
+                "{change}"
+            );
+        }
     }
 }

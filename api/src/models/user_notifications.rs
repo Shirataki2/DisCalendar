@@ -17,7 +17,8 @@ pub const PAGE_SIZE: i64 = 30;
 #[derive(Debug, Serialize, ToSchema)]
 pub struct UserNotification {
     pub id: i64,
-    /// 種類。いまは `poll_confirmed` (回答した日程調整の日時が決まった) だけ
+    /// 種類。`poll_confirmed` (回答した日程調整の日時が決まった) か
+    /// `poll_deadline_passed` (作成した日程調整が締切を過ぎた)
     #[schema(example = "poll_confirmed")]
     pub kind: String,
     #[schema(example = "782502586817314816")]
@@ -25,11 +26,13 @@ pub struct UserNotification {
     /// サーバー名。Bot が抜けた直後などで分からないときは null
     pub guild_name: Option<String>,
     /// 発生時点の内容 (種類ごとに形が違う)。`poll_confirmed` は
-    /// `{ poll_title, event_name, start_at, end_at, is_all_day }`
+    /// `{ poll_title, event_name, start_at, end_at, is_all_day }`、`poll_deadline_passed` は `{ poll_title }`
     #[schema(value_type = Object)]
     pub params: Value,
-    /// 対象の予定。開けないとき (ゴミ箱にある・完全に削除された) は null
+    /// 対象の予定。開けないとき (ゴミ箱にある・完全に削除された) と、予定のお知らせでないときは null
     pub event: Option<NotificationEvent>,
+    /// 対象の日程調整 (`poll_deadline_passed` だけ)。削除されていれば null
+    pub poll: Option<NotificationPoll>,
     pub created_at: DateTime<Utc>,
     /// 既読にした日時。未読なら null
     pub read_at: Option<DateTime<Utc>>,
@@ -41,6 +44,14 @@ pub struct NotificationEvent {
     pub id: i32,
     /// **現在の**開始日時 (JST)。お知らせの後に動いていれば `params` の日時とは違う
     pub start_at: NaiveDateTime,
+}
+
+/// お知らせから開ける日程調整
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NotificationPoll {
+    pub id: i32,
+    /// **現在**、日時が確定しているか
+    pub confirmed: bool,
 }
 
 /// 一覧の 1 ページ
@@ -79,11 +90,13 @@ pub async fn list(
     let mut rows = sqlx::query!(
         r#"
         SELECT n.id, n.kind, n.guild_id, g.name AS "guild_name?", n.params,
-               e.id AS "event_id?", e.start_at AS "event_start_at?", n.created_at, n.read_at
+               e.id AS "event_id?", e.start_at AS "event_start_at?",
+               p.id AS "poll_id?", p.status AS "poll_status?", n.created_at, n.read_at
         FROM user_notifications n
         LEFT JOIN guilds g ON g.guild_id = n.guild_id
         LEFT JOIN events e
           ON e.id = n.event_id AND e.guild_id = n.guild_id AND e.deleted_at IS NULL
+        LEFT JOIN schedule_polls p ON p.id = n.poll_id AND p.guild_id = n.guild_id
         WHERE n.discord_user_id = $1 AND n.guild_id = ANY($2) AND ($3::bigint IS NULL OR n.id < $3)
         ORDER BY n.id DESC
         LIMIT $4
@@ -110,6 +123,13 @@ pub async fn list(
                     .event_id
                     .zip(row.event_start_at)
                     .map(|(id, start_at)| NotificationEvent { id, start_at }),
+                poll: row
+                    .poll_id
+                    .zip(row.poll_status)
+                    .map(|(id, status)| NotificationPoll {
+                        id,
+                        confirmed: status == "confirmed",
+                    }),
                 created_at: row.created_at,
                 read_at: row.read_at,
             })

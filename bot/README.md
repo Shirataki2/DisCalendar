@@ -233,7 +233,8 @@ src/
   tasks/            定期タスク (notify = 予定の通知 / presence = ステータス表示 / icon_updater = 日付アイコン /
                     history_cleanup = 180 日を過ぎた予定の変更履歴 (#165) の削除 /
                     trash_cleanup = ゴミ箱 (#159) に入って 30 日を過ぎた予定の完全削除 /
-                    user_notification_cleanup = 90 日を過ぎた・1 人 200 件を超えた自分宛てのお知らせ (#526) の削除)
+                    user_notification_cleanup = 90 日を過ぎた・1 人 200 件を超えた自分宛てのお知らせ (#526) の削除 /
+                    poll_deadline_notices = 締切を過ぎた日程調整の作成者へのお知らせ (#545))
 tests/              DB テスト (#[sqlx::test])
 assets/             icon_updater が使う日付入りアイコン画像 (01.png 〜 31.png、土曜は _b、日曜・祝日は _r)
 ```

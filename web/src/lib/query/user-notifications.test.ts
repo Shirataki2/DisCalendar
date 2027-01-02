@@ -17,6 +17,7 @@ function notification(
     guild_name: "サーバー",
     params: {},
     event: null,
+    poll: null,
     created_at: BEFORE,
     read_at,
   };

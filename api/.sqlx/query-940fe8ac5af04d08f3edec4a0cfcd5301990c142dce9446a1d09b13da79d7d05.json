@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT n.id, n.kind, n.guild_id, g.name AS \"guild_name?\", n.params,\n               e.id AS \"event_id?\", e.start_at AS \"event_start_at?\", n.created_at, n.read_at\n        FROM user_notifications n\n        LEFT JOIN guilds g ON g.guild_id = n.guild_id\n        LEFT JOIN events e\n          ON e.id = n.event_id AND e.guild_id = n.guild_id AND e.deleted_at IS NULL\n        WHERE n.discord_user_id = $1 AND n.guild_id = ANY($2) AND ($3::bigint IS NULL OR n.id < $3)\n        ORDER BY n.id DESC\n        LIMIT $4\n        ",
+  "query": "\n        SELECT n.id, n.kind, n.guild_id, g.name AS \"guild_name?\", n.params,\n               e.id AS \"event_id?\", e.start_at AS \"event_start_at?\",\n               p.id AS \"poll_id?\", p.status AS \"poll_status?\", n.created_at, n.read_at\n        FROM user_notifications n\n        LEFT JOIN guilds g ON g.guild_id = n.guild_id\n        LEFT JOIN events e\n          ON e.id = n.event_id AND e.guild_id = n.guild_id AND e.deleted_at IS NULL\n        LEFT JOIN schedule_polls p ON p.id = n.poll_id AND p.guild_id = n.guild_id\n        WHERE n.discord_user_id = $1 AND n.guild_id = ANY($2) AND ($3::bigint IS NULL OR n.id < $3)\n        ORDER BY n.id DESC\n        LIMIT $4\n        ",
   "describe": {
     "columns": [
       {
@@ -82,6 +82,28 @@
       },
       {
         "ordinal": 7,
+        "name": "poll_id?",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "schedule_polls",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "poll_status?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "schedule_polls",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -92,7 +114,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 10,
         "name": "read_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -120,8 +142,10 @@
       false,
       false,
       false,
+      false,
+      false,
       true
     ]
   },
-  "hash": "a366cffeb72812dbd8c325bf0c7adbe8890936d35ba44195cdfeb7f611d6188c"
+  "hash": "940fe8ac5af04d08f3edec4a0cfcd5301990c142dce9446a1d09b13da79d7d05"
 }

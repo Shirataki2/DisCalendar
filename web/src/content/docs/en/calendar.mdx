@@ -201,14 +201,15 @@ To stop delivery to all devices, choose **Off** and clear **Your notifications**
 Select the **bell icon** at the top of the page to read notifications addressed to you across all your servers. Currently, you are notified:
 
 - **When a time is chosen for a scheduling poll you answered** (not if you confirmed it yourself)
+- **When a scheduling poll you created passes its deadline** (not if voting was closed manually or a time was confirmed before then)
 
-The icon shows how many are unread. Selecting a notification marks it as read and opens the event's details in the calendar, at its current date even if the event has moved since. Deleted events cannot be opened, but their notifications remain.
+The icon shows how many are unread. Selecting a notification marks it as read and opens the event's details in the calendar, at its current date even if the event has moved since. Deadline notifications open the scheduling poll instead. Deleted events and polls cannot be opened, but their notifications remain.
 
 - Opening the list does not mark anything as read. Use **Mark all as read** to clear everything at once.
 - Notifications from servers you have left are not shown. Those from a server whose membership cannot be checked (for example, during a Discord outage) are hidden until it can be.
 - Notifications are removed automatically after 90 days, or when you have more than 200 (oldest first).
 
-To receive the same notifications on your devices, select **Your notifications** in the [push notification settings](#push) and register the device. Opening one shows the event's details. It stays unread in the bell list until you mark it as read there. Notifications you have already read in the list are not sent to your devices.
+To receive the same notifications on your devices, select **Your notifications** in the [push notification settings](#push) and register the device. Opening one shows the event's details or the scheduling poll. It stays unread in the bell list until you mark it as read there. Notifications you have already read in the list are not sent to your devices.
 
 Event start times and advance reminders still go to Discord channels and push notifications. They do not appear here.
 

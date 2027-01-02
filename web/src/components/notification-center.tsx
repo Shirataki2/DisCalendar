@@ -32,6 +32,7 @@ import {
   describeNotification,
   formatElapsed,
   notificationEventPath,
+  notificationPollPath,
   unreadBadge,
 } from "@/lib/user-notifications";
 import { cn } from "@/lib/utils";
@@ -244,7 +245,9 @@ function NotificationPanel({
           <div className="flex flex-col gap-1 px-4 py-6 text-sm">
             <p>{t("お知らせはまだありません。")}</p>
             <p className="text-muted-foreground">
-              {t("回答した日程調整の日時が決まると、ここに届きます。")}
+              {t(
+                "回答した日程調整の日時が決まったときや、作成した日程調整が締切を過ぎたときに、ここに届きます。",
+              )}
             </p>
           </div>
         )
@@ -270,7 +273,7 @@ function NotificationRow({
   const { t, language } = useLanguage();
   const client = useQueryClient();
   const openerRef = useContext(CalendarEventOpenerContext);
-  const { guild_id: guildId, event } = notification;
+  const { guild_id: guildId, event, poll } = notification;
   const unread = notification.read_at === null;
   const text = describeNotification(notification, language);
 
@@ -293,10 +296,8 @@ function NotificationRow({
             {detail}
           </span>
         ))}
-        {!event && (
-          <span className="text-muted-foreground">
-            {t("この予定は削除されています")}
-          </span>
+        {text.missing && (
+          <span className="text-muted-foreground">{text.missing}</span>
         )}
         <span className="flex gap-2 text-xs text-muted-foreground">
           <span className="min-w-0 truncate">
@@ -310,8 +311,13 @@ function NotificationRow({
     </>
   );
 
-  // 開ける予定が無いお知らせはリンクにせず、押すと既読になるだけにする
-  if (!event) {
+  const href = event
+    ? notificationEventPath(guildId, event)
+    : poll
+      ? notificationPollPath(guildId, poll.id)
+      : null;
+  // 開けるものが無いお知らせはリンクにせず、押すと既読になるだけにする
+  if (!href) {
     return (
       <button
         type="button"
@@ -331,12 +337,17 @@ function NotificationRow({
 
   const handleClick = (click: MouseEvent) => {
     if (unread) onRead();
-    // お知らせはほかの人の操作で届くので、手元に残っている一覧には予定が無い・日時が古いことがある
-    void client.invalidateQueries({ queryKey: queryKeys.events.all(guildId) });
+    // お知らせは画面の外の出来事で届くので、手元に残っている内容は古いことがある
+    void client.invalidateQueries({
+      queryKey: event
+        ? queryKeys.events.all(guildId)
+        : queryKeys.polls.all(guildId),
+    });
     // 新しいタブで開く操作では、いまの画面を変えない
     if (click.metaKey || click.ctrlKey || click.shiftKey || click.altKey)
       return;
     onLeave();
+    if (!event) return;
     const opener = openerRef?.current;
     if (opener?.guildId !== guildId) return;
     // 同じサーバーのカレンダーを開いているときは URL を変えても詳細が開かないので、その場で開く
@@ -345,8 +356,8 @@ function NotificationRow({
   };
   return (
     <Link
-      href={notificationEventPath(guildId, event)}
-      // 開くたびに行の数だけカレンダーのページを先読みしない
+      href={href}
+      // 開くたびに行の数だけページを先読みしない
       prefetch={false}
       onClick={handleClick}
       className={cn(ROW_CLASS, "hover:bg-foreground/10")}

@@ -1588,8 +1588,12 @@ export const english: Readonly<
   "既読にできませんでした:": "Could not mark as read:",
   "お知らせを取得できませんでした:": "Could not load notifications:",
   "お知らせはまだありません。": "No notifications yet.",
-  "回答した日程調整の日時が決まると、ここに届きます。":
-    "When a time is chosen for a scheduling poll you answered, it will show up here.",
+  "「{title}」の回答が締め切られました": "Voting has closed for “{title}”",
+  日時を確定してください: "Choose a time to confirm",
+  日時は確定済みです: "A time has been confirmed",
+  この日程調整は削除されています: "This scheduling poll has been deleted",
+  "回答した日程調整の日時が決まったときや、作成した日程調整が締切を過ぎたときに、ここに届きます。":
+    "You will be notified here when a time is chosen for a scheduling poll you answered, or when a poll you created passes its deadline.",
   // 予定を自分のカレンダーに 1 件だけ追加する (#348)
   自分のカレンダーに追加: "Add to my calendar",
   "Google カレンダー": "Google Calendar",

@@ -263,9 +263,10 @@ fn message(
             "Scheduling poll: {}",
             poll.title
         ))
-        .url(format!(
-            "{base}/dashboard/{}/polls/{}",
-            poll.guild_id, poll.id
+        .url(crate::dashboard_links::poll_url(
+            base,
+            &poll.guild_id,
+            poll.id,
         ))
         .description(crate::tr!(
             locale,

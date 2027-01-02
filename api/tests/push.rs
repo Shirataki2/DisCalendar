@@ -465,6 +465,12 @@ async fn migration_respects_existing_choices_and_skips_past_notifications(pool: 
 
     // 戻してから、もう一度適用できる (後から入ったマイグレーションを先に戻す)
     sqlx::raw_sql(include_str!(
+        "../rollback/20270102162925_drop_poll_deadline_notices.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!(
         "../rollback/20270101120000_drop_guild_all_day_notification_times.sql"
     ))
     .execute(&pool)

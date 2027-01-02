@@ -14,7 +14,7 @@ use discalendar_api::{
     openapi::ApiDoc,
     routes,
     state::{AdminConfig, AppState},
-    user_notifications::{MAX_PER_USER, RETENTION_DAYS, prune},
+    user_notifications::{MAX_PER_USER, RETENTION_DAYS, poll_deadlines_passed, prune},
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -573,6 +573,106 @@ async fn failed_confirmation_leaves_no_notification(pool: PgPool) {
         .unwrap();
     assert_eq!(status, "open");
     handle.stop(true).await;
+}
+
+/// 締切のお知らせは、いま開ける日程調整と確定したかどうかを返す (#545)
+#[sqlx::test(migrations = "./migrations")]
+async fn deadline_notifications_return_the_current_poll_or_null(pool: PgPool) {
+    insert_guild(&pool, HOME, "ホーム").await;
+    let (origin, _mock, handle) = start_mock_discord().await;
+    let app = init_app!(pool, origin);
+    let (poll_id, _) = insert_poll(&pool, "合宿の日程", &[OTHER]).await;
+    sqlx::query("UPDATE schedule_polls SET deadline = '2099-09-01T00:00:00' WHERE id = $1")
+        .bind(poll_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let now = "2099-09-01T00:00:00".parse().unwrap();
+    assert_eq!(poll_deadlines_passed(&pool, now).await.unwrap(), 1);
+    // 回答した人には届かない
+    assert_eq!(recipients(&pool).await, [ME]);
+
+    for (change, expected) in [
+        (None, json!({"id": poll_id, "confirmed": false})),
+        (
+            Some("UPDATE schedule_polls SET status = 'confirmed'"),
+            json!({"id": poll_id, "confirmed": true}),
+        ),
+        (Some("DELETE FROM schedule_polls"), Value::Null),
+    ] {
+        if let Some(sql) = change {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        let (_, page) = send!(&app, Some(ME), get(LIST));
+        let notification = &page["notifications"][0];
+        assert_eq!(notification["kind"], "poll_deadline_passed");
+        assert_eq!(notification["params"], json!({"poll_title": "合宿の日程"}));
+        assert_eq!(notification["event"], Value::Null);
+        assert_eq!(notification["poll"], expected);
+    }
+    handle.stop(true).await;
+}
+
+/// 適用した時点で締切を過ぎていた日程調整には送らず、受付中のものだけを後で送る (#545)
+#[sqlx::test(migrations = false)]
+async fn deadlines_passed_before_the_migration_are_not_notified(pool: PgPool) {
+    const VERSION: i64 = 20270102162925;
+    let mut before = sqlx::migrate!("./migrations");
+    before.migrations = std::borrow::Cow::Owned(
+        before
+            .iter()
+            .filter(|m| m.version < VERSION)
+            .cloned()
+            .collect(),
+    );
+    before.run(&pool).await.unwrap();
+    insert_guild(&pool, HOME, "ホーム").await;
+    let now = discalendar_api::models::now_jst();
+    for (title, offset) in [("適用前", -1), ("適用後", 60)] {
+        sqlx::query(
+            "INSERT INTO schedule_polls (guild_id, title, created_by, created_at, deadline)
+             VALUES ($1, $2, $3, now(), $4)",
+        )
+        .bind(HOME)
+        .bind(title)
+        .bind(ME)
+        .bind(now + chrono::Duration::minutes(offset))
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+
+    let later = now + chrono::Duration::hours(2);
+    assert_eq!(poll_deadlines_passed(&pool, later).await.unwrap(), 1);
+    let titles: Vec<String> =
+        sqlx::query_scalar("SELECT params->>'poll_title' FROM user_notifications")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(titles, ["適用後"]);
+
+    // 戻すと締切のお知らせだけが消え、もう一度適用しても同じものは送らない
+    insert_notification(&pool, ME, HOME, None).await;
+    sqlx::query("UPDATE schedule_polls SET deadline = $1")
+        .bind(now)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../rollback/20270102162925_drop_poll_deadline_notices.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    before.run(&pool).await.unwrap();
+    let kinds: Vec<String> = sqlx::query_scalar("SELECT kind FROM user_notifications")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(kinds, ["poll_confirmed"]);
+    sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+    assert_eq!(poll_deadlines_passed(&pool, later).await.unwrap(), 0);
 }
 
 #[sqlx::test(migrations = "./migrations")]

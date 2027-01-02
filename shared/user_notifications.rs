@@ -52,6 +52,39 @@ pub async fn poll_confirmed(
     Ok(())
 }
 
+/// 締切を過ぎた日程調整の作成者へのお知らせ (`poll_deadline_passed`、#545) をまとめて書き、書いた件数を返す。
+/// bot の定期タスクが呼ぶ。`now` は `deadline` と同じ JST naive
+///
+/// - 送信済みの記録 (`schedule_poll_deadline_notices`) とお知らせを 1 つの文で書くので、再起動や同時実行でも 1 回だけになる
+/// - 対象は締切の時刻が来て締め切られたものだけ。それより前に手動で締め切った・確定したものには書かない
+///   (どちらも操作した人が状況を知っている)。締切を延ばしたものは、新しい締切で判断する
+/// - 過ぎてから 7 日を超えたものには書かない (Bot が抜けていたサーバーに戻ったときに、古い分を送らない)
+/// - 編集中の日程調整は飛ばし、次の回に新しい内容で判断する
+pub async fn poll_deadlines_passed(pool: &PgPool, now: chrono::NaiveDateTime) -> sqlx::Result<u64> {
+    let written = sqlx::query(
+        "WITH due AS (
+             SELECT p.id, p.guild_id, p.created_by, p.title FROM schedule_polls p
+             WHERE p.status = 'open' AND p.deadline <= $1 AND p.deadline > $1 - interval '7 days'
+               AND EXISTS (SELECT 1 FROM guilds g WHERE g.guild_id = p.guild_id)
+               AND NOT EXISTS (
+                   SELECT 1 FROM schedule_poll_deadline_notices n WHERE n.poll_id = p.id)
+             ORDER BY p.deadline, p.id
+             FOR UPDATE OF p SKIP LOCKED
+         ), noticed AS (
+             INSERT INTO schedule_poll_deadline_notices (poll_id) SELECT id FROM due
+             ON CONFLICT DO NOTHING RETURNING poll_id
+         )
+         INSERT INTO user_notifications (discord_user_id, guild_id, kind, poll_id, params)
+         SELECT due.created_by, due.guild_id, 'poll_deadline_passed', due.id,
+                jsonb_build_object('poll_title', due.title)
+         FROM due JOIN noticed ON noticed.poll_id = due.id",
+    )
+    .bind(now)
+    .execute(pool)
+    .await?;
+    Ok(written.rows_affected())
+}
+
 /// 保持期間 ([`RETENTION_DAYS`]) を過ぎたものと、1 人あたりの上限 ([`MAX_PER_USER`]) を超えた古いものを消し、
 /// 消した行数を返す
 pub async fn prune(pool: &PgPool) -> sqlx::Result<u64> {

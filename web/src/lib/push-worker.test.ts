@@ -42,11 +42,15 @@ describe("プッシュ通知", () => {
       expect.objectContaining({ data: { url: `${origin}/dashboard` } }),
     );
   });
-  it("外部 URL とカレンダー以外には遷移しない", () => {
+  it("外部 URL と、カレンダー・日程調整以外には遷移しない", () => {
     for (const bad of [
       "https://evil.example/dashboard/123?date=2026-09-07",
       "javascript:alert(1)",
       "/admin",
+      "https://evil.example/dashboard/123/polls/42",
+      "/dashboard/123/polls",
+      "/dashboard/123/polls/0",
+      "/dashboard/123/polls/42/edit",
       null,
     ])
       expect(notificationUrl(bad, origin)).toBe(`${origin}/dashboard`);
@@ -71,6 +75,18 @@ describe("プッシュ通知", () => {
       close: vi.fn(),
     } as unknown as Notification);
     expect(openWindow).toHaveBeenCalledWith(`${origin}${event}`);
+  });
+  it("締切のお知らせでは、日程調整のページを開く", async () => {
+    const poll = "/dashboard/123/polls/42";
+    const { worker, showNotification, openWindow } = fixture();
+    await showPush(worker, {
+      json: () => ({ title: "「合宿」の回答が締め切られました", url: poll }),
+    } as PushMessageData);
+    await openPush(worker, {
+      data: showNotification.mock.calls[0][1].data,
+      close: vi.fn(),
+    } as unknown as Notification);
+    expect(openWindow).toHaveBeenCalledWith(`${origin}${poll}`);
   });
   it.each([`${origin}/dashboard`, url])(
     "開いているタブ %s を該当日に移動して前面に出す",

@@ -1,7 +1,7 @@
 //! 定期タスク (予定の通知 / presence 表示の切り替え / 日付入りアイコンへの更新 / 変更履歴の後片付け / ゴミ箱の後片付け /
-//! 自分宛てのお知らせの後片付け)。
+//! 自分宛てのお知らせの後片付け / 締切を過ぎた日程調整のお知らせ)。
 //!
-//! notify / digest / icon_updater / history_cleanup / trash_cleanup / user_notification_cleanup はシャードに依存しない処理 (DB アクセスと HTTP 経由の更新) なので、
+//! notify / digest / icon_updater / history_cleanup / trash_cleanup / user_notification_cleanup / poll_deadline_notices はシャードに依存しない処理 (DB アクセスと HTTP 経由の更新) なので、
 //! `event::handle_event` の最初の `FullEvent::Ready` から一度だけ起動する
 //! (`Data::mark_tasks_started` で複数シャードでの二重起動を防ぐ)。全シャードが揃うのを待つ
 //! `ShardsReady` だと、いずれか1シャードでも接続障害で `Ready` に到達しない間はこれらの
@@ -15,6 +15,7 @@ mod digest;
 mod history_cleanup;
 mod icon_updater;
 mod notify;
+mod poll_deadline_notices;
 pub(crate) mod polls;
 mod presence;
 mod trash_cleanup;
@@ -33,6 +34,7 @@ pub fn spawn_all(ctx: serenity::Context, data: Data) {
     tokio::spawn(history_cleanup::run_loop(data.clone()));
     tokio::spawn(trash_cleanup::run_loop(data.clone()));
     tokio::spawn(user_notification_cleanup::run_loop(data.clone()));
+    tokio::spawn(poll_deadline_notices::run_loop(data.clone()));
     tokio::spawn(icon_updater::run_loop(ctx, data));
 }
 
