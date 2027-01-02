@@ -1,11 +1,16 @@
 //! 日程調整。投票・締切・確定は親の行ロックで直列化する。
-use chrono::{NaiveDateTime, NaiveTime};
+use chrono::{DateTime, NaiveDateTime, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgConnection, PgPool};
 use utoipa::ToSchema;
 
 use super::{events::EventInput, now_jst};
 use crate::error::ApiError;
+
+/// 回答してほしい人の上限 (#545)。web の `POLL_INVITEES_MAX` と揃える
+pub const INVITEES_MAX: usize = 10;
+/// 未回答の人への呼びかけの間隔 (分)。同じ日程調整では、誰が押してもこの間は 1 回だけ (#545)
+pub const REMIND_INTERVAL_MINUTES: i32 = 60;
 
 #[derive(Debug, Serialize, FromRow, ToSchema)]
 pub struct Poll {
@@ -55,12 +60,22 @@ pub struct Vote {
     pub user_id: String,
     pub answer: String,
 }
+/// 回答してほしい人 (#545)。`answered` が候補の件数より少なければ未回答
+#[derive(Debug, Serialize, FromRow, ToSchema)]
+pub struct Invitee {
+    pub user_id: String,
+    /// 回答済みの候補の件数
+    pub answered: i64,
+}
 #[derive(Serialize, ToSchema)]
 pub struct PollDetail {
     #[serde(flatten)]
     pub poll: Poll,
     pub options: Vec<PollOption>,
     pub votes: Vec<Vote>,
+    pub invitees: Vec<Invitee>,
+    /// 次に呼びかけられる時刻。今すぐ呼びかけられるなら null
+    pub next_reminder_at: Option<DateTime<Utc>>,
     pub current_user_id: String,
 }
 #[derive(Clone, Deserialize, ToSchema)]
@@ -76,6 +91,9 @@ pub struct PollInput {
     pub description: Option<String>,
     pub deadline: Option<NaiveDateTime>,
     pub options: Vec<OptionInput>,
+    /// 回答してほしい人の Discord ユーザー ID (#545)。省略すると、更新では今の指定のまま、作成では指定なし
+    #[serde(default)]
+    pub invitee_ids: Option<Vec<String>>,
     pub expected_version: Option<i32>,
 }
 impl PollInput {
@@ -115,8 +133,55 @@ impl PollInput {
                 "締切は未来の日時にしてください".into(),
             ));
         }
+        self.validate_invitees()
+    }
+    fn validate_invitees(&self) -> Result<(), ApiError> {
+        let ids = self.invitee_ids.as_deref().unwrap_or_default();
+        if ids.len() > INVITEES_MAX {
+            return Err(ApiError::BadRequest(
+                "回答してほしい人は10人以内で指定してください".into(),
+            ));
+        }
+        let mut seen = std::collections::HashSet::new();
+        // そのまま <@ID> としてメンションに使うので、数字だけの正しい ID に限る
+        if ids.iter().any(|id| {
+            id.parse::<u64>()
+                .ok()
+                .is_none_or(|n| n == 0 || n.to_string() != *id)
+                || !seen.insert(id)
+        }) {
+            return Err(ApiError::BadRequest(
+                "回答してほしい人の指定が不正です".into(),
+            ));
+        }
         Ok(())
     }
+}
+
+/// 保存で新しく指定する人だけを返す。前から指定していた人は、指定した時点で所属を確かめてあるので、
+/// その人が退出しても、ほかの項目を編集できるようにする (予定のメンション #459 と同じ)
+pub async fn added_invitees(
+    pool: &PgPool,
+    guild: &str,
+    id: Option<i32>,
+    input: &PollInput,
+) -> Result<Vec<String>, ApiError> {
+    let ids = input.invitee_ids.as_deref().unwrap_or_default();
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    let current: Vec<String> = sqlx::query_scalar(
+        "SELECT i.user_id FROM schedule_poll_invitees i JOIN schedule_polls p ON p.id=i.poll_id WHERE p.guild_id=$1 AND p.id=$2",
+    )
+    .bind(guild)
+    .bind(id)
+    .fetch_all(pool)
+    .await?;
+    Ok(ids
+        .iter()
+        .filter(|id| !current.contains(id))
+        .cloned()
+        .collect())
 }
 
 pub async fn list(pool: &PgPool, guild: &str) -> Result<Vec<Poll>, ApiError> {
@@ -169,10 +234,15 @@ async fn detail_in(
         .bind(id).fetch_all(&mut *conn).await?;
     let votes = sqlx::query_as("SELECT v.option_id, v.user_id, v.answer FROM schedule_poll_votes v JOIN schedule_poll_options o ON o.id=v.option_id WHERE o.poll_id=$1 ORDER BY v.user_id, o.position")
         .bind(id).fetch_all(&mut *conn).await?;
+    let invitees = sqlx::query_as("SELECT i.user_id, count(o.id) AS answered FROM schedule_poll_invitees i LEFT JOIN schedule_poll_votes v ON v.user_id=i.user_id LEFT JOIN schedule_poll_options o ON o.id=v.option_id AND o.poll_id=i.poll_id WHERE i.poll_id=$1 GROUP BY i.user_id ORDER BY i.user_id")
+        .bind(id).fetch_all(&mut *conn).await?;
+    let next_reminder_at = next_reminder_at(conn, id).await?;
     Ok(PollDetail {
         poll,
         options,
         votes,
+        invitees,
+        next_reminder_at,
         current_user_id: user.into(),
     })
 }
@@ -248,9 +318,95 @@ pub async fn save(
                 .bind(id).bind(option.start_at).bind(option.end_at).bind(option.is_all_day).bind(position as i32).execute(&mut *tx).await?;
         }
     }
+    if let Some(invitees) = &input.invitee_ids {
+        sqlx::query(
+            "DELETE FROM schedule_poll_invitees WHERE poll_id=$1 AND NOT (user_id=ANY($2))",
+        )
+        .bind(id)
+        .bind(invitees)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("INSERT INTO schedule_poll_invitees (poll_id,user_id) SELECT $1,unnest($2::text[]) ON CONFLICT DO NOTHING")
+            .bind(id)
+            .bind(invitees)
+            .execute(&mut *tx)
+            .await?;
+    }
     let detail = detail_in(&mut tx, guild, id, user).await?;
     tx.commit().await?;
     Ok(detail)
+}
+
+/// 次に呼びかけられる時刻。今すぐ呼びかけられるなら `None`
+pub async fn next_reminder_at(
+    conn: &mut PgConnection,
+    id: i32,
+) -> sqlx::Result<Option<DateTime<Utc>>> {
+    sqlx::query_scalar(
+        "SELECT reminded_at + make_interval(mins => $2) FROM schedule_poll_reminders WHERE poll_id=$1 AND reminded_at + make_interval(mins => $2) > now()",
+    )
+    .bind(id)
+    .bind(REMIND_INTERVAL_MINUTES)
+    .fetch_optional(conn)
+    .await
+}
+
+/// 呼びかけてよいかの判定 (#545)
+pub enum Reminder {
+    /// 呼びかける。`reminded_at` は [`cancel_reminder`] で取り消すときの目印
+    Ready {
+        user_ids: Vec<String>,
+        reminded_at: DateTime<Utc>,
+    },
+    Closed,
+    NoUnanswered,
+    TooSoon,
+}
+
+/// 呼びかけを予約する。送る前に時刻を記録するので、同時に押しても送るのは 1 回だけになる。
+/// 送っていないと分かったら [`cancel_reminder`] で取り消す
+pub async fn reserve_reminder(pool: &PgPool, guild: &str, id: i32) -> Result<Reminder, ApiError> {
+    let mut tx = pool.begin().await?;
+    let poll = lock(&mut tx, guild, id).await?;
+    if poll.effective_status() != "open" {
+        return Ok(Reminder::Closed);
+    }
+    let user_ids = crate::poll_invitees::unanswered(&mut tx, id).await?;
+    if user_ids.is_empty() {
+        return Ok(Reminder::NoUnanswered);
+    }
+    let reminded_at: Option<DateTime<Utc>> = sqlx::query_scalar(
+        "INSERT INTO schedule_poll_reminders AS r (poll_id,reminded_at) VALUES ($1,now())
+         ON CONFLICT (poll_id) DO UPDATE SET reminded_at=EXCLUDED.reminded_at
+         WHERE r.reminded_at <= now() - make_interval(mins => $2)
+         RETURNING reminded_at",
+    )
+    .bind(id)
+    .bind(REMIND_INTERVAL_MINUTES)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(reminded_at) = reminded_at else {
+        return Ok(Reminder::TooSoon);
+    };
+    tx.commit().await?;
+    Ok(Reminder::Ready {
+        user_ids,
+        reminded_at,
+    })
+}
+
+/// 送れなかった呼びかけを取り消し、すぐにやり直せるようにする
+pub async fn cancel_reminder(
+    pool: &PgPool,
+    id: i32,
+    reminded_at: DateTime<Utc>,
+) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM schedule_poll_reminders WHERE poll_id=$1 AND reminded_at=$2")
+        .bind(id)
+        .bind(reminded_at)
+        .execute(pool)
+        .await?;
+    Ok(())
 }
 pub async fn vote(
     pool: &PgPool,

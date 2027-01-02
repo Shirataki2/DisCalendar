@@ -158,6 +158,12 @@ pub(crate) async fn sync_one(
     .bind(poll.confirmed_event_id)
     .fetch_optional(&mut *tx)
     .await?;
+    // 呼びかけは新しく投稿するときだけ。投稿の編集では通知が届かない (#545)
+    let invitees = if post.as_ref().is_some_and(|post| post.message_id.is_some()) {
+        vec![]
+    } else {
+        crate::poll_invitees::unanswered(&mut tx, id).await?
+    };
     tx.commit().await?;
     let channel = ChannelId::new(
         channel
@@ -204,10 +210,9 @@ pub(crate) async fn sync_one(
         channel
             .send_message(
                 http,
-                CreateMessage::new()
+                with_mentions(CreateMessage::new(), &poll, &invitees)
                     .embed(embed)
                     .components(components)
-                    .allowed_mentions(CreateAllowedMentions::new())
                     .nonce(Nonce::String(format!("poll:{id}")))
                     .enforce_nonce(true),
             )
@@ -221,6 +226,27 @@ pub(crate) async fn sync_one(
         channel.delete_message(http, message_id).await?;
     }
     Ok(())
+}
+/// 回答してほしい人へのメンションを付ける (#545)。embed の中では通知されないので本文に書き、
+/// 通知する相手を指定した人に限る (題名・説明に書かれたメンションでは通知しない)
+fn with_mentions(message: CreateMessage, poll: &Poll, invitees: &[String]) -> CreateMessage {
+    let users: Vec<serenity::UserId> = invitees
+        .iter()
+        .filter_map(|id| id.parse::<std::num::NonZeroU64>().ok())
+        .map(|id| serenity::UserId::new(id.get()))
+        .collect();
+    let message = message.allowed_mentions(CreateAllowedMentions::new().users(users));
+    if invitees.is_empty() {
+        return message;
+    }
+    message.content(format!(
+        "{}\n{}",
+        crate::poll_invitees::mentions(invitees),
+        crate::i18n::Locale::resolve(&poll.locale).text(
+            "日程調整への回答をお願いします。",
+            "Please respond to this scheduling poll."
+        )
+    ))
 }
 fn message(
     poll: &Poll,
@@ -453,24 +479,18 @@ mod db_tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    #[sqlx::test(migrations = "../api/migrations")]
-    async fn post_once_refresh_votes_and_remove_buttons_after_deadline(pool: PgPool) {
-        sqlx::query("INSERT INTO guilds(guild_id,name) VALUES ('1','test')")
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query("INSERT INTO event_settings(guild_id,channel_id) VALUES ('1','2')")
-            .execute(&pool)
-            .await
-            .unwrap();
-        let poll:i32=sqlx::query_scalar("INSERT INTO schedule_polls(guild_id,title,created_by,created_at) VALUES ('1','日程調整','3',now()) RETURNING id").fetch_one(&pool).await.unwrap();
-        let option:i32=sqlx::query_scalar("INSERT INTO schedule_poll_options(poll_id,start_at,end_at,is_all_day,position) VALUES ($1,'2099-01-01 10:00','2099-01-01 11:00',false,0) RETURNING id").bind(poll).fetch_one(&pool).await.unwrap();
+    /// 受け取ったメソッドと本文を記録し、いつもメッセージ (ID 4) を返すモックの Discord
+    async fn mock_discord() -> (
+        serenity::Http,
+        tokio::sync::mpsc::UnboundedReceiver<(String, serde_json::Value)>,
+        tokio::task::JoinHandle<()>,
+    ) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let http = serenity::HttpBuilder::new("test")
             .proxy(format!("http://{}", listener.local_addr().unwrap()))
             .ratelimiter_disabled(true)
             .build();
-        let (sent, mut received) = tokio::sync::mpsc::unbounded_channel();
+        let (sent, received) = tokio::sync::mpsc::unbounded_channel();
         let server = tokio::spawn(async move {
             loop {
                 let (mut socket, _) = listener.accept().await.unwrap();
@@ -515,6 +535,22 @@ mod db_tests {
                 socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
             }
         });
+        (http, received, server)
+    }
+
+    #[sqlx::test(migrations = "../api/migrations")]
+    async fn post_once_refresh_votes_and_remove_buttons_after_deadline(pool: PgPool) {
+        sqlx::query("INSERT INTO guilds(guild_id,name) VALUES ('1','test')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO event_settings(guild_id,channel_id) VALUES ('1','2')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let poll:i32=sqlx::query_scalar("INSERT INTO schedule_polls(guild_id,title,created_by,created_at) VALUES ('1','日程調整','3',now()) RETURNING id").fetch_one(&pool).await.unwrap();
+        let option:i32=sqlx::query_scalar("INSERT INTO schedule_poll_options(poll_id,start_at,end_at,is_all_day,position) VALUES ($1,'2099-01-01 10:00','2099-01-01 11:00',false,0) RETURNING id").bind(poll).fetch_one(&pool).await.unwrap();
+        let (http, mut received, server) = mock_discord().await;
         let (a, b) = tokio::join!(
             sync_one(&http, &pool, "https://example.com", poll),
             sync_one(&http, &pool, "https://example.com", poll)
@@ -525,6 +561,10 @@ mod db_tests {
         assert_eq!(method, "POST");
         assert_eq!(body["enforce_nonce"], true);
         assert_eq!(body["allowed_mentions"]["parse"], serde_json::json!([]));
+        assert!(
+            body.get("content").is_none(),
+            "指定が無ければ呼びかけない (#545)"
+        );
         assert!(received.try_recv().is_err());
         crate::poll_votes::vote(&pool, "1", poll, option, "3", "yes")
             .await
@@ -655,6 +695,69 @@ mod db_tests {
             .await
             .unwrap();
         assert_eq!(after, version);
+        server.abort();
+    }
+    /// 回答してほしい人 (#545) へのメンションは、新しい投稿にだけ付ける
+    #[sqlx::test(migrations = "../api/migrations")]
+    async fn only_the_first_post_mentions_unanswered_invitees(pool: PgPool) {
+        sqlx::raw_sql("INSERT INTO guilds(guild_id,name) VALUES ('1','test'); INSERT INTO event_settings(guild_id,channel_id) VALUES ('1','2')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let poll: i32 = sqlx::query_scalar("INSERT INTO schedule_polls(guild_id,title,created_by,created_at) VALUES ('1','@everyone <@9>','3',now()) RETURNING id").fetch_one(&pool).await.unwrap();
+        let options: Vec<i32> = sqlx::query_scalar("INSERT INTO schedule_poll_options(poll_id,start_at,end_at,is_all_day,position) VALUES ($1,'2099-01-01 10:00','2099-01-01 11:00',false,0),($1,'2099-01-02 10:00','2099-01-02 11:00',false,1) RETURNING id").bind(poll).fetch_all(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO schedule_poll_invitees(poll_id,user_id) VALUES ($1,'5'),($1,'6'),($1,'7')",
+        )
+        .bind(poll)
+        .execute(&pool)
+        .await
+        .unwrap();
+        // 5 は全部、6 は片方だけ答えた。7 はまだ
+        for (option, user) in [(options[0], "5"), (options[1], "5"), (options[0], "6")] {
+            crate::poll_votes::vote(&pool, "1", poll, option, user, "yes")
+                .await
+                .unwrap();
+        }
+        let (http, mut received, server) = mock_discord().await;
+        sync_one(&http, &pool, "https://example.com", poll)
+            .await
+            .unwrap();
+        let (method, body) = received.recv().await.unwrap();
+        assert_eq!(method, "POST");
+        assert_eq!(
+            body["content"],
+            "<@6> <@7>\n日程調整への回答をお願いします。"
+        );
+        assert_eq!(body["allowed_mentions"]["parse"], serde_json::json!([]));
+        assert_eq!(
+            body["allowed_mentions"]["users"],
+            serde_json::json!(["6", "7"])
+        );
+
+        // 投稿した後に指定を足しても、編集では呼びかけない
+        sqlx::query("INSERT INTO schedule_poll_invitees(poll_id,user_id) VALUES ($1,'8')")
+            .bind(poll)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE schedule_polls SET title='変更後' WHERE id=$1")
+            .bind(poll)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sync_one(&http, &pool, "https://example.com", poll)
+            .await
+            .unwrap();
+        let (method, body) = received.recv().await.unwrap();
+        assert_eq!(method, "PATCH");
+        assert!(body.get("content").is_none());
+        assert_eq!(body["allowed_mentions"]["parse"], serde_json::json!([]));
+        assert!(
+            body["allowed_mentions"]["users"]
+                .as_array()
+                .is_none_or(Vec::is_empty)
+        );
         server.abort();
     }
     #[sqlx::test(migrations = "../api/migrations")]

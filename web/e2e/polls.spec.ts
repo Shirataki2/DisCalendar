@@ -2,9 +2,13 @@ import { expect, test } from "@playwright/test";
 import { Pool } from "pg";
 import { ATTACHMENT_MOCK_URL } from "./attachment-storage";
 import { eventOn, openEventTab } from "./calendar";
-import { scheduledEventState, setGuildEventPermissions } from "./discord-mock";
+import {
+  postedMessages,
+  scheduledEventState,
+  setGuildEventPermissions,
+} from "./discord-mock";
 import { DATABASE_URL } from "./env";
-import { E2E_CHANNELS, E2E_GUILDS } from "./fixtures";
+import { E2E_CHANNELS, E2E_GUILDS, E2E_MEMBER } from "./fixtures";
 
 const guild = E2E_GUILDS.polls.id;
 test("日程調整を作成・投票・確定するとカレンダーに予定が出る", async ({
@@ -353,6 +357,99 @@ test("確定中にBotの権限が失われたら再確認の導線を表示す�
       `/local/api/guilds/${guild}/@me/permissions/refresh`,
     );
     await page.request.delete(`/local/api/polls/${guild}/${poll.id}`);
+  }
+});
+
+test("回答してほしい人を名前で選び、未回答の人だけに呼びかける (#545)", async ({
+  page,
+}) => {
+  const db = new Pool({ connectionString: DATABASE_URL });
+  const title = `呼びかけ ${Date.now().toString(36)}`;
+  page.on("dialog", (dialog) => dialog.accept());
+  let pollId: string | undefined;
+  try {
+    await page.goto(`/dashboard/${guild}/polls`);
+    await page
+      .getByRole("button", { name: "日程調整を作成", exact: true })
+      .click();
+    const form = page.getByRole("dialog", { name: "日程調整を作成" });
+    await form.getByLabel("タイトル", { exact: true }).fill(title);
+    const search = form.getByLabel("メンバーの名前かユーザーID");
+    await search.fill("回答");
+    const matches = form.getByRole("list", { name: "メンバーの候補" });
+    // Bot は回答できないので候補に出ない
+    await expect(matches.getByRole("button")).toHaveCount(1);
+    // 名前を探している途中の Enter や、選び忘れたままの保存では作成しない
+    await search.press("Enter");
+    await form
+      .getByRole("button", { name: "日程調整を作成", exact: true })
+      .click();
+    await expect(form.getByRole("alert")).toContainText(
+      "検索欄に入力が残っています",
+    );
+    await matches.getByRole("button", { name: E2E_MEMBER.name }).click();
+    await expect(
+      form.getByRole("button", { name: `${E2E_MEMBER.name}を外す` }),
+    ).toBeVisible();
+    await form
+      .getByRole("button", { name: "日程調整を作成", exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: title, exact: true }),
+    ).toBeVisible();
+    pollId = new URL(page.url()).pathname.split("/").at(-1);
+
+    const card = page.getByRole("region", { name: "回答してほしい人" });
+    await expect(card.getByText("1人中1人が未回答です。")).toBeVisible();
+    await expect(card.getByText(E2E_MEMBER.name)).toBeVisible();
+    await expect(card.getByText("未回答", { exact: true })).toBeVisible();
+    const remind = card.getByRole("button", { name: "未回答の人に呼びかける" });
+    // 投稿先が未設定なら理由を出し、設定した後ですぐにやり直せる
+    await remind.click();
+    await expect(card.getByRole("alert")).toContainText("投稿先が未設定");
+    await db.query(
+      "INSERT INTO event_settings (guild_id,channel_id) VALUES ($1,$2)",
+      [guild, E2E_CHANNELS.general.id],
+    );
+    await remind.click();
+    await expect(card.getByRole("status")).toContainText(
+      "未回答の1人に Discord で呼びかけました。",
+    );
+    await expect(remind).toBeDisabled();
+    await expect(card.getByText("次に呼びかけられる時刻")).toBeVisible();
+    const posted = (await postedMessages()).filter((message) =>
+      message.embeds?.[0]?.title?.includes(title),
+    );
+    expect(posted).toHaveLength(1);
+    expect(posted[0].content).toContain(`<@${E2E_MEMBER.discordId}>`);
+    expect(posted[0].allowed_mentions).toEqual({
+      parse: [],
+      users: [E2E_MEMBER.discordId],
+    });
+
+    // Discord のボタンと同じ表に回答が入ると、回答済みになる
+    await db.query(
+      "INSERT INTO schedule_poll_votes(option_id,user_id,answer,updated_at) SELECT id,$2,'yes',now() FROM schedule_poll_options WHERE poll_id=$1",
+      [pollId, E2E_MEMBER.discordId],
+    );
+    await page.reload();
+    await expect(card.getByText("全員が回答しました。")).toBeVisible();
+    await expect(remind).toHaveCount(0);
+
+    // 編集で指定を外すと、一覧ごと消える
+    await page.getByRole("button", { name: "候補を編集" }).click();
+    const edit = page.getByRole("dialog", { name: "日程調整を編集" });
+    await edit
+      .getByRole("button", { name: `${E2E_MEMBER.name}を外す` })
+      .click();
+    await edit.getByRole("button", { name: "変更を保存" }).click();
+    await expect(edit).toBeHidden();
+    await expect(card).toHaveCount(0);
+  } finally {
+    await db.query("DELETE FROM event_settings WHERE guild_id=$1", [guild]);
+    if (pollId)
+      await page.request.delete(`/local/api/polls/${guild}/${pollId}`);
+    await db.end();
   }
 });
 

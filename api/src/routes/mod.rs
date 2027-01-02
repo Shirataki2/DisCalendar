@@ -44,7 +44,8 @@ pub fn configure(cfg: &mut ServiceConfig) {
                 .service(polls::vote)
                 .service(polls::close)
                 .service(polls::remove)
-                .service(polls::confirm),
+                .service(polls::confirm)
+                .service(polls::remind),
         )
         .service(push::list)
         .service(push::subscribe)
@@ -64,6 +65,7 @@ pub fn configure(cfg: &mut ServiceConfig) {
                 .service(guilds::get_guild)
                 .service(members::profiles)
                 .service(members::mention_profiles)
+                .service(members::search)
                 .service(guilds::my_permissions)
                 .service(guilds::refresh_my_permissions)
                 // 通知先に選べるチャンネル (#181)

@@ -430,6 +430,8 @@ pub mod recurring_events;
 
 pub mod recurring;
 
+#[path = "../../shared/poll_invitees.rs"]
+pub mod poll_invitees;
 #[path = "../../shared/poll_votes.rs"]
 pub mod poll_votes;
 

@@ -21,6 +21,7 @@ LIMITS=(
   "通知の件数|web/src/lib/event-form.ts:NOTIFICATIONS_MAX|api/src/models/events.rs:NOTIFICATIONS_MAX"
   "通知の数値の上限|web/src/lib/event-form.ts:NOTIFICATION_NUM_MAX|api/src/models/notifications.rs:NOTIFICATION_NUM_MAX"
   "通知のメンション数|web/src/lib/event-form.ts:MENTIONS_MAX|api/src/models/notification_mentions.rs:MENTIONS_MAX"
+  "日程調整の回答してほしい人の数|web/src/lib/api/types.ts:POLL_INVITEES_MAX|api/src/models/polls.rs:INVITEES_MAX"
   "添付ファイルの容量|web/src/lib/attachments.ts:ATTACHMENT_MAX_BYTES|api/src/models/attachments.rs:FILE_MAX_BYTES"
   "添付ファイルの件数|web/src/lib/attachments.ts:ATTACHMENT_MAX_FILES|api/src/models/attachments.rs:EVENT_MAX_FILES"
   "カバー画像の容量|web/src/lib/attachments.ts:COVER_MAX_BYTES|api/src/models/attachments.rs:COVER_MAX_BYTES"

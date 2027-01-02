@@ -54,6 +54,13 @@ export const E2E_NO_EMAIL_USER = {
 /** Bot 自身の Discord ユーザー ID (`GET /users/@me`。api が Bot の権限計算に使う) */
 export const E2E_BOT_USER_ID = "100000000000000050";
 
+/** 名前で探せるメンバー (日程調整で回答してほしい人、#545)。Discord のモックだけが知っていて、ログインはしない */
+export const E2E_MEMBER = {
+  discordId: "100000000000000060",
+  name: "回答 花子",
+  username: "hanako",
+};
+
 /** botCreateEvents のギルドで Bot に付いているロール (「イベントの作成」を持つ) */
 export const E2E_BOT_ROLE_ID = "300000000000000001";
 

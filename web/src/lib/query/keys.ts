@@ -69,6 +69,9 @@ export const queryKeys = {
     roles: (guildId: string) => ["guild", guildId, "roles"] as const,
     members: (guildId: string, ids: string[]) =>
       ["guild", guildId, "members", ids] as const,
+    /** 名前で探したメンバー (#545) */
+    memberSearch: (guildId: string, keyword: string) =>
+      ["guild", guildId, "member-search", keyword] as const,
     detail: (guildId: string) => ["guild", guildId] as const,
     digest: (guildId: string) => ["guild", guildId, "digest"] as const,
     config: (guildId: string) => ["guild", guildId, "config"] as const,

@@ -66,7 +66,8 @@ CREATE INDEX ON user_notifications (poll_id) WHERE poll_id IS NOT NULL;
   [削除の請求への対応手順](operations.md#利用者情報の削除の請求への対応)とプライバシーポリシーにこの表を含める。
   運営者は、ほかの表と同じく管理コンソールの SQL から読める。
 - 対になる rollback SQL は `api/rollback/20261231090000_drop_user_notifications.sql`。
-  締切のお知らせの分 (`20270102162925_drop_poll_deadline_notices.sql`)、プッシュ通知の分 (`20261231093020_drop_user_notification_push.sql`) の順に先に流す。
+  日程調整で回答してほしい人の分 (`20270102164641_drop_poll_invitees.sql`)、締切のお知らせの分 (`20270102162925_drop_poll_deadline_notices.sql`)、
+  プッシュ通知の分 (`20261231093020_drop_user_notification_push.sql`) の順に先に流す。
 
 ### 締切を過ぎた日程調整
 

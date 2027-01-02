@@ -660,6 +660,12 @@ async fn deadlines_passed_before_the_migration_are_not_notified(pool: PgPool) {
         .await
         .unwrap();
     sqlx::raw_sql(include_str!(
+        "../rollback/20270102164641_drop_poll_invitees.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!(
         "../rollback/20270102162925_drop_poll_deadline_notices.sql"
     ))
     .execute(&pool)

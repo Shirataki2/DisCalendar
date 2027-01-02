@@ -1020,6 +1020,14 @@ export interface MemberProfile {
   avatar_url: string | null;
 }
 
+/** 名前で探したメンバー (#545)。Bot は含まない */
+export interface MemberCandidate {
+  user_id: string;
+  display_name: string;
+  username: string;
+  avatar_url: string | null;
+}
+
 export type PushScope = "all" | "created" | "off";
 export interface PushDevice {
   id: number;
@@ -1144,6 +1152,10 @@ export type PollAnswer = "yes" | "maybe" | "no";
 export interface PollDetail extends SchedulePoll {
   options: PollOption[];
   votes: { option_id: number; user_id: string; answer: PollAnswer }[];
+  /** 回答してほしい人 (#545)。`answered` は回答済みの候補の件数で、候補の件数より少なければ未回答 */
+  invitees: { user_id: string; answered: number }[];
+  /** 次に呼びかけられる時刻 (UTC)。今すぐ呼びかけられるなら null */
+  next_reminder_at: string | null;
   current_user_id: string;
 }
 export interface PollInput {
@@ -1151,8 +1163,23 @@ export interface PollInput {
   description: string | null;
   deadline: string | null;
   options: PollOptionInput[];
+  /** 回答してほしい人の Discord ユーザー ID (#545)。省略すると今の指定のまま */
+  invitee_ids?: string[];
   expected_version?: number;
 }
+/** 回答してほしい人の上限。api の INVITEES_MAX と揃える */
+export const POLL_INVITEES_MAX = 10;
+/** 未回答の人への呼びかけの結果 (#545) */
+export type PollRemindStatus =
+  | "sent"
+  | "not_configured"
+  | "closed"
+  | "no_unanswered"
+  | "too_soon"
+  | "forbidden"
+  | "channel_not_found"
+  | "failed"
+  | "unknown";
 export type PollAnnouncement = "sent" | "not_configured" | "failed";
 
 /** サーバー用 API トークン (#405) の権限スコープ */

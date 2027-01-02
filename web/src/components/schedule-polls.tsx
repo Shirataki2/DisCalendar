@@ -23,6 +23,7 @@ import {
 } from "@/components/event-form-dialog";
 import { useLanguage } from "@/components/language-provider";
 import { PollFormDialog } from "@/components/poll-form-dialog";
+import { PollInviteesCard } from "@/components/poll-invitees-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -277,6 +278,7 @@ export function PollList({ guildId }: { guildId: string }) {
       )}
       {creating && (
         <PollFormDialog
+          guildId={guildId}
           poll={null}
           onClose={() => setCreating(false)}
           onSave={async (input) => {
@@ -682,9 +684,11 @@ export function PollPage({
               })}
             </ol>
           </section>
+          <PollInviteesCard poll={poll} canRemind={canEdit && open} />
           <VoteTable poll={poll} />
           {editing && (
             <PollFormDialog
+              guildId={guildId}
               poll={poll}
               onClose={() => setEditing(false)}
               onSave={async (input) => {

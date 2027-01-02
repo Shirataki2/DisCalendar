@@ -37,7 +37,8 @@ curl などからは cookie の値をそのまま `Authorization: Bearer <value>
 |---|---|---|
 | GET | `/` | バージョン文字列 |
 | GET | `/healthz` | DB 疎通込みのヘルスチェック |
-| GET | `/guilds/{guild_id}/members?ids=...` | メンバーのみ。カンマ区切りのユーザー ID (最大 20 件、このギルドの予定の操作者のみ) を表示名・アバターに解決。60 秒キャッシュ、同時問い合わせは最大 4 件。退出済みは ID のみ返す |
+| GET | `/guilds/{guild_id}/members?ids=...` | メンバーのみ。カンマ区切りのユーザー ID (最大 20 件、このギルドの予定の操作者と、日程調整の作成者・回答者・回答してほしい人など) を表示名・アバターに解決。60 秒キャッシュ、同時問い合わせは最大 4 件。退出済みは ID のみ返す |
+| POST | `/guilds/{guild_id}/member-search` | 日程調整で回答してほしい人を選ぶためのメンバー検索 (#545)。予定の編集権限が必要。本文は `{q}` (人の名前をログに残さないよう URL に入れない)。`q` は 1〜32 文字で、ユーザー名・ニックネームの前方一致か、17 桁以上ならユーザー ID の完全一致。最大 10 件の `{user_id,display_name,username,avatar_url}` を返し、Bot は除く (除いた分だけ 10 件より減る) |
 | GET | `/guilds/joined?guild_ids=a,b,c` | 指定 ID のうち Bot が参加しているギルド |
 | GET | `/guilds/{guild_id}` | ギルド情報 (メンバーのみ) |
 | GET | `/guilds/{guild_id}/@me/permissions` | 自分のギルド権限 (`can_manage_server` と、編集ロール・restricted を含む `can_edit_events` など) |
@@ -197,7 +198,7 @@ migrations/         スキーマ (適用済みのファイルは変更禁止、�
 通常・管理 API ともに、指定したユーザーの所属とロールの存在を確認する。通常 API の @everyone とメンション不可のロールは、操作者にギルドレベルの `MENTION_EVERYONE` 権限が必要。運営管理 API は `AdminUser` の認証を前提とし、代理編集する管理者本人のサーバー参加は要求しない。
 通常 API の更新時はメンション先を省略しても保存済みの対象を検証する。権限が足りない場合は対象を解除して更新する。運営管理 API の代理編集では、明示的に指定された対象を検証し、省略時は現在値を維持する。
 `GET /guilds/{guild_id}/roles` は `mentionable` も返す。`?for_mentions=true` では Discord 管理ロールも含め、編集許可の一覧は従来どおり除外する。
-`GET /guilds/{guild_id}/mention-members?ids=...` は予定の編集権限が必要で、最大10人の表示名を解決する。通常利用者の表示名照会と予定保存による所属確認は共通で、60秒間に120人分まで (利用者単位、超過時429)。Bot の特権インテントの追加は不要。
+`GET /guilds/{guild_id}/mention-members?ids=...` は予定の編集権限が必要で、最大10人の表示名を解決する。通常利用者の表示名照会・予定保存による所属確認・日程調整のメンバー検索 (1回を1人分と数える) と回答してほしい人の所属確認は共通で、60秒間に120人分まで (利用者単位、超過時429)。Bot の特権インテントの追加は不要。
 戻す場合は `api/rollback/20260912090000_drop_event_notification_mentions.sql` を使用する (メンション先は失われる)。
 
 ## MCP予定操作（検証環境限定）
@@ -230,9 +231,30 @@ PUT は `expected_version` を必須とし、未変更の候補IDと回答を保
 `/confirm` の POST は `{option_id,expected_version,event: EventInput}`。候補日時を一致させ、繰り返しなしで送る。
 既存の予定作成処理を通し、予定・確定状態・Webhookを同じトランザクションで保存する。
 編集・削除・確定は既存のギルド単位writerロックで直列化し、投票とは親の行ロックで排他する。
-メンバー名照会は予定の操作者に加え、同じギルドの日程調整の作成者・回答者だけを許可する。
+メンバー名照会は予定の操作者に加え、同じギルドの日程調整の作成者・回答者・回答してほしい人だけを許可する。
 案内は `guild_config.poll_channel_id` (無ければ予定の通知先) に投稿する (#478)。確定の案内には決まった日時と予定の詳細へのリンクを載せる (#543)。
 作成・確定レスポンスの `announcement` は `sent` / `not_configured` / `failed`。投稿失敗で保存は取り消さない。
-戻す場合は `rollback/20270102162925_drop_poll_deadline_notices.sql` → `rollback/20260929092000_drop_poll_vote_user_index.sql` →
+
+回答してほしい人 (#545) は `PollInput.invitee_ids` で指定する (最大10人、重複不可、IDは文字列)。省略すると作成では指定なし、更新では今の指定のままで、空配列で解除する。
+新しく足す人だけ、サーバーに参加しているかを確かめる (参加していなければ400)。指定しても、回答できる人は限定しない。
+詳細の `invitees` は `[{user_id,answered}]` で、`answered` は回答済みの候補の件数。答えていない候補が1件でも残っている人を未回答とする (判定は bot と共用の `shared/poll_invitees.rs`)。候補の変更で回答が消えた人や、候補が増えた人も未回答に戻る。
+
+`/{poll_id}/remind` の POST は、未回答の人だけをメンションした案内を作成時と同じ投稿先に投稿する。本文は不要で、予定の編集権限が必要。
+投稿できない理由は利用者が直せるものなので、エラーにせず 200 の `{status,count}` で返す (`count` は呼びかけた人数で、`sent` 以外は0。権限不足の403、日程調整が無いときの404などは従来どおり)。
+
+| `status` | 意味 | 次に呼びかけられるとき |
+|---|---|---|
+| `sent` | 投稿した | 60分後 |
+| `not_configured` | 投稿先のチャンネルが未設定 | 設定後すぐ |
+| `closed` | 締切済み・確定済み | なし |
+| `no_unanswered` | 未回答の人がいない | 未回答の人が出たとき |
+| `too_soon` | 前の呼びかけから60分たっていない | 詳細の `next_reminder_at` (UTC。今すぐ呼びかけられるなら null) |
+| `forbidden` / `channel_not_found` | Bot が投稿先に書き込めない / 投稿先が見つからない | 直したらすぐ |
+| `failed` | 投稿されていないことが確かな失敗 (429 など) | すぐ |
+| `unknown` | 投稿できたか分からない (タイムアウト・5xx) | 60分後 (二重に呼びかけないため) |
+
+60分の間隔は日程調整ごとに数え、誰が押しても共通。同時に押されても1回だけ送るよう、`schedule_poll_reminders` に時刻を記録してから投稿し、投稿されていないことが確かなら記録を取り消す。
+戻す場合は `rollback/20270102164641_drop_poll_invitees.sql` → `rollback/20270102162925_drop_poll_deadline_notices.sql` →
+`rollback/20260929092000_drop_poll_vote_user_index.sql` →
 `rollback/20260929091000_drop_poll_confirmed_event_index.sql` →
-`rollback/20260929090000_drop_schedule_polls.sql` の順で実行し、4件のマイグレーション履歴を除去する。候補・回答は失われ、確定済みの予定は残る。
+`rollback/20260929090000_drop_schedule_polls.sql` の順で実行し、5件のマイグレーション履歴を除去する。候補・回答・回答してほしい人の指定は失われ、確定済みの予定は残る。
