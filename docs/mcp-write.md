@@ -14,6 +14,8 @@
 | create_event | `/mcp/events/create` | events:create | guild_id, idempotency_key, changes |
 | update_event | `/mcp/events/update` | events:update | 上記 + event_id, expected_version |
 | delete_event | `/mcp/events/delete` | events:delete | guild_id, idempotency_key, event_id, expected_version |
+| create_events | `/mcp/events/create-many` | events:create | guild_id, idempotency_key, events (`changes` と同じ形の配列) |
+| update_events | `/mcp/events/update-many` | events:update | guild_id, idempotency_key, events (event_id, expected_version, changes の配列) |
 | get_event_operation | `/mcp/events/operation` | 元の操作のscope | guild_id, idempotency_key |
 
 通常APIはMCPトークンを受け付けない。各操作・再送・結果照会で接続の有効性・現在scope・同意済みguildを確認し、
@@ -31,6 +33,23 @@ Create Events権限、既存の連携更新ではBotの同権限を要求する�
 時刻指定はオフセット必須ISO 8601からJST naiveへ変換する。終日は `YYYY-MM-DD` と包含終了日を使う。
 MCPで `is_all_day` を明示するときは、同じ値を指定する場合もその形式で開始・終了の両方を指定する。
 フラグ省略時の部分更新は保存済みの終日設定に従いAPIで検証する。
+
+### 一括作成・変更 (#567)
+
+`create_events` / `update_events` は1サーバー・1〜50件を1回で保存する。認可は単一操作と同じ基準で、呼び出しごとに1回だけ行う。
+
+- 全件を検証してから1トランザクションで保存する。1件でも誤りや競合があれば何も保存せず、冪等キーも消費しない。
+- 誤りは `nothing was saved; item 2 (event_id 12): ...; item 5 ...` のように、1始まりの番号を付けてまとめて返す。
+  種別がそろっていればそのHTTPステータス、混ざっていれば400。メンション先ユーザーの所属確認だけは、全件の重複を除いて最後に行い、番号を付けない。
+- メンション先のユーザーは1回の呼び出しで合計100人まで（確認の枠は1分120人）。
+- Discordイベント連携の指定と、連携済みの予定の変更は400で拒否する。外部への反映を伴わないので、`discord` は常に `not_required`。
+- 同じ予定を1回の呼び出しに2度含めることはできない。繰り返し予定は指定した回だけを変え、例外として記録する。
+- 結果は `request_id`, `database`, `discord`, `count` と、予定ごとの `event_id`, `name`, `is_all_day`, `start_at`, `end_at`, `version`, `url`。
+  `version` はそのまま次の変更に使える。
+- 変更履歴・Webhook・監査ログは予定ごとに残す。監査ログは同じ `request_id` でまとまる。
+- `mcp_event_operations` は1回の呼び出しにつき1行。`action` は `create` / `update`、`event_id` は先頭の予定を入れる。
+  全件のIDは、24時間以内なら `result`、30日以内なら監査ログで分かる。スキーマは変更していない。
+- 本文の上限は512 KiB（一括以外のRustルートは8 KiBのまま）。全件が日本語で文字数の上限いっぱいでも収まる。
 
 ## 保存結果と再送
 

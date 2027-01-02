@@ -28,6 +28,8 @@ LIMITS=(
   "ICS 取り込みの容量|web/src/components/ics-import-dialog.tsx:FILE_MAX_BYTES|api/src/ical_import.rs:ICS_MAX_BYTES"
   "ICS 取り込みの展開数|web/src/components/ics-import-dialog.tsx:OCCURRENCE_MAX|api/src/ical_import.rs:IMPORT_MAX_OCCURRENCES"
   "横断表示のギルド数|web/src/lib/api/types.ts:JOINED_EVENTS_MAX_GUILDS|api/src/routes/events.rs:JOINED_MAX_IDS"
+  "MCP の一括操作の件数|web/src/lib/mcp/write-tools.ts:BULK_MAX_EVENTS|api/src/mcp/writes/bulk.rs:MAX_EVENTS"
+  "MCP の一括操作の本文の容量|web/src/lib/mcp/config.ts:MCP_MAX_BODY_BYTES|api/src/mcp/writes/bulk.rs:MAX_BODY_BYTES"
   "管理: ギルド一覧のページ上限|web/src/lib/api/types.ts:ADMIN_GUILDS_MAX_PAGE|api/src/models/admin_guilds.rs:MAX_PAGE"
   "管理: ユーザー一覧のページ上限|web/src/lib/api/types.ts:ADMIN_USERS_MAX_PAGE|api/src/models/admin_users.rs:MAX_PAGE"
   "管理: 監査ログのページ上限|web/src/lib/api/types.ts:ADMIN_AUDIT_LOGS_MAX_PAGE|api/src/models/admin_audit.rs:MAX_PAGE"

@@ -7,6 +7,9 @@ export const MCP_SCOPES = {
   offline_access: "接続を継続して利用",
 } as const;
 
+/** 一括操作の全件が文字数の上限いっぱいでも収まる大きさ。api の `writes/bulk.rs` の MAX_BODY_BYTES と揃える */
+export const MCP_MAX_BODY_BYTES = 512 * 1024;
+
 export const mcpEnabled = () => process.env.MCP_ENABLED === "true";
 export const mcpConnectionsEnabled = () =>
   mcpEnabled() && process.env.MCP_NEW_CONNECTIONS_ENABLED !== "false";

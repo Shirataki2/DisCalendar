@@ -77,7 +77,7 @@ MCPアプリのリクエスト頻度制限は未実装であり、書き込み�
 - HostはBETTER_AUTH_URLのhost（port込み）を維持する。転送ヘッダーで判定を上書きせず、Origin付き通信は同一originのみ許可する。
 - Codexの非ブラウザ通信ではOrigin省略可。同意・解除フォームのOrigin省略/null/別originは拒否する。外部originのブラウザ呼び出しは許可しない。
 - `/mcp` と配下、`/.well-known/`、`/api/auth/`、`/local/api/mcp/` はCDN・Service Workerのキャッシュ対象外とする。
-- OAuthの入力上限16 KiB、MCPは64 KiB。通常/chunkedとも超過を拒否する。
+- OAuthの入力上限16 KiB、MCPは512 KiB。通常/chunkedとも超過を拒否する。上表のMCP 64 KiBの確認は、#567 で引き上げる前のもの。
 - #153は認証/iCalの共通エッジ制限、#229はMCPを含む制限と実測を担当する。閾値は実トラフィックを根拠に決める。
 - ログは発生元で機微情報を除外する。現行Alloyのテキスト転送を含め、監査ログだけでなく収集先とバックアップも確認対象にする。
 
