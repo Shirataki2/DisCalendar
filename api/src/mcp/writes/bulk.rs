@@ -154,6 +154,7 @@ async fn write_many(
 
     let mut tx = state.pool.begin().await?;
     crate::models::event_links::lock_guild(&mut *tx, guild_id).await?;
+    lock_series(&mut tx, guild_id, &items).await?;
     let prepared = prepare_all(&mut tx, &user, &state, guild_id, &access, &items).await?;
 
     let now = now_jst();
@@ -231,6 +232,30 @@ fn fingerprint(action: &str, items: &[Item]) -> Result<String, ApiError> {
     Ok(hash(
         &serde_json::to_vec(&value).map_err(anyhow::Error::from)?,
     ))
+}
+
+/// 対象の予定が属するシリーズを、ID順にまとめてロックする。
+///
+/// 1件ずつのロックは指定された順になり、一覧取得時の補充 (`recurring_events::ensure_ranges`。ID順に
+/// ロックし、ギルド単位のロックは取らない) と逆順になるとデッドロックする
+async fn lock_series(
+    conn: &mut sqlx::PgConnection,
+    guild_id: &str,
+    items: &[Item],
+) -> sqlx::Result<()> {
+    let ids: Vec<i32> = items
+        .iter()
+        .filter_map(|item| item.target.as_ref().map(|target| target.event_id))
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    sqlx::query("SELECT id FROM event_series WHERE guild_id = $1 AND id IN (SELECT series_id FROM events WHERE guild_id = $1 AND id = ANY($2)) ORDER BY id FOR UPDATE")
+        .bind(guild_id)
+        .bind(ids)
+        .execute(conn)
+        .await?;
+    Ok(())
 }
 
 /// 全件を検証する。直せば通る誤りは最後まで集めて、何件目かを付けてまとめて返す
@@ -790,6 +815,57 @@ mod tests {
             count(&pool, "SELECT count(*) FROM events WHERE name='定例'").await,
             2
         );
+        handle.stop(false).await;
+    }
+
+    /// 一覧取得時の補充と逆順にロックしない。小さいIDのシリーズを待つ間、大きいIDのシリーズを掴まない
+    #[sqlx::test(migrations = "./migrations")]
+    async fn locks_series_in_id_order(pool: PgPool) {
+        let (origin, _, handle) = discord().await;
+        let state = test_state(pool.clone(), &origin);
+        let start = (now_jst() + chrono::Duration::days(1))
+            .date()
+            .and_hms_opt(10, 0, 0)
+            .unwrap();
+        let mut events = Vec::new();
+        for name in ["先のシリーズ", "後のシリーズ"] {
+            let body: EventInput = serde_json::from_value(json!({
+                "name":name,"color":"#123456","start_at":start,"end_at":start + chrono::Duration::hours(1),
+                "recurrence_rule":{"frequency":"daily","end":{"type":"count","count":2}}
+            }))
+            .unwrap();
+            let mut tx = pool.begin().await.unwrap();
+            let row = events::create(&mut *tx, "111", &body, now_jst(), "333")
+                .await
+                .unwrap();
+            crate::recurring::attach_created(&mut tx, "111", row.id, &body, "333")
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+            events.push(json!({"event_id":row.id,"expected_version":super::super::super::event_version(&row).unwrap(),"changes":{"name":"変更後"}}));
+        }
+        events.reverse();
+
+        let mut other = pool.begin().await.unwrap();
+        sqlx::query("SELECT id FROM event_series ORDER BY id LIMIT 1 FOR UPDATE")
+            .execute(&mut *other)
+            .await
+            .unwrap();
+        let (updated, ()) = tokio::join!(update(&state, "order", json!(events)), async {
+            tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                while count(&pool, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").await == 0 {
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .expect("一括変更は先のシリーズのロックを待つ");
+            sqlx::query("SELECT id FROM event_series ORDER BY id DESC LIMIT 1 FOR UPDATE NOWAIT")
+                .execute(&mut *other)
+                .await
+                .expect("後のシリーズはまだ掴んでいない");
+            other.commit().await.unwrap();
+        });
+        assert_eq!(updated.unwrap()["count"], 2);
         handle.stop(false).await;
     }
 }
