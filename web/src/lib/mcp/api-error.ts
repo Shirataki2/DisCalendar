@@ -11,7 +11,7 @@ export async function readApiError(
   };
 }
 
-/** 理由を、ステータスだけから決まる案内と並べて AI に返す */
+/** api の理由と、次に何をすべきかの案内を分けて AI に返す */
 export function toolError(
   status: number,
   error: { error?: string; message?: string },

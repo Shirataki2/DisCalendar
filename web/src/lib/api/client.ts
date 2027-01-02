@@ -200,7 +200,7 @@ export function describeApiError(
       );
     case "discord_unresolved":
       return t(
-        "Discord への反映結果を確認できていないため、この予定は変更・削除できません。やり直しても解消しないので、サポートサーバーで知らせてください",
+        "Discord への反映結果を確認できていない予定があるため、変更・削除できません。やり直しても解消しないので、サポートサーバーで知らせてください",
       );
     case "rate_limited":
       return t(
