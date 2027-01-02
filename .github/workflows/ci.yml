@@ -14,11 +14,14 @@ permissions:
   contents: read
   pull-requests: read
 
+# 各ジョブの timeout-minutes は、止まったまま既定の上限 (6 時間) まで待たないための保険 (#563)。
+# 普段の所要時間 (rust は 7 分、e2e は 12 分ほどまで) より十分長くしてあるので、超えたら遅いのではなく止まっていると見てよい
 jobs:
   # 変更されたディレクトリだけ検証する (web だけの PR で cargo build を待たない)
   changes:
     name: changes
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       web: ${{ steps.filter.outputs.web }}
       rust: ${{ steps.filter.outputs.rust }}
@@ -50,6 +53,7 @@ jobs:
   version:
     name: version
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - name: バージョンの整合
@@ -75,6 +79,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: web
@@ -136,6 +141,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       # `#[sqlx::test]` がテストごとに一時 DB を作るので superuser で繋ぐ
       postgres:
@@ -181,6 +187,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true' || needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       # 1 つ落ちても残りは最後まで流し、失敗するテストを一度に見られるようにする
       fail-fast: false
@@ -259,6 +266,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.infra == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: hashicorp/setup-terraform@v4
@@ -301,6 +309,7 @@ jobs:
     needs: [changes, version, web, rust, e2e, infra]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: 結果の集約
         env:
